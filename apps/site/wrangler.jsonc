@@ -1,12 +1,10 @@
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "diatomic-site",
-  "main": "worker.js",
   "compatibility_date": "2026-12-01",
+  // Static files only: no Worker code runs.
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "404-page",
-    "run_worker_first": ["/vendor/*", "/*.json"]
+    "not_found_handling": "404-page"
   }
 }
