@@ -11,12 +11,14 @@ export const INTENTS = ["primary", "secondary", "danger", "neutral"] as const;
 export const SIZES = ["sm", "md", "lg"] as const;
 export const STATES = ["default", "hover", "focus", "active", "disabled", "error"] as const;
 export const ICONS = ["none", "leading", "trailing", "only"] as const;
+export const SHAPES = ["rounded", "pill"] as const;
 
 export type ComponentKind = (typeof KINDS)[number];
 export type Intent = (typeof INTENTS)[number];
 export type Size = (typeof SIZES)[number];
 export type State = (typeof STATES)[number];
 export type IconPlacement = (typeof ICONS)[number];
+export type Shape = (typeof SHAPES)[number];
 
 export interface ComponentSpec {
   /** Display name, e.g. "Save button". Also gives the file name. */
@@ -36,6 +38,8 @@ export interface ComponentSpec {
   };
   /** States to show. Default: every state the kind supports. */
   states?: State[];
+  /** Button shape: rounded corners follow the theme radius, pill is fully rounded. */
+  shape?: Shape;
   /** Where an imported component lives in the project, and its variant props as written there. */
   source?: ComponentSource;
   /** Per-component motion, over the theme's. */
@@ -99,6 +103,7 @@ export const COMPONENT_SPEC_SCHEMA = {
       enum: ICONS,
       description: 'Button icon placement; "only" for icon buttons',
     },
+    shape: { type: "string" as const, enum: SHAPES, description: "Button shape" },
     variants: {
       type: "object" as const,
       properties: {
@@ -154,6 +159,7 @@ export const COMPONENT_SPEC_SCHEMA = {
 export interface NormalizedSpec extends ComponentSpec {
   slug: string;
   icon: IconPlacement;
+  shape: Shape;
   variants: { intent: Intent[]; size: Size[] };
   states: State[];
 }
@@ -186,6 +192,7 @@ export function normalizeSpec(input: unknown): NormalizedSpec {
 
   const kind = spec.kind as ComponentKind;
   const rules = KIND_RULES[kind];
+  const shape = SHAPES.includes(spec.shape as Shape) ? (spec.shape as Shape) : "rounded";
   const pick = <T extends string>(field: string, given: unknown, allowed: readonly T[]): T[] => {
     if (given === undefined) return [...allowed];
     if (!Array.isArray(given) || given.length === 0) {
@@ -205,6 +212,7 @@ export function normalizeSpec(input: unknown): NormalizedSpec {
   const icon = spec.icon ?? "none";
   if (!ICONS.includes(icon)) problems.push(`icon must be one of ${ICONS.join(", ")}`);
   if (icon !== "none" && kind !== "button") problems.push("icon only applies to buttons");
+  if (shape !== "rounded" && kind !== "button") problems.push("shape only applies to buttons");
   const motion = spec.motion;
   if (motion !== undefined) {
     const range = (name: string, v: unknown, lo: number, hi: number) => {
@@ -232,6 +240,7 @@ export function normalizeSpec(input: unknown): NormalizedSpec {
     name: (spec.name as string).trim(),
     slug: slugify(spec.name as string),
     icon,
+    shape,
     variants: { intent, size },
     states,
   };

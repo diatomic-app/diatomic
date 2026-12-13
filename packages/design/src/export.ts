@@ -102,6 +102,11 @@ export function motionFor(spec: NormalizedSpec, tokens: Tokens) {
   };
 }
 
+function borderRadiusFor(spec: NormalizedSpec, tokens: Tokens): string {
+  if (spec.kind === "badge" || spec.shape === "pill") return "999px";
+  return `${tokens.radius}px`;
+}
+
 export function exportComponentCss(spec: NormalizedSpec, tokens: Tokens): string {
   const cls = `.dt-${spec.slug}`;
   const rules: string[] = [];
@@ -134,7 +139,7 @@ export function exportComponentCss(spec: NormalizedSpec, tokens: Tokens): string
         `line-height: ${s.lineHeight}px`,
         `font-weight: ${s.fontWeight}`,
         `padding: ${s.paddingY}px ${s.paddingX}px`,
-        `border-radius: ${spec.kind === "badge" ? "999px" : "var(--dt-radius)"}`,
+        `border-radius: ${borderRadiusFor(spec, tokens)}`,
         `border: ${s.borderWidth}px solid ${s.border}`,
       );
       if (s.width) decl.push(`width: ${s.width}px`, `height: ${s.height}px`);
@@ -155,7 +160,6 @@ export function exportComponentCss(spec: NormalizedSpec, tokens: Tokens): string
       decl.push(`border-color: ${s.border}`);
     }
     decl.push(`color: ${s.color}`, `background: ${s.background}`);
-    if (s.ring) decl.push(`outline: 2px solid ${s.ring}`, "outline-offset: -2px");
     if (inst.state === "hover" && motion.hoverLift > 0)
       decl.push(
         `transform: translateY(-${motion.hoverLift}px)`,

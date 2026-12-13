@@ -3,6 +3,7 @@
  * the accessibility checks read the same resolved values, so what is checked is what is drawn.
  */
 
+import { readableOn } from "./rules/color.js";
 import type { Intent, NormalizedSpec, Size, State } from "./spec.js";
 import type { Tokens } from "./theme.js";
 
@@ -79,14 +80,12 @@ export function resolveStyle(
   const lineHeight = Math.round(fontSize * 1.25);
   const paddingY = tokens.space[step.padY] ?? 0;
   const paddingX = tokens.space[step.padX] ?? 0;
-  const ring = state === "focus" ? c.focus : undefined;
   const base = {
     fontSize,
     lineHeight,
     paddingX,
     paddingY,
     canvas: c.surface,
-    ...(ring ? { ring } : {}),
   };
 
   switch (spec.kind) {
@@ -104,11 +103,19 @@ export function resolveStyle(
       };
       const f = fills[intent];
       const disabled = state === "disabled";
+      const focused = state === "focus";
       const background = disabled
         ? c.disabled
-        : state === "hover" || state === "active"
-          ? f.hover
-          : f.bg;
+        : focused
+          ? f.fg
+          : state === "hover" || state === "active"
+            ? f.hover
+            : f.bg;
+      const color = disabled
+        ? c.onDisabled
+        : focused
+          ? readableOn(f.fg)
+          : f.fg;
       const borderWidth = 1;
       const iconOnly = spec.icon === "only";
       const contentHeight = Math.max(lineHeight, spec.icon !== "none" ? ICON_SIZE[size] : 0);
@@ -116,7 +123,7 @@ export function resolveStyle(
       return {
         ...base,
         background,
-        color: disabled ? c.onDisabled : f.fg,
+        color,
         border: disabled ? "transparent" : f.border,
         borderWidth,
         fontWeight: 600,
@@ -193,7 +200,13 @@ const ICON_SVG = (size: number) =>
   `<svg aria-hidden="true" focusable="false" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
 
 /** Inline style for one instance. Used by the gallery so each cell shows exactly its state. */
+function borderRadiusFor(spec: NormalizedSpec, tokens: Tokens): number | "50%" {
+  if (spec.kind === "badge" || spec.shape === "pill") return "50%";
+  return tokens.radius;
+}
+
 export function inlineStyle(spec: NormalizedSpec, s: ResolvedStyle, tokens: Tokens): string {
+  const radius = borderRadiusFor(spec, tokens);
   const parts = [
     `font-family:${tokens.theme.fontFamily}`,
     `font-size:${s.fontSize}px`,
@@ -202,10 +215,10 @@ export function inlineStyle(spec: NormalizedSpec, s: ResolvedStyle, tokens: Toke
     `color:${s.color}`,
     `background:${s.background}`,
     `border:${s.borderWidth}px solid ${s.border}`,
-    `border-radius:${spec.kind === "badge" ? 999 : tokens.radius}px`,
+    `border-radius:${typeof radius === "string" ? radius : `${radius}px`}`,
     `padding:${s.paddingY}px ${s.paddingX}px`,
   ];
-  if (s.ring) parts.push(`outline:2px solid ${s.ring}`, "outline-offset:-2px");
+
   if (s.width) parts.push(`width:${s.width}px`, `height:${s.height}px`, "justify-content:center");
   return parts.join(";");
 }
