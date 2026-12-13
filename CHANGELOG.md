@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+`@diatomic-app/rules` is now part of `@diatomic-app/design`, and `@diatomic-app/mcp` is now part of `@diatomic-app/cli` (`diatomic mcp`). Both old packages are deprecated.
+
 ### Added
 
 - `project_context` tool: the project's pages (Next.js `app/` and `pages/` routes, or a `routes/` folder) and docs (README, `docs/`, design and contributing guides, MDX), so the agent reads the closest pages and the rules before it builds. The system prompt and MCP instructions tell the agent to start there.
