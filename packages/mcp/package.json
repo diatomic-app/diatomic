@@ -1,6 +1,6 @@
 {
   "name": "@diatomic-app/mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Diatomic's tools as an MCP server, for Claude Code and other MCP clients.",
   "type": "module",
   "license": "MIT",

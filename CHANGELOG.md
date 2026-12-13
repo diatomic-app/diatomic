@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 ### Added
 
 - Frames show live, clickable components by default, with real hover, focus and press. All states are a ⋯ menu or right-click away, per frame (saved in `layout.json`).
