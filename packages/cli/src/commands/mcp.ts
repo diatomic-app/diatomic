@@ -1,0 +1,55 @@
+import { createDefaultTools, createDesignTools } from "@diatomic-app/agent";
+import type { CliOptions } from "../args.js";
+import { serveHttp, serveStdio } from "../mcp-server.js";
+import { createPreviewManager, workspaceExists } from "../preview.js";
+
+/** `diatomic mcp`: serve Diatomic's tools to an MCP client over stdio, or HTTP with --http. */
+export async function mcp(
+  options: CliOptions,
+  cwd: string,
+  root: string,
+  version: string,
+): Promise<number> {
+  // Over HTTP, only the stateless design tools: anyone who can reach the URL can call them.
+  if (options.http) {
+    const server = await serveHttp({
+      version,
+      tools: createDesignTools(),
+      port: options.port,
+      host: options.host,
+    });
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : options.port;
+    process.stderr.write(`Diatomic MCP server at http://${options.host}:${port}/mcp\n`);
+    await new Promise<void>((done) => {
+      const stop = () => server.close(() => done());
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+    });
+    return 0;
+  }
+
+  // Over stdio, stdout carries the protocol, so everything else goes to stderr.
+  const preview = createPreviewManager({
+    root,
+    port: options.previewPort,
+    host: "127.0.0.1",
+    open: false,
+    log: (line) => process.stderr.write(`${line}\n`),
+  });
+  if (options.preview && workspaceExists(root)) await preview.ensure();
+  const design = {
+    workspace: root,
+    projectRoot: cwd,
+    previewUrl: preview.url,
+    ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
+  };
+  await serveStdio({
+    version,
+    tools: options.withFileTools
+      ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd, ...design })
+      : createDesignTools(design),
+  });
+  await preview.close();
+  return 0;
+}

@@ -54,6 +54,13 @@ describe("parseArgs", () => {
     );
   });
 
+  it("keeps the short help short, with everything in --help-all", async () => {
+    const { HELP, HELP_ALL } = await import("./args.js");
+    expect(HELP.split("\n").length).toBeLessThanOrEqual(15);
+    expect(HELP_ALL).toContain("--with-file-tools");
+    expect(parseArgs(["--help-all"], {})).toMatchObject({ help: true, helpAll: true });
+  });
+
   it("rejects bad input", () => {
     expect(() => parseArgs(["--effort", "huge"], {})).toThrow(/--effort/);
     expect(() => parseArgs(["--nope"], {})).toThrow(/Unknown option/);

@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Three packages instead of five: `@diatomic-app/rules` is now part of `@diatomic-app/design`, and the MCP server (`@diatomic-app/mcp`) is now part of `@diatomic-app/cli`.
 - Every package shares one version. CI checks it, and a `v*` tag publishes from GitHub Actions with provenance.
 
+- A smaller CLI: `diatomic --help` fits on one screen (everything else is in `--help-all`), the chat starts with one line, and import prints a two-line summary instead of every component. The commands live in their own files.
+- Builds start from an empty `dist/`, so files from an old build can't be published.
+
 ### Fixed
 
 - A broken `comments.json`, `layout.json` or `theme.json` is no longer treated as empty and overwritten on the next save. The preview names the broken file instead.

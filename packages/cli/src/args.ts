@@ -26,6 +26,8 @@ export interface CliOptions {
   yolo: boolean;
   allowOutsideCwd: boolean;
   help: boolean;
+  /** --help-all: every command and option. */
+  helpAll: boolean;
   version: boolean;
 }
 
@@ -33,43 +35,43 @@ export type Command = "chat" | "mcp" | "preview" | "import" | "login" | "logout"
 const COMMANDS: readonly Command[] = ["mcp", "preview", "import", "login", "logout"];
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
-export const HELP = `Diatomic: you and the agent, a pair of atoms.
+/** What `diatomic --help` shows: the few things most people need. */
+export const HELP = `diatomic: design with an agent, previewed live in your browser.
 
-Usage:
-  diatomic                 Start a chat in this folder
-  diatomic -p "<prompt>"   Run one prompt, print the answer and exit
-  diatomic preview         Show every component, variant and state in your browser,
-                           with accessibility problems pinned, updating live.
-                           The first run pulls tokens and components from the project
-  diatomic import          Pull design tokens and components from this project into
-                           diatomic/ again (--overwrite replaces hand-written specs)
-  diatomic login           Save your Anthropic API key for Diatomic
-  diatomic logout          Forget the saved key
-  diatomic mcp             Serve Diatomic's tools to an MCP client over stdio
-                           (Claude Code: claude mcp add diatomic -- diatomic mcp)
-  diatomic mcp --http      Serve them over Streamable HTTP at /mcp
+  diatomic              Chat with the agent in this folder
+  diatomic "<prompt>"   Run one prompt and exit
+  diatomic preview      Open the live preview of this project's components
+  diatomic mcp          Serve Diatomic to Claude Code, Codex or another MCP client
+  diatomic login        Save your Anthropic API key
 
-Options:
-  -p, --print <prompt>     One-shot mode
-  -m, --model <id>         Model (default ${DEFAULT_ANTHROPIC_MODEL}, or DIATOMIC_MODEL)
-  -e, --effort <level>     low | medium | high | xhigh | max (default high)
-  -C, --cwd <dir>          Folder to work in (default: current folder)
-      --yolo               Run write, edit and bash without asking
-      --allow-outside-cwd  Let file tools touch paths outside the folder
-      --with-file-tools    mcp: also serve read, write, edit and bash (stdio only)
-      --no-preview         Don't start the browser preview (chat, mcp)
-      --preview-port <n>   Preview port (default 4800)
-      --no-open            Don't open the preview in the browser
-      --port <n>           mcp --http: port (default 3333, or PORT)
-      --host <addr>        mcp --http: address (default 127.0.0.1)
-  -h, --help               Show this help
-  -v, --version            Show the version
+  -C <dir>              Work in another folder
+  --yolo                Don't ask before writing files or running commands
+  --no-open             Don't open the browser
 
-Credentials: run \`diatomic login\`, or set ANTHROPIC_API_KEY, or run \`ant auth login\`.
+All options: diatomic --help-all`;
 
-In a chat:
-  Type while the agent works to steer it. Ctrl+C stops the current run;
-  Ctrl+C twice at the prompt quits. Commands: /reset, /help, /exit.`;
+/** Everything, for `diatomic --help-all`. */
+export const HELP_ALL = `${HELP.slice(0, HELP.indexOf("\n\nAll options"))}
+
+More commands:
+  diatomic import       Pull tokens and components from the project into diatomic/ again
+                        (--overwrite also replaces specs you wrote by hand)
+  diatomic logout       Forget the saved API key
+  diatomic mcp --http   Serve the design tools over Streamable HTTP at /mcp
+                        (--port <n>, default 3333 or PORT; --host <addr>, default 127.0.0.1)
+
+More options:
+  -m, --model <id>      Model (default ${DEFAULT_ANTHROPIC_MODEL}, or DIATOMIC_MODEL)
+  -e, --effort <level>  low | medium | high | xhigh | max (default high)
+  --no-preview          Don't start the preview with a chat or mcp
+  --preview-port <n>    Preview port (default 4800)
+  --allow-outside-cwd   Let file tools reach outside the folder
+  --with-file-tools     mcp: also serve read, write, edit and bash (stdio only)
+  -v, --version         Show the version
+
+Credentials: diatomic login, ANTHROPIC_API_KEY, or \`ant auth login\`.
+In a chat: type while the agent works to steer it. Ctrl+C stops a run, twice quits.
+Chat commands: /reset, /help, /exit.`;
 
 export function parseArgs(
   argv: readonly string[],
@@ -91,6 +93,7 @@ export function parseArgs(
     yolo: false,
     allowOutsideCwd: false,
     help: false,
+    helpAll: false,
     version: false,
   };
   const rest: string[] = [];
@@ -169,6 +172,10 @@ export function parseArgs(
       case "-h":
       case "--help":
         options.help = true;
+        break;
+      case "--help-all":
+        options.help = true;
+        options.helpAll = true;
         break;
       case "-v":
       case "--version":
