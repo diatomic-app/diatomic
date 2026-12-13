@@ -10,6 +10,29 @@ Diatomic is to design what a coding agent harness is to code.
 
 > **Status: pre-alpha.** Nothing is published yet. APIs will change. See [CHANGELOG.md](CHANGELOG.md).
 
+## Try it
+
+The first piece that runs is the agent itself: a terminal chat with Claude that can read, write and edit files, run commands, and pull spacing and type scales from the rule engine. The design tools (render, validate, export) come next.
+
+You need Node.js 22 or newer, pnpm 10 (`corepack enable`), and Anthropic credentials.
+
+```sh
+git clone https://github.com/diatomic-app/diatomic.git
+cd diatomic
+pnpm install && pnpm build
+
+ant auth login                # or: export ANTHROPIC_API_KEY=sk-ant-...
+alias diatomic="node $PWD/packages/cli/dist/main.js"
+
+cd ~/some/project
+diatomic                      # chat in this folder
+diatomic -p "what does this project do?"   # one prompt, then exit
+```
+
+Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a` to allow that tool for the rest of the session. `--yolo` skips the questions. File tools stay inside the folder you start in unless you pass `--allow-outside-cwd`. While the agent works, type to steer it; Ctrl+C stops the current step. `diatomic --help` lists the options, including `--model` and `--effort`.
+
+It uses Claude Opus 5.5 at high effort by default, which is billed to your Anthropic account. Every run prints its token count.
+
 ## Core idea
 
 The model picks from a vocabulary, and the engine guarantees the result. The model writes specs ("primary button, medium, with icon"), never raw values like hex codes or pixel padding. A deterministic renderer turns specs into UI.
@@ -30,7 +53,7 @@ The model picks from a vocabulary, and the engine guarantees the result. The mod
 
 ## Repository layout
 
-This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. Only `rules` exists so far; the rest are planned:
+This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. `rules`, `agent` and `cli` exist so far; the rest are planned:
 
 | Package | Purpose |
 | --- | --- |
@@ -38,7 +61,8 @@ This is a pnpm monorepo. Packages live under `packages/` and publish under the `
 | `packages/spec` | Spec format and schema |
 | `packages/render` | Spec → HTML/CSS renderer |
 | `packages/validate` | Accessibility validator |
-| `packages/agent` | Agent loop and tools |
+| `packages/agent` | Agent loop, model providers and tools |
+| `packages/cli` | The `diatomic` command |
 | `packages/mcp` | MCP server |
 | `packages/app` | Local app (Vite web app first) |
 
@@ -49,6 +73,10 @@ Diatomic's harness is free and MIT-licensed. Any future hosted or paid service w
 ## Contributing
 
 Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. **Open an issue before you open a pull request.** By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+
+## Credits
+
+Diatomic's agent loop is adapted from [pi](https://github.com/badlogic/pi-mono) by Mario Zechner, used under the MIT license. Its copyright notice is in [packages/agent/NOTICE](packages/agent/NOTICE). Thank you, pi.
 
 ## License
 

@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { createApprover, parseAnswer } from "./approval.js";
+import { parseArgs } from "./args.js";
+import { Renderer } from "./render.js";
+
+describe("parseArgs", () => {
+  it("parses flags and a bare prompt", () => {
+    const o = parseArgs(
+      ["--yolo", "-m", "claude-sonnet-5-5", "-e", "xhigh", "fix", "the", "bug"],
+      {},
+    );
+    expect(o).toMatchObject({
+      yolo: true,
+      model: "claude-sonnet-5-5",
+      effort: "xhigh",
+      prompt: "fix the bug",
+    });
+  });
+
+  it("uses DIATOMIC_MODEL and defaults", () => {
+    expect(parseArgs([], { DIATOMIC_MODEL: "claude-haiku-5-5" })).toMatchObject({
+      model: "claude-haiku-5-5",
+      effort: "high",
+      yolo: false,
+    });
+    expect(parseArgs([], {}).model).toBe("claude-opus-5-5");
+  });
+
+  it("rejects bad input", () => {
+    expect(() => parseArgs(["--effort", "huge"], {})).toThrow(/--effort/);
+    expect(() => parseArgs(["--nope"], {})).toThrow(/Unknown option/);
+    expect(() => parseArgs(["-p"], {})).toThrow(/needs a value/);
+  });
+});
+
+describe("approval", () => {
+  const ctx = (name: string) => ({
+    tool: { name } as never,
+    toolCall: { type: "toolCall" as const, id: "1", name, arguments: {} },
+    args: {},
+  });
+
+  it("parses answers", () => {
+    expect(parseAnswer("")).toBe("yes");
+    expect(parseAnswer("A")).toBe("always");
+    expect(parseAnswer("nah")).toBe("no");
+  });
+
+  it("asks for mutating tools only, and remembers always", async () => {
+    const asked: string[] = [];
+    const answers = ["a", "n"];
+    const approve = createApprover({
+      yolo: false,
+      describe: (c) => c.tool.name,
+      ask: async (q) => {
+        asked.push(q);
+        return answers.shift() ?? "y";
+      },
+    });
+    expect(await approve(ctx("read"))).toBeUndefined();
+    expect(await approve(ctx("bash"))).toBeUndefined();
+    expect(await approve(ctx("bash"))).toBeUndefined();
+    expect(await approve(ctx("write"))).toMatchObject({ block: true });
+    expect(asked).toHaveLength(2);
+  });
+
+  it("blocks mutating tools when it cannot ask, unless yolo", async () => {
+    expect(await createApprover({ yolo: false, describe: () => "" })(ctx("edit"))).toMatchObject({
+      block: true,
+    });
+    expect(await createApprover({ yolo: true, describe: () => "" })(ctx("edit"))).toBeUndefined();
+  });
+});
+
+describe("Renderer", () => {
+  it("prints streamed text, tool calls and errors", () => {
+    let out = "";
+    const r = new Renderer({ write: (s) => (out += s) });
+    const message = {
+      role: "assistant" as const,
+      content: [],
+      provider: "p",
+      model: "m",
+      stopReason: "stop" as const,
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      timestamp: 0,
+    };
+    r.handle({ type: "message_update", message, event: { type: "text_delta", delta: "Hello" } });
+    r.handle({
+      type: "tool_execution_start",
+      toolCallId: "1",
+      toolName: "bash",
+      args: { command: "ls" },
+    });
+    r.handle({
+      type: "tool_execution_end",
+      toolCallId: "1",
+      toolName: "bash",
+      isError: false,
+      result: { content: [{ type: "text", text: "a.txt" }] },
+    });
+    r.handle({
+      type: "message_end",
+      message: { ...message, stopReason: "error", errorMessage: "nope" },
+    });
+    expect(out).toContain("Hello\n");
+    expect(out).toContain("bash ls");
+    expect(out).toContain("a.txt");
+    expect(out).toContain("Error: nope");
+  });
+});

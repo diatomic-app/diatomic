@@ -18,14 +18,14 @@ You need Node.js 22 or newer and [pnpm](https://pnpm.io) 10 (`corepack enable` i
 
 ```sh
 pnpm install      # install dependencies
-pnpm build        # build every package
+pnpm build        # build every package (run before typecheck: packages use each other's built types)
 pnpm typecheck    # type-check every package
 pnpm test         # run the tests (Vitest)
 pnpm lint         # lint and format check (Biome)
 pnpm format       # apply formatting fixes
 ```
 
-Packages live in `packages/`, each published under the `@diatomic-app` npm scope. Tests sit next to the code as `*.test.ts`. CI runs lint, typecheck, build, test and a secret scan on every pull request.
+Packages live in `packages/`, each published under the `@diatomic-app` npm scope. Tests sit next to the code as `*.test.ts`. CI runs lint, build, typecheck, test and a secret scan on every pull request.
 
 ## Pull request checklist
 
