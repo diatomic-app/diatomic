@@ -2,14 +2,15 @@
 // Keeps every published package on one version, so a release can't ship a mix.
 //   node scripts/versions.mjs check          fail if the packages disagree (CI and `pnpm release`)
 //   node scripts/versions.mjs set 0.4.0      set every package to 0.4.0
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..", "packages");
-const packages = readdirSync(root).map((dir) => {
-  const path = join(root, dir, "package.json");
-  return { path, json: JSON.parse(readFileSync(path, "utf8")) };
-});
+// Skips folders with no package.json, such as the build leftovers of a removed package.
+const packages = readdirSync(root)
+  .map((dir) => join(root, dir, "package.json"))
+  .filter((path) => existsSync(path))
+  .map((path) => ({ path, json: JSON.parse(readFileSync(path, "utf8")) }));
 
 const [command, version] = process.argv.slice(2);
 if (command === "set") {
