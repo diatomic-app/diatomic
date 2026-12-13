@@ -88,6 +88,20 @@ describe("live rendering", () => {
     expect(build.components.every((c) => /React isn't installed/.test(c.error ?? ""))).toBe(true);
   });
 
+  it("leaves out pages and components of frameworks it doesn't render yet", async () => {
+    const root = await project({
+      "package.json": JSON.stringify({ dependencies: { "solid-js": "1" } }),
+      "src/routes/index.tsx": "export default function Home() { return null }",
+      "src/Button.tsx": "export function Button() { return null }",
+    });
+    const scan = await scanProject(root);
+    expect(scan.components.every((c) => c.framework === "solid")).toBe(true);
+    const build = await buildLive(scan, {
+      pages: [{ route: "/", file: "src/routes/index.tsx", router: "routes" }],
+    });
+    expect(build.components).toEqual([]);
+  });
+
   it("serves the frames to the sandbox and shows them on the canvas", async () => {
     const root = await project(APP);
     await initWorkspace(join(root, "diatomic"));

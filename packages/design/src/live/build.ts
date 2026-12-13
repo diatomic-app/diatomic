@@ -14,7 +14,7 @@ import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 import type { ProjectPage } from "../context.js";
-import { ADAPTERS } from "../frameworks.js";
+import { ADAPTERS, frameworkDetector } from "../frameworks.js";
 import type { FoundComponent, ProjectScan } from "../infer.js";
 import { slugify } from "../spec.js";
 
@@ -325,7 +325,14 @@ export async function buildLive(
   options: { taken?: Set<string>; pages?: ProjectPage[] } = {},
 ): Promise<LiveBuild> {
   const project = scan.root;
-  const components = liveComponents(scan, new Set(options.taken), options.pages);
+  // Pages render with their own framework, so only the live ones (a Solid route isn't React).
+  const detector = frameworkDetector(project);
+  const pages: ProjectPage[] = [];
+  for (const page of options.pages ?? []) {
+    const framework = await detector.forFile(join(project, page.file));
+    if (framework && ADAPTERS[framework].live) pages.push(page);
+  }
+  const components = liveComponents(scan, new Set(options.taken), pages);
   const assets: LiveBuild["assets"] = new Map();
   const seen = new Set<string>();
   const colors: LiveBuild["colors"] = [];
