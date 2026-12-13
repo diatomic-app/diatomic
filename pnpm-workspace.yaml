@@ -1,3 +1,10 @@
 packages:
   - "packages/*"
   - "apps/*"
+
+# Which dependencies may run install scripts. pnpm 11 stops the install (ERR_PNPM_IGNORED_BUILDS)
+# for any package with a build script that isn't listed here.
+allowBuilds:
+  esbuild: true
+  "@parcel/watcher": false
+  sharp: false
