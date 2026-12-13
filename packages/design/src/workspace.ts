@@ -119,13 +119,14 @@ export async function addComment(
 ): Promise<Comment> {
   if (typeof input.slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(input.slug))
     throw new Error("slug must name a component");
+  const slug = input.slug;
   const coord = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(1e5, Math.round(v))) : 0;
   return serialized(join(root, "comments.json"), async () => {
     const comments = await loadComments(root);
     const comment: Comment = {
       id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-      slug: input.slug,
+      slug,
       x: coord(input.x),
       y: coord(input.y),
       text: commentText(input.text),
