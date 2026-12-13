@@ -1,0 +1,48 @@
+<h1>Tools</h1>
+<p class="lede">
+  What the agent can call in a <code>diatomic</code> chat, and what MCP clients get from
+  <code>diatomic mcp</code>.
+</p>
+
+<h2>Design</h2>
+<p>Stateless, read-only, and served over every transport, including <code>mcp --http</code>.</p>
+<table>
+  <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>design_scale</code></td><td>Generates spacing and type scales from the rule engine, so UI code uses them instead of invented pixel sizes.</td></tr>
+    <tr><td><code>component_render</code></td><td>Renders a component spec in every variant and state with the theme. Returns HTML for each instance, the component's CSS and any accessibility findings.</td></tr>
+    <tr><td><code>component_check</code></td><td>Checks a component for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2).</td></tr>
+    <tr><td><code>design_export</code></td><td>Exports the design tokens as DTCG JSON (<code>tokens.json</code>) and CSS custom properties (<code>tokens.css</code>), plus CSS for every saved component.</td></tr>
+  </tbody>
+</table>
+
+<h2>Project and workspace</h2>
+<p>Work on the folder the chat or server started in. Served over stdio, not over HTTP.</p>
+<table>
+  <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>project_scan</code></td><td>Scans the source for the existing design system: tokens and components with their variant props. Read-only.</td></tr>
+    <tr><td><code>project_context</code></td><td>Lists the project's pages and docs with a title and the start of each, so the agent reads the closest ones first. Read-only.</td></tr>
+    <tr><td><code>project_import</code></td><td>Saves the project's tokens as the <code>diatomic/</code> workspace theme.</td></tr>
+    <tr><td><code>component_list</code></td><td>Lists the components saved in the workspace, with the theme and any accessibility findings. Read-only.</td></tr>
+    <tr><td><code>component_save</code></td><td>Saves a spec to <code>diatomic/components/&lt;name&gt;.json</code>. The preview updates right away. Returns accessibility findings to fix.</td></tr>
+    <tr><td><code>theme_set</code></td><td>Changes the theme: brand seed color, spacing unit, type size and ratio, radius, font. Every component re-renders.</td></tr>
+    <tr><td><code>comments_list</code></td><td>Lists comments pinned to frames in the preview, with replies. Read-only.</td></tr>
+    <tr><td><code>comment_reply</code></td><td>Replies to a comment, resolves or reopens it, or starts a new one on a component.</td></tr>
+  </tbody>
+</table>
+
+<h2>Files and shell</h2>
+<p>
+  On in a <code>diatomic</code> chat, where Diatomic asks before each write or command. Over MCP only
+  with <code>--with-file-tools</code>, and never over HTTP.
+</p>
+<table>
+  <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>read</code></td><td>Reads a text file, with numbered lines, in pages.</td></tr>
+    <tr><td><code>write</code></td><td>Creates or overwrites a file.</td></tr>
+    <tr><td><code>edit</code></td><td>Replaces one exact piece of text in a file.</td></tr>
+    <tr><td><code>bash</code></td><td>Runs a shell command in the working folder.</td></tr>
+  </tbody>
+</table>
