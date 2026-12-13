@@ -25,14 +25,14 @@ alias diatomic="node $PWD/packages/cli/dist/main.js"
 
 cd ~/some/project
 diatomic                      # first run asks for an Anthropic API key, then chats here
-diatomic -p "what does this project do?"   # one prompt, then exit
+diatomic "what does this project do?"     # one prompt, then exit
 ```
 
 Once it's on npm, installing will be one command: `npm install -g @diatomic-app/cli`, or `npx @diatomic-app/cli` without installing.
 
 On first run Diatomic walks you through creating an Anthropic API key and saves it so only your user account can read it (`diatomic logout` removes it). An `ANTHROPIC_API_KEY` in the environment, or an `ant auth login` profile, works too.
 
-Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a` to allow that tool for the rest of the session. `--yolo` skips the questions. File tools stay inside the folder you start in unless you pass `--allow-outside-cwd`. While the agent works, type to steer it; Ctrl+C stops the current step. `diatomic --help` lists the options, including `--model` and `--effort`.
+Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a` to allow that tool for the rest of the session. `--yolo` skips the questions. File tools stay inside the folder you start in unless you pass `--allow-outside-cwd`. While the agent works, type to steer it; Ctrl+C stops the current step. `diatomic --help` shows the basics, and `diatomic --help-all` every option, including `--model` and `--effort`.
 
 It uses Claude Opus 5.5 at high effort by default, which is billed to your Anthropic account. Every run prints its token count.
 
