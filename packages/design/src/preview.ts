@@ -337,7 +337,19 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 
 const execFileAsync = promisify(execFile);
 
-async function projectMeta(dir: string): Promise<{ name: string; branch?: string }> {
+type ProjectMeta = { name: string; branch?: string };
+const metaCache = new Map<string, { at: number; meta: Promise<ProjectMeta> }>();
+
+/** Project name and branch, re-read at most every few seconds: the page reloads on every save. */
+function projectMeta(dir: string): Promise<ProjectMeta> {
+  const hit = metaCache.get(dir);
+  if (hit && Date.now() - hit.at < 5000) return hit.meta;
+  const meta = readProjectMeta(dir);
+  metaCache.set(dir, { at: Date.now(), meta });
+  return meta;
+}
+
+async function readProjectMeta(dir: string): Promise<ProjectMeta> {
   let name = basename(dir);
   try {
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: unknown };
