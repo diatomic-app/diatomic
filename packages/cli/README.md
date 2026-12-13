@@ -2,7 +2,7 @@
 
 You and the agent, a pair of atoms. Diatomic is a design harness for designers and developers: chat with Claude in your terminal, and give Claude Code, Codex or Claude Desktop Diatomic's design tools over MCP.
 
-> Pre-alpha. Not published yet.
+> Pre-alpha: expect breaking changes.
 
 ## Install
 
