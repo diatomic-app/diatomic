@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Alma doesn't work as documented
+description: Something in Diatomic doesn't work as documented
 labels: [bug, needs-triage]
 body:
   - type: textarea
@@ -19,7 +19,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Alma version
+      label: Diatomic version
     validations:
       required: true
   - type: input

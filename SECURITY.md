@@ -1,6 +1,6 @@
 # Security policy
 
-Alma is pre-alpha and has no supported releases yet.
+Diatomic is pre-alpha and has no supported releases yet.
 
 ## Reporting a vulnerability
 
@@ -10,4 +10,4 @@ We aim to acknowledge reports within 7 days.
 
 ## Scope notes
 
-Alma runs model-generated specs and, later, third-party extensions. Issues where a spec or extension can escape the renderer, read local files, or reach the network without consent are in scope.
+Diatomic runs model-generated specs and, later, third-party extensions. Issues where a spec or extension can escape the renderer, read local files, or reach the network without consent are in scope.

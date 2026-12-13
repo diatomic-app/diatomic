@@ -1,8 +1,8 @@
-# Alma
+# Diatomic
 
-**A design harness.** Describe a UI idea, by text or (later) voice, and Alma renders it from a rule-based design system, checks it for accessibility problems, pins those problems to the canvas, and exports the result as a design library.
+**A design harness.** Describe a UI idea, by text or (later) voice, and Diatomic renders it from a rule-based design system, checks it for accessibility problems, pins those problems to the canvas, and exports the result as a design library.
 
-Alma is to design what a coding agent harness is to code. It is named after [Alma Thomas](https://en.wikipedia.org/wiki/Alma_Thomas), the abstract painter known for her bold color work.
+Diatomic is to design what a coding agent harness is to code.
 
 > **Status: pre-alpha.** Nothing is published yet. APIs will change. See [CHANGELOG.md](CHANGELOG.md).
 
@@ -40,7 +40,7 @@ This is a monorepo. Packages will live under `packages/`:
 
 ## Open source, and what isn't here
 
-Alma's harness is free and MIT-licensed. Any future hosted or paid service will live in a separate repository and will not change the license of the code here.
+Diatomic's harness is free and MIT-licensed. Any future hosted or paid service will live in a separate repository and will not change the license of the code here.
 
 ## Contributing
 

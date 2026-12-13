@@ -1,6 +1,6 @@
-# Contributing to Alma
+# Contributing to Diatomic
 
-Thanks for wanting to help. Alma is maintained by a small team, so these rules exist to keep review time for work that moves the project forward.
+Thanks for wanting to help. Diatomic is maintained by a small team, so these rules exist to keep review time for work that moves the project forward.
 
 ## Issue first, then pull request
 
@@ -26,7 +26,7 @@ The toolchain is not set up yet. This section will cover install, build, test an
 
 ## Stability and versioning
 
-Alma is on `0.x`. Until 1.0, minor versions may break APIs; every break is listed in [CHANGELOG.md](CHANGELOG.md). APIs marked **stable** in the docs follow semver even before 1.0.
+Diatomic is on `0.x`. Until 1.0, minor versions may break APIs; every break is listed in [CHANGELOG.md](CHANGELOG.md). APIs marked **stable** in the docs follow semver even before 1.0.
 
 ## Extensions and third-party code
 
