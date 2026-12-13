@@ -12,6 +12,12 @@ export function createEditTool(options: ToolOptions = {}): AgentTool<{
     label: "Edit file",
     description:
       "Replace one exact piece of text in a file. oldText must occur exactly once, whitespace included: add surrounding lines to make it unique. Read the file first.",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: false,
+      idempotentHint: false,
+    },
     parameters: {
       type: "object",
       properties: {

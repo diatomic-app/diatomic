@@ -11,6 +11,12 @@ export function createWriteTool(
     label: "Write file",
     description:
       "Create or overwrite a file with the given content. Missing parent folders are created. Prefer edit for changes to an existing file.",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: false,
+      idempotentHint: true,
+    },
     parameters: {
       type: "object",
       properties: {

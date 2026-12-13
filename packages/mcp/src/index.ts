@@ -1,1 +1,8 @@
-export { createDiatomicMcpServer, type DiatomicMcpOptions, serveStdio } from "./server.js";
+export {
+  createDiatomicMcpServer,
+  createHttpServer,
+  type DiatomicMcpOptions,
+  type HttpOptions,
+  serveHttp,
+  serveStdio,
+} from "./server.js";

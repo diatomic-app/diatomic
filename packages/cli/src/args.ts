@@ -1,10 +1,17 @@
 import { DEFAULT_ANTHROPIC_MODEL, type Effort } from "@diatomic-app/agent";
 
 export interface CliOptions {
-  /** "chat" (default, or one-shot with a prompt) or "mcp" (serve tools to an MCP client). */
-  command: "chat" | "mcp";
+  /**
+   * "chat" (default, or one-shot with a prompt), "mcp" (serve tools to an MCP client), or
+   * "login" / "logout" (save or forget an Anthropic API key).
+   */
+  command: Command;
   /** mcp: also serve read, write, edit and bash. */
   withFileTools: boolean;
+  /** mcp: serve over Streamable HTTP instead of stdio. */
+  http: boolean;
+  port: number;
+  host: string;
   prompt?: string;
   model: string;
   effort: Effort;
@@ -15,6 +22,8 @@ export interface CliOptions {
   version: boolean;
 }
 
+export type Command = "chat" | "mcp" | "login" | "logout";
+const COMMANDS: readonly Command[] = ["mcp", "login", "logout"];
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export const HELP = `Diatomic: you and the agent, a pair of atoms.
@@ -22,8 +31,11 @@ export const HELP = `Diatomic: you and the agent, a pair of atoms.
 Usage:
   diatomic                 Start a chat in this folder
   diatomic -p "<prompt>"   Run one prompt, print the answer and exit
+  diatomic login           Save your Anthropic API key for Diatomic
+  diatomic logout          Forget the saved key
   diatomic mcp             Serve Diatomic's tools to an MCP client over stdio
                            (Claude Code: claude mcp add diatomic -- diatomic mcp)
+  diatomic mcp --http      Serve them over Streamable HTTP at /mcp
 
 Options:
   -p, --print <prompt>     One-shot mode
@@ -32,11 +44,13 @@ Options:
   -C, --cwd <dir>          Folder to work in (default: current folder)
       --yolo               Run write, edit and bash without asking
       --allow-outside-cwd  Let file tools touch paths outside the folder
-      --with-file-tools    mcp: also serve read, write, edit and bash
+      --with-file-tools    mcp: also serve read, write, edit and bash (stdio only)
+      --port <n>           mcp --http: port (default 3333, or PORT)
+      --host <addr>        mcp --http: address (default 127.0.0.1)
   -h, --help               Show this help
   -v, --version            Show the version
 
-Credentials: run \`ant auth login\`, or set ANTHROPIC_API_KEY.
+Credentials: run \`diatomic login\`, or set ANTHROPIC_API_KEY, or run \`ant auth login\`.
 
 In a chat:
   Type while the agent works to steer it. Ctrl+C stops the current run;
@@ -49,6 +63,9 @@ export function parseArgs(
   const options: CliOptions = {
     command: "chat",
     withFileTools: false,
+    http: false,
+    port: Number(env.PORT) || 3333,
+    host: "127.0.0.1",
     model: env.DIATOMIC_MODEL || DEFAULT_ANTHROPIC_MODEL,
     effort: "high",
     cwd: process.cwd(),
@@ -59,8 +76,8 @@ export function parseArgs(
   };
   const rest: string[] = [];
   let start = 0;
-  if (argv[0] === "mcp") {
-    options.command = "mcp";
+  if (COMMANDS.includes(argv[0] as Command)) {
+    options.command = argv[0] as Command;
     start = 1;
   }
   for (let i = start; i < argv.length; i++) {
@@ -101,6 +118,19 @@ export function parseArgs(
       case "--with-file-tools":
         options.withFileTools = true;
         break;
+      case "--http":
+        options.http = true;
+        break;
+      case "--port": {
+        const port = Number(value());
+        if (!Number.isInteger(port) || port < 0 || port > 65535)
+          throw new Error("--port must be a port number");
+        options.port = port;
+        break;
+      }
+      case "--host":
+        options.host = value();
+        break;
       case "-h":
       case "--help":
         options.help = true;
@@ -114,8 +144,13 @@ export function parseArgs(
         rest.push(arg);
     }
   }
-  if (options.command === "mcp" && (rest.length > 0 || options.prompt !== undefined)) {
-    throw new Error("diatomic mcp takes no prompt");
+  if (options.command !== "chat" && (rest.length > 0 || options.prompt !== undefined)) {
+    throw new Error(`diatomic ${options.command} takes no prompt`);
+  }
+  if (options.http && options.withFileTools) {
+    throw new Error(
+      "--with-file-tools only works over stdio: never serve file or shell tools over HTTP",
+    );
   }
   if (options.prompt === undefined && rest.length > 0) options.prompt = rest.join(" ");
   return options;

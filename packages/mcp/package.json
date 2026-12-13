@@ -4,6 +4,9 @@
   "description": "Diatomic's tools as an MCP server, for Claude Code and other MCP clients.",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "homepage": "https://diatomic.app",
   "repository": {
     "type": "git",
@@ -29,5 +32,8 @@
   },
   "devDependencies": {
     "typescript": "7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

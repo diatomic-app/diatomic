@@ -39,6 +39,21 @@ describe("parseArgs", () => {
     });
   });
 
+  it("parses login, logout and mcp --http", () => {
+    expect(parseArgs(["login"], {}).command).toBe("login");
+    expect(parseArgs(["logout"], {}).command).toBe("logout");
+    expect(parseArgs(["mcp", "--http", "--port", "8080", "--host", "0.0.0.0"], {})).toMatchObject({
+      command: "mcp",
+      http: true,
+      port: 8080,
+      host: "0.0.0.0",
+    });
+    expect(parseArgs(["mcp"], { PORT: "9000" }).port).toBe(9000);
+    expect(() => parseArgs(["mcp", "--http", "--with-file-tools"], {})).toThrow(
+      /only works over stdio/,
+    );
+  });
+
   it("rejects bad input", () => {
     expect(() => parseArgs(["--effort", "huge"], {})).toThrow(/--effort/);
     expect(() => parseArgs(["--nope"], {})).toThrow(/Unknown option/);
@@ -120,5 +135,30 @@ describe("Renderer", () => {
     expect(out).toContain("bash ls");
     expect(out).toContain("a.txt");
     expect(out).toContain("Error: nope");
+  });
+});
+
+describe("config", () => {
+  it("saves a key readable only by the user, finds it, and clears it", async () => {
+    const { mkdtemp, stat } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { saveConfig, loadConfig, clearApiKey, credentialSource } = await import("./config.js");
+    const dir = await mkdtemp(join(tmpdir(), "diatomic-config-"));
+    const path = join(dir, "diatomic", "config.json");
+    await saveConfig({ anthropicApiKey: "sk-ant-test-0123456789abcdefghij" }, path);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    const config = await loadConfig(path);
+    expect(credentialSource(config, { XDG_CONFIG_HOME: dir })).toBe("saved");
+    expect(credentialSource(config, { ANTHROPIC_API_KEY: "x" })).toBe("env");
+    expect(credentialSource({}, { XDG_CONFIG_HOME: dir })).toBe("none");
+    expect(await clearApiKey(path)).toBe(true);
+    expect(await loadConfig(path)).toEqual({});
+  });
+
+  it("recognizes API keys", async () => {
+    const { looksLikeApiKey } = await import("./config.js");
+    expect(looksLikeApiKey("sk-ant-api03-abcdefghijklmnopqrstuvwxyz")).toBe(true);
+    expect(looksLikeApiKey("hello")).toBe(false);
   });
 });

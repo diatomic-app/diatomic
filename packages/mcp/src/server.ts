@@ -1,6 +1,8 @@
+import { createServer, type Server as HttpServer, type IncomingMessage } from "node:http";
 import { type AgentTool, validateArguments } from "@diatomic-app/agent";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
 export interface DiatomicMcpOptions {
@@ -15,7 +17,7 @@ export interface DiatomicMcpOptions {
  */
 export function createDiatomicMcpServer({ tools, version }: DiatomicMcpOptions): Server {
   const server = new Server(
-    { name: "diatomic", version },
+    { name: "diatomic", title: "Diatomic", version, websiteUrl: "https://diatomic.app" },
     {
       capabilities: { tools: {} },
       instructions:
@@ -29,6 +31,7 @@ export function createDiatomicMcpServer({ tools, version }: DiatomicMcpOptions):
       title: tool.label,
       description: tool.description,
       inputSchema: { ...tool.parameters, type: "object" as const },
+      annotations: { title: tool.label, ...tool.annotations },
     })),
   }));
 
@@ -70,6 +73,88 @@ export async function serveStdio(options: DiatomicMcpOptions): Promise<void> {
   await server.connect(transport);
   await closed;
   await server.close();
+}
+
+export interface HttpOptions extends DiatomicMcpOptions {
+  port: number;
+  host: string;
+  /** Path the MCP endpoint is served at. Default: /mcp. */
+  path?: string;
+}
+
+/**
+ * Serve over MCP's Streamable HTTP transport, statelessly: each request gets a fresh server, so
+ * any number of instances can run behind a load balancer. `GET /healthz` answers "ok".
+ *
+ * Only offer tools here that are safe for anyone who can reach the URL: never file or shell
+ * tools on a public host.
+ */
+export function createHttpServer(options: HttpOptions): HttpServer {
+  const path = options.path ?? "/mcp";
+  return createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname === "/healthz") {
+      res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+      return;
+    }
+    if (url.pathname !== path) {
+      res.writeHead(404, { "content-type": "text/plain" }).end("Not found");
+      return;
+    }
+    if (req.method !== "POST") {
+      // Stateless: no server-initiated streams and no sessions to delete.
+      res.writeHead(405, { allow: "POST", "content-type": "application/json" }).end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          error: { code: -32000, message: "Method not allowed" },
+          id: null,
+        }),
+      );
+      return;
+    }
+    const server = createDiatomicMcpServer(options);
+    const transport = new StreamableHTTPServerTransport({});
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    try {
+      const body = await readJson(req);
+      await server.connect(transport);
+      await transport.handleRequest(req, res, body);
+    } catch {
+      if (!res.headersSent) {
+        res.writeHead(400, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            error: { code: -32700, message: "Parse error" },
+            id: null,
+          }),
+        );
+      }
+    }
+  });
+}
+
+/** Start {@link createHttpServer} and resolve once it is listening. */
+export async function serveHttp(options: HttpOptions): Promise<HttpServer> {
+  const server = createHttpServer(options);
+  await new Promise<void>((done, fail) => {
+    server.once("error", fail);
+    server.listen(options.port, options.host, () => done());
+  });
+  return server;
+}
+
+const MAX_BODY = 1_000_000;
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > MAX_BODY) throw new Error("Request body too large");
+  }
+  return JSON.parse(raw);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

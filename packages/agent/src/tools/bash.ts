@@ -12,6 +12,12 @@ export function createBashTool(options: ToolOptions = {}): AgentTool<{
     name: "bash",
     label: "Run command",
     description: `Run a shell command with bash in the working folder and return its combined stdout and stderr (the last ${MAX_OUTPUT} characters if longer) and exit code. Each call starts a new shell.`,
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: true,
+      idempotentHint: false,
+    },
     parameters: {
       type: "object",
       properties: {

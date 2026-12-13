@@ -21,13 +21,16 @@ git clone https://github.com/diatomic-app/diatomic.git
 cd diatomic
 pnpm install && pnpm build
 
-ant auth login                # or: export ANTHROPIC_API_KEY=sk-ant-...
 alias diatomic="node $PWD/packages/cli/dist/main.js"
 
 cd ~/some/project
-diatomic                      # chat in this folder
+diatomic                      # first run asks for an Anthropic API key, then chats here
 diatomic -p "what does this project do?"   # one prompt, then exit
 ```
+
+Once it's on npm, installing will be one command: `npm install -g @diatomic-app/cli`, or `npx @diatomic-app/cli` without installing.
+
+On first run Diatomic walks you through creating an Anthropic API key and saves it so only your user account can read it (`diatomic logout` removes it). An `ANTHROPIC_API_KEY` in the environment, or an `ant auth login` profile, works too.
 
 Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a` to allow that tool for the rest of the session. `--yolo` skips the questions. File tools stay inside the folder you start in unless you pass `--allow-outside-cwd`. While the agent works, type to steer it; Ctrl+C stops the current step. `diatomic --help` lists the options, including `--model` and `--effort`.
 
@@ -41,6 +44,10 @@ It uses Claude Opus 5.5 at high effort by default, which is billed to your Anthr
 claude mcp add diatomic -- node /path/to/diatomic/packages/cli/dist/main.js mcp
 claude mcp list               # diatomic should show "Connected"
 ```
+
+Codex works the same way: `codex mcp add diatomic -- node /path/to/diatomic/packages/cli/dist/main.js mcp`.
+
+For remote clients, `diatomic mcp --http` serves the design tools over MCP's Streamable HTTP transport at `/mcp` (default port 3333, `GET /healthz` for health checks). File and shell tools are never served over HTTP. Every tool carries the `title`, `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations that Claude's and OpenAI's app directories require.
 
 Then ask Claude Code something like "use the diatomic design_scale tool for a 4px grid with 16px body text at a 1.25 ratio". By default only the design tools are served (`design_scale` for now). Add `--with-file-tools` to also serve `read`, `write`, `edit` and `bash`, which Claude Code doesn't need because it has its own.
 

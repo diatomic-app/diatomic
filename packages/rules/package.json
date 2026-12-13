@@ -4,6 +4,9 @@
   "description": "Diatomic rule engine: turns design parameters into tokens.",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "homepage": "https://diatomic.app",
   "repository": {
     "type": "git",
@@ -25,5 +28,8 @@
   },
   "devDependencies": {
     "typescript": "7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

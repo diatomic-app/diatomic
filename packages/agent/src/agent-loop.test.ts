@@ -56,6 +56,7 @@ function echoTool(log: string[] = [], delayMs = 0): AgentTool {
     name: "echo",
     label: "Echo",
     description: "Echo text back",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     async execute(_id, args) {
       const text = String(args.text);

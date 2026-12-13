@@ -13,6 +13,12 @@ export function createDesignScaleTool(): AgentTool<{
     label: "Design scale",
     description:
       "Generate spacing and type scales from Diatomic's rule engine. Use these values instead of inventing pixel sizes when you write UI code.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+      idempotentHint: true,
+    },
     parameters: {
       type: "object",
       properties: {

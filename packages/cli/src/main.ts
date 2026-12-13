@@ -9,9 +9,11 @@ import {
   createDesignTools,
   defaultSystemPrompt,
 } from "@diatomic-app/agent";
-import { serveStdio } from "@diatomic-app/mcp";
+import { serveHttp, serveStdio } from "@diatomic-app/mcp";
 import { createApprover } from "./approval.js";
 import { HELP, parseArgs } from "./args.js";
+import { clearApiKey, configPath, credentialSource, loadConfig } from "./config.js";
+import { loginFlow } from "./login.js";
 import { bold, cyan, dim, Renderer, red, summarizeArgs, usageLine } from "./render.js";
 
 function version(): string {
@@ -38,6 +40,40 @@ async function main(): Promise<number> {
 
   const cwd = resolve(options.cwd);
 
+  if (options.command === "login") {
+    if (!process.stdin.isTTY) {
+      process.stderr.write("diatomic login needs a terminal. Or set ANTHROPIC_API_KEY instead.\n");
+      return 1;
+    }
+    return (await loginFlow()) ? 0 : 1;
+  }
+  if (options.command === "logout") {
+    const removed = await clearApiKey();
+    process.stdout.write(
+      removed ? `Removed the saved key from ${configPath()}.\n` : "No saved key to remove.\n",
+    );
+    return 0;
+  }
+
+  // MCP over HTTP: only the design tools, since anyone who can reach the URL can call them.
+  if (options.command === "mcp" && options.http) {
+    const server = await serveHttp({
+      version: version(),
+      tools: createDesignTools(),
+      port: options.port,
+      host: options.host,
+    });
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : options.port;
+    process.stderr.write(`Diatomic MCP server at http://${options.host}:${port}/mcp\n`);
+    await new Promise<void>((done) => {
+      const stop = () => server.close(() => done());
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+    });
+    return 0;
+  }
+
   // MCP server mode: stdout carries the protocol, so nothing else may print to it.
   if (options.command === "mcp") {
     await serveStdio({
@@ -49,8 +85,25 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  // First run: no credentials anywhere, so walk the user through it before anything else.
+  let config = await loadConfig();
+  if (credentialSource(config) === "none") {
+    if (!process.stdin.isTTY || !(await loginFlow())) {
+      process.stderr.write(
+        "Diatomic needs an Anthropic API key. Run `diatomic login`, or set ANTHROPIC_API_KEY.\n",
+      );
+      return 1;
+    }
+    config = await loadConfig();
+  }
+  const savedKey = credentialSource(config) === "saved" ? config.anthropicApiKey : undefined;
+
   const tools = createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd });
-  const provider = new AnthropicProvider({ model: options.model, effort: options.effort });
+  const provider = new AnthropicProvider({
+    model: options.model,
+    effort: options.effort,
+    ...(savedKey ? { apiKey: savedKey } : {}),
+  });
   const describe = ({ tool, args }: { tool: { name: string }; args: unknown }) =>
     `${tool.name} ${summarizeArgs(args)}`;
   const renderer = new Renderer();

@@ -102,12 +102,28 @@ export interface ToolResult<TDetails = unknown> {
   isError?: boolean;
 }
 
+/**
+ * Hints about what a tool does, in MCP's terms. Claude's connector directory and OpenAI's app
+ * directory both require them on every tool.
+ */
+export interface ToolAnnotations {
+  /** Only reads or computes; changes nothing. */
+  readOnlyHint: boolean;
+  /** Can delete or overwrite something, or do something that can't be undone. */
+  destructiveHint: boolean;
+  /** Reaches outside a closed set of data, e.g. the network or arbitrary commands. */
+  openWorldHint: boolean;
+  /** Calling it twice with the same arguments has no further effect. */
+  idempotentHint?: boolean;
+}
+
 export interface AgentTool<TArgs = Record<string, unknown>, TDetails = unknown> {
   name: string;
   /** Short label for UIs, e.g. "Read file". */
   label: string;
   description: string;
   parameters: JsonSchema;
+  annotations: ToolAnnotations;
   /** Run this tool alone, never in parallel with other calls from the same message. */
   executionMode?: "parallel" | "sequential";
   execute(

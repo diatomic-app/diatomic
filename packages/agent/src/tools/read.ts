@@ -14,6 +14,12 @@ export function createReadTool(options: ToolOptions = {}): AgentTool<{
     name: "read",
     label: "Read file",
     description: `Read a text file. Lines come back numbered from 1. At most ${MAX_LINES} lines are returned at a time: use offset and limit to page through longer files.`,
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: false,
+      idempotentHint: true,
+    },
     parameters: {
       type: "object",
       properties: {
