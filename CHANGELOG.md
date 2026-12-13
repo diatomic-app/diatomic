@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 
 - `@diatomic-app/rules`: `colorRoles(seed)` derives primary, secondary, danger, surface, border, focus and disabled colors, with contrast fixed to WCAG 2.2 minimums; plus `contrastRatio` and other color helpers.
