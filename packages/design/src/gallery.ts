@@ -147,32 +147,33 @@ function liveFrame(c: LiveComponent, build: LiveBuild, comments: Comment[]): str
   return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span><b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
-function library(ws: Workspace): string {
-  const t = ws.tokens;
-  const theme = t.theme;
-  const colors = Object.entries(t.color)
-    .map(
-      ([role, hex]) =>
-        `<li class="sw" title="${role} ${hex}"><span style="background:${hex}"></span><code>${role.replace(/([A-Z])/g, " $1").toLowerCase()}</code></li>`,
-    )
-    .join("");
-  const space = t.space
-    .filter((v) => v > 0)
-    .map(
-      (v) =>
-        `<li class="sp"><span style="width:${Math.min(v, 160)}px"></span><code class="dim">${v}</code></li>`,
-    )
-    .join("");
-  const type = Object.entries(t.font)
-    .sort((a, b) => Number(b[0]) - Number(a[0]))
-    .filter(([step]) => Number(step) >= -1 && Number(step) <= 4)
-    .map(
-      ([step, px]) =>
-        `<li class="ty"><span style="font-size:${Math.min(px, 40)}px">Aa</span><code class="dim">${step === "0" ? "base" : step} · ${px}px</code></li>`,
-    )
-    .join("");
-  return `<dl class="facts"><dt>Seed</dt><dd><span class="dot" style="background:${escapeHtml(theme.seed)}"></span>${escapeHtml(theme.seed)}</dd><dt>Grid</dt><dd>${theme.spacingBase}px</dd><dt>Type</dt><dd>${theme.typeBase}px × ${theme.typeRatio}</dd><dt>Radius</dt><dd>${theme.radius}px</dd><dt>Font</dt><dd title="${escapeHtml(theme.fontFamily)}">${escapeHtml(theme.fontFamily.split(",")[0]?.replace(/'/g, "") ?? "")}</dd><dt>Motion</dt><dd title="${escapeHtml(theme.motionEasing)}">${theme.motionDuration}ms</dd></dl>
-<h3>Color</h3><ul class="swatches">${colors}</ul><h3>Spacing</h3><ul class="spaces">${space}</ul><h3>Type</h3><ul class="types">${type}</ul>`;
+/**
+ * The Library: the project's own colors when it has a design system, else the theme's. Font
+ * and spacing scales aren't shown: the agent takes them from the theme, so they're rarely what
+ * a person needs to look at while building with it.
+ */
+function library(ws: Workspace, project?: LiveBuild): string {
+  const theme = ws.tokens.theme;
+  const own = project?.colors ?? [];
+  const swatch = (label: string, hex: string, title: string) =>
+    `<li class="sw" title="${escapeHtml(title)}"><span style="background:${escapeHtml(hex)}"></span><code>${escapeHtml(label)}</code></li>`;
+  const colors = own.length
+    ? own
+        .slice(0, 48)
+        .map((c) =>
+          swatch(c.name.replace(/^--(color-)?/, ""), c.hex, `${c.name}: ${c.value} (${c.file})`),
+        )
+        .join("")
+    : Object.entries(ws.tokens.color)
+        .map(([role, hex]) =>
+          swatch(role.replace(/([A-Z])/g, " $1").toLowerCase(), hex, `${role} ${hex}`),
+        )
+        .join("");
+  const source = own.length
+    ? `<p class="hint">From ${escapeHtml([...new Set(own.map((c) => c.file))].slice(0, 3).join(", "))}</p>`
+    : "";
+  return `<dl class="facts"><dt>Brand</dt><dd><span class="dot" style="background:${escapeHtml(theme.seed)}"></span>${escapeHtml(theme.seed)}</dd><dt>Radius</dt><dd>${theme.radius}px</dd></dl>
+<h3>${own.length ? "Your colors" : "Colors"}</h3>${source}<ul class="swatches">${colors}</ul>`;
 }
 
 function commentsPanel(ws: Workspace): string {
@@ -218,7 +219,7 @@ export function renderGallery(
     .join("");
   const count = ws.components.length + project.length;
   const side = [
-    panel("library", "Library", "", library(ws)),
+    panel("library", "Library", "", library(ws, options.project)),
     panel(
       "components",
       "Components",
@@ -291,31 +292,31 @@ export function renderGallery(
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diatomic</title><style>
 *{box-sizing:border-box}html,body{height:100%}
-body{margin:0;display:grid;grid-template-rows:44px 1fr;grid-template-columns:272px 1fr 288px;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e1f22;background:#fff;overflow:hidden}
-.bar{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid #e6e6e9;background:#fff;z-index:3}
-.bar h1{font-size:13px;margin:0;font-weight:700}.bar .sep{flex:1}.bar .dim{color:#6b6e76}
+body{margin:0;display:grid;grid-template-rows:48px 1fr;grid-template-columns:264px 1fr 296px;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e1f22;background:#fff;overflow:hidden}
+.bar{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;border-bottom:1px solid #e6e6e9;background:#fff;z-index:3}
+.bar h1{font-size:14px;margin:0 6px 0 0;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.logo{display:inline-flex;gap:3px}.logo i{width:7px;height:7px;border-radius:1.5px;background:#2bd67b}.logo i+i{background:#9b6bff}.bar .sep{flex:1}.bar .dim{color:#6b6e76}
 .tool,.btn{font:inherit;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px;cursor:pointer;color:inherit}
 .tool:hover,.btn:hover{background:#f1f1f3}.btn{border-color:#dcdde1}
 .tool[aria-pressed=true]{background:#0d99ff;color:#fff}
 #zoom-level{min-width:48px;text-align:center}
 .side{overflow:auto;border-right:1px solid #e6e6e9;background:#fff}
 .panel{border-bottom:1px solid #eeeef0}.panel h2{margin:0;font-size:12px}
-.panel-toggle{all:unset;box-sizing:border-box;display:flex;gap:6px;width:100%;padding:10px 14px;font-weight:650;cursor:pointer}
+.panel-toggle{all:unset;box-sizing:border-box;display:flex;gap:6px;align-items:center;width:100%;padding:12px 16px 10px;font-weight:600;font-size:12px;cursor:pointer}
 .panel-toggle::before{content:"▾";color:#8a8d94;width:10px}.panel.closed .panel-toggle::before{content:"▸"}
-.panel.closed .panel-body{display:none}.panel-body{padding:0 14px 12px}
-.panel h3{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#6b6e76;margin:12px 0 6px}
+.panel.closed .panel-body{display:none}.panel-body{padding:0 16px 16px}
+.panel h3{font-size:11px;font-weight:600;color:#6b6e76;margin:16px 0 8px}.panel h3:first-child{margin-top:4px}
 ul{list-style:none;margin:0;padding:0}.dim{color:#6b6e76}
-.facts{display:grid;grid-template-columns:56px 1fr;gap:4px 8px;margin:0}.facts dt{color:#6b6e76}.facts dd{margin:0;display:flex;gap:6px;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.facts{display:grid;grid-template-columns:64px 1fr;gap:6px 8px;margin:0}.facts dt{color:#6b6e76}.facts dd{margin:0;display:flex;gap:6px;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dot{width:12px;height:12px;border-radius:3px;border:1px solid #0002;flex:none}
-.swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 6px}.sw{display:grid;gap:3px;font-size:10px;color:#6b6e76;line-height:1.15}.sw span{height:28px;border-radius:5px;border:1px solid #0002}.sw code{font-family:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px}.sw{display:grid;gap:4px;font-size:10.5px;color:#6b6e76;line-height:1.2}.sw span{height:32px;border-radius:6px;box-shadow:inset 0 0 0 1px #0000001a}.sw code{font-family:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spaces{display:grid;gap:4px}.sp{display:flex;gap:8px;align-items:center}.sp span{height:8px;background:#0d99ff55;border-radius:2px}
 .types{display:grid;gap:2px}.ty{display:flex;gap:8px;align-items:baseline}.ty span{font-family:${t.theme.fontFamily};line-height:1.1}
 .links{display:flex;gap:10px;margin:12px 0 0}.links a{color:#0b6fd6}
-.layers button,.citem{all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;padding:6px 8px;border-radius:6px;cursor:pointer}
+.layers button,.citem{all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;min-height:30px;padding:5px 8px;border-radius:6px;cursor:pointer}.layers{margin:0 -8px}.layers .dim{font-size:11px}
 .layers button:hover,.citem:hover{background:#f1f1f3}.layers button[aria-current=true]{background:#e5f4ff;color:#0b6fd6}
 .layers span:nth-of-type(1){flex:1}
 .citem{display:grid;gap:2px}.citem .who{font-size:11px;color:#6b6e76}.citem.resolved .what{text-decoration:line-through;color:#8a8d94}
-.hint{color:#6b6e76;font-size:12px;margin:6px 0}.empty{padding:6px 8px}
+.hint{color:#6b6e76;font-size:12px;line-height:1.5;margin:8px 0}.empty{padding:6px 8px}
 kbd{font:11px ui-monospace,monospace;border:1px solid #dcdde1;border-bottom-width:2px;border-radius:4px;padding:0 4px}
 .seg{display:inline-flex;border:1px solid #dcdde1;border-radius:6px;overflow:hidden;margin:4px 0 8px}.seg button{font:inherit;border:0;background:none;padding:4px 10px;cursor:pointer}.seg button[aria-pressed=true]{background:#1e1f22;color:#fff}
 .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:${c.danger};color:${c.onDanger};font-size:11px;text-align:center;font-weight:700}
@@ -324,9 +325,9 @@ kbd{font:11px ui-monospace,monospace;border:1px solid #dcdde1;border-bottom-widt
 .canvas.grab{cursor:grab}.canvas.panning{cursor:grabbing}.canvas.commenting .frame-body{cursor:crosshair}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 .frame{position:absolute;font-family:${t.theme.fontFamily}}
-.frame-title{position:absolute;bottom:100%;left:0;transform:scale(var(--inv,1));transform-origin:0 100%;display:flex;gap:6px;align-items:center;padding:0 0 6px;font:12px/1.2 ui-sans-serif,system-ui,sans-serif;color:#6b6e76;white-space:nowrap;cursor:move;user-select:none}
+.frame-title{position:absolute;bottom:100%;left:0;max-width:calc(100% / var(--inv,1));transform:scale(var(--inv,1));transform-origin:0 100%;display:flex;gap:6px;align-items:center;padding:0 0 8px;font:500 12px/1.2 ui-sans-serif,system-ui,sans-serif;color:#6b6e76;white-space:nowrap;cursor:move;user-select:none}.frame-title>span:first-of-type{overflow:hidden;text-overflow:ellipsis;min-width:0}.frame-title svg{flex:none}
 .frame.selected .frame-title{color:#0d99ff}
-.frame-body{position:relative;min-width:320px;background:${c.surface};border-radius:2px;box-shadow:0 0 0 1px #0000000f,0 1px 3px #0000001a;padding:20px}
+.frame-body{position:relative;min-width:320px;background:${c.surface};border-radius:4px;box-shadow:0 0 0 1px #0000000f,0 2px 8px #00000012;padding:24px}
 .frame.selected .frame-body{box-shadow:0 0 0 2px #0d99ff,0 1px 3px #0000001a}
 .frame.broken .frame-body{min-width:320px}
 .src{font:12px/1.4 ui-sans-serif,system-ui,sans-serif;color:#6b6e76;margin:0 0 12px;max-width:640px}.src code{color:#1e1f22}
@@ -342,9 +343,9 @@ td.bad{border:2px solid ${c.danger}}.cell{position:relative;display:inline-block
 .cpin.active{background:#0d99ff;color:#fff}
 .dt-input::placeholder{color:var(--ph)}
 .inspector{overflow:auto;border-left:1px solid #e6e6e9;background:#fff;padding:0 0 24px}
-.inspector h2{font-size:12px;margin:0;padding:12px 14px 4px;display:flex;gap:6px;align-items:center}
-.inspector h3{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#6b6e76;margin:0;padding:14px 14px 6px;border-top:1px solid #eeeef0}
-.field{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;padding:3px 14px}
+.inspector h2{font-size:13px;margin:0;padding:16px 16px 4px;display:flex;gap:6px;align-items:baseline}.inspector h2 .dim{font-weight:400;font-size:12px}
+.inspector h3{font-size:11px;font-weight:600;color:#6b6e76;margin:12px 0 0;padding:14px 16px 8px;border-top:1px solid #eeeef0}
+.field{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;padding:4px 16px}
 .field>span{color:#6b6e76;font-size:12px}
 .field input[type=text],.field input[type=number],.field select{font:inherit;width:100%;border:1px solid #e1e2e6;border-radius:5px;padding:4px 6px;background:#fff;min-width:0}
 .field input:focus,.field select:focus{outline:2px solid #0d99ff;outline-offset:-1px;border-color:transparent}
@@ -353,24 +354,31 @@ td.bad{border:2px solid ${c.danger}}.cell{position:relative;display:inline-block
 .chips span{padding:3px 8px;border:1px solid #e1e2e6;border-radius:12px;font-size:12px;cursor:pointer}.chips input:checked+span{background:#1e1f22;color:#fff;border-color:#1e1f22}.chips input:focus-visible+span{outline:2px solid #0d99ff}
 .color{display:grid;grid-template-columns:28px 1fr;gap:6px}.color input[type=color]{width:28px;height:28px;padding:0;border:1px solid #e1e2e6;border-radius:5px;background:none}
 .switch{display:flex;gap:8px;align-items:center;padding:6px 14px;font-size:12px;cursor:pointer}
-.inspector .note{color:#6b6e76;font-size:12px;padding:4px 14px}.inspector .bad{color:${c.danger}}
+.inspector .note{color:#6b6e76;font-size:12px;line-height:1.5;padding:4px 16px;margin:4px 0}.inspector .note code{font-size:11px;word-break:break-all}.inspector .findings{margin:4px 16px 0;padding-left:16px}
+.more{border-top:1px solid #eeeef0;margin-top:12px}.more summary{cursor:pointer;padding:12px 16px 8px;font-size:11px;font-weight:600;color:#6b6e76}.inspector .bad{color:${c.danger}}
 .pop{position:absolute;z-index:4;width:280px;background:#fff;border-radius:10px;box-shadow:0 4px 24px #0003,0 0 0 1px #0000000f;padding:10px;font-size:13px}
 .pop[hidden]{display:none}.pop textarea{width:100%;min-height:64px;font:inherit;border:1px solid #dcdde1;border-radius:6px;padding:6px;resize:vertical}
 .pop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}.pop .msg{margin:0 0 8px}.pop .msg b{font-size:11px;color:#6b6e76;display:block}
 .primary{background:#0d99ff;color:#fff;border-color:#0d99ff}.primary:hover{background:#0b87e0}
-.kebab{all:unset;cursor:pointer;padding:0 4px;border-radius:4px;color:#8a8d94;line-height:16px;opacity:0}.frame:hover .kebab,.frame.selected .kebab,.kebab:focus-visible{opacity:1}.kebab:hover{background:#0000000f;color:#1e1f22}
+.kebab{all:unset;order:2;cursor:pointer;padding:0 4px;border-radius:4px;color:#8a8d94;line-height:16px;opacity:0}.frame:hover .kebab,.frame.selected .kebab,.kebab:focus-visible{opacity:1}.kebab:hover{background:#0000000f;color:#1e1f22}
 .tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#e5f4ff;color:#0b6fd6}
 table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:2px solid ${c.danger}}
 .menu{position:fixed;z-index:5;min-width:190px;background:#1e1f22;color:#fff;border-radius:8px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
 #toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
-.count[hidden]{display:none}.frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;width:320px;height:120px;background:transparent}
+.count[hidden]{display:none}
+.agent-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;border-radius:999px;background:#9b6bff1f;color:#6d3fe0;font-weight:600;font-size:12px}.agent-pill[hidden]{display:none}
+.agent-pill i{width:7px;height:7px;border-radius:50%;background:#9b6bff;animation:dt-pulse 1s ease-in-out infinite}
+@keyframes dt-pulse{50%{opacity:.35;transform:scale(.8)}}
+.frame.editing .frame-body{outline:2px solid #9b6bff;outline-offset:0;box-shadow:0 0 0 calc(6px * var(--inv,1)) #9b6bff2e;transition:box-shadow .2s}
+.frame.editing .frame-title{color:#6d3fe0}.frame.editing .frame-title::after{order:1;content:attr(data-edit-label);margin-left:6px;padding:1px 6px;border-radius:999px;background:#9b6bff;color:#fff;font-size:10px;font-weight:600}
+@media (prefers-reduced-motion:reduce){.agent-pill i{animation:none}}.frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;width:320px;height:120px;background:transparent}
 .frame.app .findings:empty{display:none}.frame.app pre.err{margin:12px;white-space:pre-wrap;max-width:480px;font:12px/1.4 ui-monospace,monospace}
 .menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px}.menu button:hover{background:#0d99ff}
 </style><style>
 :root{--dt-font-family:${t.theme.fontFamily};--dt-radius:${t.radius}px}
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}">
-<header class="bar"><h1>Diatomic</h1><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
+<header class="bar"><h1><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</h1><span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
 <button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
 <button class="btn primary" data-action="export-menu" aria-haspopup="menu">Export ▾</button>
 <button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>

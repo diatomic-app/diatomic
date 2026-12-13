@@ -8,6 +8,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 export interface DiatomicMcpOptions {
   tools: readonly AgentTool[];
   version: string;
+  /** Called when a tool starts and ends, e.g. to light up the preview frames it changes. */
+  onToolCall?: (activity: { tool: string; args: unknown; done: boolean }) => void;
 }
 
 /**
@@ -15,7 +17,11 @@ export interface DiatomicMcpOptions {
  * JSON Schema is passed through as-is, and arguments are validated with the same checks the
  * agent loop uses before the tool runs.
  */
-export function createDiatomicMcpServer({ tools, version }: DiatomicMcpOptions): Server {
+export function createDiatomicMcpServer({
+  tools,
+  version,
+  onToolCall,
+}: DiatomicMcpOptions): Server {
   const server = new Server(
     { name: "diatomic", title: "Diatomic", version, websiteUrl: "https://diatomic.app" },
     {
@@ -45,7 +51,10 @@ export function createDiatomicMcpServer({ tools, version }: DiatomicMcpOptions):
     }
     try {
       const args = validateArguments(tool.parameters, request.params.arguments ?? {}, tool.name);
-      const result = await tool.execute(`mcp-${extra.requestId}`, args, extra.signal);
+      onToolCall?.({ tool: tool.name, args, done: false });
+      const result = await tool
+        .execute(`mcp-${extra.requestId}`, args, extra.signal)
+        .finally(() => onToolCall?.({ tool: tool.name, args, done: true }));
       return {
         content: result.content,
         ...(isRecord(result.details) ? { structuredContent: result.details } : {}),

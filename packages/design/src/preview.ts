@@ -7,11 +7,12 @@ import { watch } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
 import { liveFrameHtml } from "./live/build.js";
 import { type LiveProject, liveProject } from "./live/project.js";
+import { slugify } from "./spec.js";
 import type { Theme } from "./theme.js";
 import {
   addComment,
@@ -38,6 +39,11 @@ export interface PreviewOptions {
 
 export interface PreviewServer {
   url: string;
+  /**
+   * Tell open pages what the agent is doing, so the frames it's changing light up: call with
+   * done false when a tool starts and true when it ends.
+   */
+  agentActivity(activity: { tool: string; args: unknown; done: boolean }): void;
   close(): Promise<void>;
 }
 
@@ -48,6 +54,21 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const notify = () => {
     for (const client of clients) client.write("data: changed\n\n");
   };
+  const emit = (event: string, data: unknown) => {
+    const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const client of clients) client.write(line);
+  };
+  /** The frames a set of changed files belongs to: spec files by name, sources by build. */
+  const slugsFor = async (files: string[]): Promise<string[]> => {
+    const build = live ? await live.current() : undefined;
+    const out = new Set<string>();
+    for (const f of files) {
+      const spec = /(?:^|\/)components\/([a-z0-9-]+)\.json$/.exec(f);
+      if (spec) out.add(spec[1] as string);
+      for (const c of build?.components ?? []) if (c.file === f || c.stories === f) out.add(c.slug);
+    }
+    return [...out];
+  };
   const projectRoot = options.project === undefined ? dirname(options.root) : options.project;
   const live: LiveProject | undefined = projectRoot
     ? liveProject(projectRoot, {
@@ -57,7 +78,12 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
               c.spec ? [c.spec.slug] : [],
             ),
           ),
-        onBuild: notify,
+        onBuild: (_build, changed) => {
+          notify();
+          void slugsFor(changed).then((slugs) => {
+            if (slugs.length) emit("changed", { slugs });
+          });
+        },
       })
     : undefined;
   void live?.current();
@@ -202,9 +228,18 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
 
   // Reload every open page shortly after the workspace changes.
   let timer: NodeJS.Timeout | undefined;
-  const watcher = watch(options.root, { recursive: true }, () => {
+  let touched = new Set<string>();
+  const watcher = watch(options.root, { recursive: true }, (_event, file) => {
+    if (file) touched.add(file.toString().split(sep).join("/"));
     clearTimeout(timer);
-    timer = setTimeout(notify, 80);
+    timer = setTimeout(() => {
+      notify();
+      const files = [...touched].filter((f) => /^components\/[^/]+\.json$/.test(f));
+      touched = new Set();
+      void slugsFor(files).then((slugs) => {
+        if (slugs.length) emit("changed", { slugs });
+      });
+    }, 80);
   });
 
   const attempts = options.portAttempts ?? 10;
@@ -233,8 +268,21 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     }
   }
   const actual = (server.address() as AddressInfo).port;
+  const projectPath = projectRoot || dirname(options.root);
   return {
     url: `http://${host === "0.0.0.0" ? "localhost" : host}:${actual}/`,
+    agentActivity({ tool, args, done }) {
+      const a = (args ?? {}) as Record<string, unknown>;
+      const files: string[] = [];
+      if (typeof a.path === "string") {
+        const abs = isAbsolute(a.path) ? a.path : join(projectPath, a.path);
+        files.push(relative(projectPath, abs).split(sep).join("/"));
+      }
+      const name =
+        (a.spec as { name?: unknown } | undefined)?.name ?? a.name ?? a.component ?? undefined;
+      if (typeof name === "string") files.push(`components/${slugify(name)}.json`);
+      void slugsFor(files).then((slugs) => emit("agent", { tool, slugs, done }));
+    },
     close: async () => {
       clearTimeout(timer);
       watcher.close();

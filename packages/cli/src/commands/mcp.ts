@@ -46,6 +46,7 @@ export async function mcp(
   };
   await serveStdio({
     version,
+    onToolCall: preview.activity,
     tools: options.withFileTools
       ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd, ...design })
       : createDesignTools(design),

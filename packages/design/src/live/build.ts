@@ -40,6 +40,8 @@ export interface LiveBuild {
   cssEntry?: string;
   /** Set when the global CSS couldn't be built. Components still render, unstyled. */
   cssError?: string;
+  /** The project's own color tokens, as written, for the Library panel. */
+  colors: { name: string; value: string; hex: string; file: string }[];
   builtAt: number;
 }
 
@@ -297,7 +299,14 @@ export async function buildLive(
   const project = scan.root;
   const components = liveComponents(scan, new Set(options.taken));
   const assets: LiveBuild["assets"] = new Map();
-  const result: LiveBuild = { components, assets, builtAt: Date.now() };
+  const seen = new Set<string>();
+  const colors: LiveBuild["colors"] = [];
+  for (const t of scan.tokens) {
+    if (t.kind !== "color" || typeof t.resolved !== "string" || seen.has(t.name)) continue;
+    seen.add(t.name);
+    colors.push({ name: t.name, value: t.value, hex: t.resolved, file: t.file });
+  }
+  const result: LiveBuild = { components, assets, colors, builtAt: Date.now() };
 
   const hasReact = existsSync(join(project, "node_modules", "react"));
   if (components.length > 0 && !hasReact) {

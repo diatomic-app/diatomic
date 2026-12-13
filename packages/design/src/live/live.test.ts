@@ -109,6 +109,29 @@ describe("live rendering", () => {
       expect(frame.headers["access-control-allow-origin"]).toBe("*");
       expect((await fetch("/live/button-app.js")).status).toBe(200);
       expect((await fetch("/live/nope.js")).status).toBe(404);
+
+      // The agent's edits light up the frame they change.
+      const events = await new Promise<string>((done) => {
+        get(new URL("/events", preview.url), (res) => {
+          let text = "";
+          res.on("data", (d) => {
+            text += d;
+            if (text.includes("event: agent")) {
+              res.destroy();
+              done(text);
+            }
+          });
+          setTimeout(() => {
+            preview.agentActivity({
+              tool: "edit",
+              args: { path: join(root, "src/components/button.tsx") },
+              done: false,
+            });
+          }, 50);
+        });
+      });
+      expect(events).toContain('"slugs":["button-app"]');
+      expect(events).toContain('"done":false');
     } finally {
       await preview.close();
     }

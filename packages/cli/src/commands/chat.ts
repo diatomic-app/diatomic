@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import {
   Agent,
+  type AgentEvent,
   AnthropicProvider,
   createDefaultTools,
   defaultSystemPrompt,
@@ -54,6 +55,18 @@ export async function chat(
     effort: options.effort,
     ...(savedKey ? { apiKey: savedKey } : {}),
   });
+  // The preview lights up the frames the agent is changing, while it changes them.
+  const running = new Map<string, { tool: string; args: unknown }>();
+  const showActivity = (event: AgentEvent) => {
+    if (event.type === "tool_execution_start") {
+      running.set(event.toolCallId, { tool: event.toolName, args: event.args });
+      preview.activity({ tool: event.toolName, args: event.args, done: false });
+    } else if (event.type === "tool_execution_end") {
+      const call = running.get(event.toolCallId);
+      running.delete(event.toolCallId);
+      if (call) preview.activity({ ...call, done: true });
+    }
+  };
   const describe = ({ tool, args }: { tool: { name: string }; args: unknown }) =>
     `${tool.name} ${summarizeArgs(args)}`;
   const renderer = new Renderer();
@@ -134,6 +147,7 @@ export async function chat(
     beforeToolCall: createApprover({ yolo: options.yolo, ask, describe }),
   });
   agent.subscribe(renderer.handle);
+  agent.subscribe(showActivity);
   const chat = agent;
 
   const home = process.env.HOME;

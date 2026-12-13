@@ -6,9 +6,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Frames light up in the agent's colour while the agent changes them, with an "Agent editing" marker in the header, and flash "Updated" when their source changes for any other reason (Claude Code, your editor).
+- The Library shows the project's own colors, with their names and source file.
+
 - The preview renders the project's real React components from source, with the project's own CSS built by its own PostCSS setup (Tailwind included). Each component shows in its variants, or its Storybook stories when it has some, in a sandboxed frame with the app's background. Each frame checks text contrast, reports errors, and updates when the source changes.
 
 ### Changed
+
+- A cleaner preview: more room between frames, titles that don't run into each other, Fit that keeps everything in view while frames load, clearer sidebar and inspector spacing.
+- Font and spacing controls are tucked into a closed "Type and spacing" section, and the Library no longer lists spacing and type scales: the agent takes those from the theme.
 
 - `diatomic import` and `project_import` save the project's design tokens as the theme and no longer write stand-in specs for the project's components; the preview renders the real ones. Stand-ins from an older import are removed. `--overwrite` is gone.
 - Import no longer guesses a component's kind (button, input, card, badge) from its name.
