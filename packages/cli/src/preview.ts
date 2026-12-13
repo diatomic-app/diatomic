@@ -6,6 +6,8 @@ export interface PreviewManager {
   url(): string | undefined;
   /** Start the preview if it isn't running yet. */
   ensure(): Promise<void>;
+  /** Pass the agent's tool calls to the open page, so the frames it's changing light up. */
+  activity(activity: { tool: string; args: unknown; done: boolean }): void;
   close(): Promise<void>;
 }
 
@@ -43,6 +45,9 @@ export function createPreviewManager(options: {
         }
       })();
       return starting;
+    },
+    activity(activity) {
+      server?.agentActivity(activity);
     },
     async close() {
       await server?.close();

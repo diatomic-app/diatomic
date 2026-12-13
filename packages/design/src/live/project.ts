@@ -45,12 +45,17 @@ async function watchTargets(project: string, build: LiveBuild): Promise<string[]
 
 export function liveProject(
   project: string,
-  options: { taken?: () => Promise<Set<string>>; onBuild?: (build: LiveBuild) => void } = {},
+  options: {
+    taken?: () => Promise<Set<string>>;
+    /** After each build, with the project files (relative paths) whose change caused it. */
+    onBuild?: (build: LiveBuild, changed: string[]) => void;
+  } = {},
 ): LiveProject {
   let latest: Promise<LiveBuild> | undefined;
   let watchers: FSWatcher[] = [];
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
+  let changed = new Set<string>();
 
   const run = async (): Promise<LiveBuild> => {
     const scan = await scanProject(project);
@@ -64,6 +69,7 @@ export function liveProject(
       const name = file ? join(dir, file.toString()) : dir;
       const rel = relative(project, name).split(sep).join("/");
       if (IGNORED.test(rel) || (file && !SOURCE.test(rel))) return;
+      changed.add(rel);
       clearTimeout(timer);
       timer = setTimeout(() => void self.rebuild(), 120);
     };
@@ -88,10 +94,12 @@ export function liveProject(
     },
     rebuild() {
       const next = run();
+      const files = [...changed];
+      changed = new Set();
       latest = next;
       void next.then(
         (build) => {
-          if (latest === next) options.onBuild?.(build);
+          if (latest === next) options.onBuild?.(build, files);
           return rewatch(build);
         },
         () => {},

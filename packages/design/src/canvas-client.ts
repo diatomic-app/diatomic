@@ -10,7 +10,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   const $$ = (s) => Array.from(document.querySelectorAll(s));
   const canvas = $("#canvas");
   const world = $("#world");
-  const GAP = 80, MAX_ROW = 2400, MIN_Z = 0.1, MAX_Z = 4;
+  const GAP = 96, MIN_Z = 0.1, MAX_Z = 4;
   let data = JSON.parse($("#layout-data").textContent);
   let layout = data.layout;
   let comments = data.comments;
@@ -19,6 +19,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let draft = null;
   let openThread = "";
   let view = JSON.parse(sessionStorage.getItem("dt-view") || "null");
+  // Until the person pans or zooms, keep everything in view as frames load and grow.
+  let autoFit = !view;
   let selected = sessionStorage.getItem("dt-selected") || "";
   let spaceDown = false;
   let drag = null;
@@ -43,6 +45,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function place() {
     let x = 0, y = 0, rowH = 0, cx = 0, cy = 0;
     const saved = Object.values(layout.frames);
+    // Rows as wide as makes the whole grid about the canvas's shape, so Fit shows it large.
+    const r = canvas.getBoundingClientRect();
+    let area = 0;
+    for (const f of frames()) area += (f.offsetWidth + GAP) * (f.offsetHeight + GAP);
+    const MAX_ROW = Math.max(900, Math.sqrt(area * (r.width / Math.max(1, r.height))) * 1.05);
     const bottom = saved.length ? Math.max.apply(null, saved.map((p) => p.y)) : 0;
     for (const f of frames()) {
       const p = layout.frames[f.dataset.slug];
@@ -82,6 +89,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function zoomAt(factor, cx, cy) {
+    autoFit = false;
     const z = Math.min(MAX_Z, Math.max(MIN_Z, view.z * factor));
     const k = z / view.z;
     view = { z: z, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k };
@@ -101,7 +109,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const info = $("#selection");
     const f = frames().find((x) => x.dataset.slug === selected);
     if (info) info.textContent = f ? f.dataset.name + " · " + f.dataset.kind : "";
-    if (focus && f) fit([f], 1);
+    if (focus && f) { autoFit = false; fit([f], 1); }
     renderInspector();
   }
 
@@ -125,6 +133,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
+    autoFit = false;
     const r = canvas.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
     else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
@@ -420,16 +429,20 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       return;
     }
     if (!spec) {
-      el.innerHTML = "<h2>Theme</h2><p class=note>Select a frame to edit a component. Changes save to diatomic/ and every frame updates.</p>" +
+      const hasApp = frames().some((f) => f.classList.contains("app"));
+      el.innerHTML = "<h2>Theme</h2><p class=note>" + (hasApp
+        ? "For components designed in Diatomic. Your project's own components use your CSS: edit it, or ask the agent to."
+        : "Select a frame to edit a component. Changes save to diatomic/ and every frame updates.") + "</p>" +
         "<h3>Color</h3>" + field("Brand", "<span class=color><input type=color data-k=seed value=\"" + esc(theme.seed) + "\" aria-label=\"Brand color\">" + text("seed", theme.seed) + "</span>") +
-        "<h3>Size</h3>" + field("Grid", slider("spacingBase", theme.spacingBase, 2, 12, 1, "px")) +
-        field("Body text", slider("typeBase", theme.typeBase, 12, 22, 1, "px")) +
-        field("Type ratio", slider("typeRatio", theme.typeRatio, 1.05, 1.6, 0.005)) +
-        field("Radius", slider("radius", theme.radius, 0, 24, 1, "px")) +
-        field("Font", text("fontFamily", theme.fontFamily)) +
+        "<h3>Shape</h3>" + field("Radius", slider("radius", theme.radius, 0, 24, 1, "px")) +
         "<h3>Motion</h3>" + field("Duration", slider("motionDuration", theme.motionDuration, 0, 600, 10, "ms")) +
         field("Easing", easingSelect("motionEasing", theme.motionEasing)) +
-        "<p class=note>Hover, press and focus the live components to feel it.</p>";
+        "<details class=more><summary>Type and spacing</summary>" +
+        field("Grid", slider("spacingBase", theme.spacingBase, 2, 12, 1, "px")) +
+        field("Body text", slider("typeBase", theme.typeBase, 12, 22, 1, "px")) +
+        field("Type ratio", slider("typeRatio", theme.typeRatio, 1.05, 1.6, 0.005)) +
+        field("Font", text("fontFamily", theme.fontFamily)) +
+        "<p class=note>The agent takes sizes from these. You rarely need to change them.</p></details>";
       el.dataset.target = "theme";
       return;
     }
@@ -565,7 +578,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     showLiveFindings(frame);
     // Frames that grew push the auto-placed ones along.
     clearTimeout(replaceTimer);
-    replaceTimer = setTimeout(() => { if (!drag) place(); }, 30);
+    replaceTimer = setTimeout(() => {
+      if (drag) return;
+      place();
+      if (autoFit) fit(frames());
+    }, 60);
     if (frame.dataset.slug === selected) renderInspector();
   });
 
@@ -587,6 +604,42 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     st.innerHTML = (total ? "<b class=count>" + total + "</b> " + (total === 1 ? "problem" : "problems") : "✓ No problems found") + rest;
   }
 
+  // ---- Live editing --------------------------------------------------------------------------
+  // Frames the agent is changing, or whose files just changed, light up in the agent's colour.
+  const editing = new Map();
+  const WRITERS = ["write", "edit", "component_save", "theme_set", "comment_reply", "project_import"];
+  function markEditing(slugs, label, ms) {
+    const until = ms ? Date.now() + ms : Infinity;
+    for (const slug of slugs || []) editing.set(slug, { label: label, until: until });
+    applyEditing();
+    if (ms) setTimeout(applyEditing, ms + 20);
+  }
+  function applyEditing() {
+    const now = Date.now();
+    for (const [slug, e] of Array.from(editing)) if (e.until <= now) editing.delete(slug);
+    for (const f of frames()) {
+      const e = editing.get(f.dataset.slug);
+      f.classList.toggle("editing", !!e);
+      const t = f.querySelector(".frame-title");
+      if (t) { if (e) t.dataset.editLabel = e.label; else delete t.dataset.editLabel; }
+    }
+  }
+  let agentTimer = 0;
+  function onAgent(d) {
+    if (WRITERS.indexOf(d.tool) < 0 && !(d.slugs && d.slugs.length)) return;
+    const pill = $("#agent");
+    const names = (d.slugs || []).map((s) => { const f = frames().find((x) => x.dataset.slug === s); return f ? f.dataset.name : s; });
+    if (!d.done) {
+      clearTimeout(agentTimer);
+      pill.hidden = false;
+      pill.querySelector("span").textContent = "Agent editing" + (names.length ? " " + names.join(", ") : "");
+      markEditing(d.slugs, "Agent editing", 0);
+    } else {
+      markEditing(d.slugs, "Agent edited", 2200);
+      agentTimer = setTimeout(() => { pill.hidden = true; }, 1600);
+    }
+  }
+
   // Live reload: swap the sidebar, header and frames, keep the view, selection and panels.
   function reload() {
     if (drag) { pending = true; return; }
@@ -600,6 +653,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const spec = d.getElementById("status");
       if (spec) $("#status").dataset.specErrors = spec.dataset.specErrors || "0";
       swapFrames(d.getElementById("world"));
+      applyEditing();
       data = JSON.parse($("#layout-data").textContent);
       layout = data.layout;
       comments = data.comments;
@@ -615,6 +669,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const connect = () => {
       es = new EventSource("/events");
       es.onmessage = reload;
+      es.addEventListener("agent", (e) => onAgent(JSON.parse(e.data)));
+      es.addEventListener("changed", (e) => markEditing(JSON.parse(e.data).slugs, "Updated", 2200));
       es.onerror = () => { es.close(); setTimeout(connect, 1000); };
     };
     connect();
