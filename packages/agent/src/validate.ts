@@ -43,6 +43,8 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: strin
           if (child !== undefined) check(childSchema, child, join(path, key), problems);
         } else if (schema.additionalProperties === false) {
           problems.push(`${join(path, key)} is not a known property`);
+        } else if (typeof schema.additionalProperties === "object" && child !== undefined) {
+          check(schema.additionalProperties, child, join(path, key), problems);
         }
       }
       return;

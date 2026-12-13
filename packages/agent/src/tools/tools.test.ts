@@ -155,3 +155,24 @@ describe("component tools", () => {
     expect(saved).toMatchObject({ name: "Primary button", kind: "button" });
   });
 });
+
+describe("project tools", () => {
+  it("scans and imports the project's own components", async () => {
+    await writeFile(join(cwd, "theme.css"), ":root { --brand-600: #2563eb; --spacing: 8px; }");
+    await writeFile(
+      join(cwd, "Button.tsx"),
+      'export function Button(p: { variant?: "primary" | "ghost" }) { return null }',
+    );
+    const tools = createComponentTools({ workspace: join(cwd, "diatomic") });
+    const scan = await tools.find((t) => t.name === "project_scan")?.execute("1", {}, undefined);
+    expect(out(scan as { content: { text: string }[] })).toContain("Button → button");
+    const imported = await tools
+      .find((t) => t.name === "project_import")
+      ?.execute("2", {}, undefined);
+    expect(out(imported as { content: { text: string }[] })).toContain("Saved 1 component specs");
+    const spec = JSON.parse(await readFile(join(cwd, "diatomic/components/button.json"), "utf8"));
+    expect(spec.variants.intent).toEqual(["primary", "secondary"]);
+    const theme = JSON.parse(await readFile(join(cwd, "diatomic/theme.json"), "utf8"));
+    expect(theme).toMatchObject({ seed: "#2563eb", spacingBase: 8 });
+  });
+});

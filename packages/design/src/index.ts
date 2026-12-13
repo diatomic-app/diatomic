@@ -1,6 +1,16 @@
 export { checkComponent, type Finding, type Rule } from "./a11y.js";
 export { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 export { renderGallery } from "./gallery.js";
+export {
+  describeScan,
+  type FoundComponent,
+  type FoundToken,
+  type ProjectScan,
+  parseColor,
+  parseLength,
+  scanProject,
+  type TokenKind,
+} from "./infer.js";
 export { type PreviewOptions, type PreviewServer, startPreview } from "./preview.js";
 export {
   escapeHtml,
@@ -14,6 +24,7 @@ export {
 export {
   COMPONENT_SPEC_SCHEMA,
   type ComponentKind,
+  type ComponentSource,
   type ComponentSpec,
   type IconPlacement,
   INTENTS,
@@ -37,12 +48,15 @@ export {
   tokensFor,
 } from "./theme.js";
 export {
+  type ImportResult,
+  importProject,
   initWorkspace,
   type LoadedComponent,
   loadWorkspace,
   STARTER_COMPONENTS,
   saveComponent,
   saveTheme,
+  setupWorkspace,
   WORKSPACE_DIR,
   type Workspace,
   workspaceRoot,

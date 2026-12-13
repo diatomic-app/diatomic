@@ -11,5 +11,5 @@ Today's date: ${new Date().toISOString().slice(0, 10)}
 Tools:
 ${tools}
 
-Read a file before you edit it. Prefer edit over write for existing files. When a command fails, read the error and fix the cause. When you write UI code, take sizes from design_scale rather than inventing them. Finish with a short summary of what you changed.`;
+Read a file before you edit it. Prefer edit over write for existing files. When a command fails, read the error and fix the cause. When you write UI code, take sizes from design_scale rather than inventing them. When asked about the project's design system or components, start with project_scan; project_import brings them into the live preview, where component_check findings show what to fix. Finish with a short summary of what you changed.`;
 }

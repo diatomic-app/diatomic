@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Pull the design system from the project: `scanProject` reads tokens (CSS variables, Tailwind v4 `@theme`, Tailwind config colors, SCSS variables, DTCG files) and React, Vue and Svelte components with their variant props, and infers a Diatomic theme and component specs.
+- `diatomic import`, and `diatomic preview` now imports from the project on first run instead of always using starter components.
+- `project_scan` and `project_import` tools for the agent and MCP.
+- Imported specs keep a `source` with the file, component name and variant props as written; the gallery shows them.
+
+### Fixed
+
+- A font stack with double quotes broke the gallery's inline styles. Font families are now normalized to single quotes, and markup in `fontFamily` is refused.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
