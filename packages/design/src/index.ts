@@ -8,6 +8,14 @@ export {
   scanContext,
 } from "./context.js";
 export { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
+export {
+  ADAPTERS,
+  detectFrameworks,
+  FRAMEWORKS,
+  type Framework,
+  type FrameworkAdapter,
+  frameworkDetector,
+} from "./frameworks.js";
 export { renderGallery } from "./gallery.js";
 export {
   describeScan,

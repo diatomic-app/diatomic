@@ -4,9 +4,11 @@
  * Storybook stories, when it has some), catches errors per example, checks text contrast, and
  * tells the canvas its size and findings.
  *
- * It imports nothing: the entry passes in the project's React, so the component and the
- * runtime share one copy.
+ * It doesn't import React: the entry passes in the project's React, so the component and the
+ * runtime share one copy. Reporting to the canvas is shared with every framework (frame-core).
  */
+
+import { startReporting } from "./frame-core.js";
 
 // The few React shapes the runtime uses, kept loose so any React 17+ works.
 // biome-ignore lint/suspicious/noExplicitAny: React comes from the project, untyped here.
@@ -110,7 +112,6 @@ function examplesFromProps(
 
 export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig): void {
   const root = document.getElementById("root") as HTMLElement;
-  const findings: string[] = [];
   const errors: string[] = [];
 
   // One error boundary per example: a component that throws shows its error and nothing else
@@ -141,41 +142,6 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
     }
   }
 
-  // After React and fonts settle: note examples that render nothing, check contrast, report.
-  function reportLater(): void {
-    const report = () => {
-      findings.length = 0;
-      for (const slot of Array.from(document.querySelectorAll<HTMLElement>(".dt-slot, .dt-page"))) {
-        const box = slot.getBoundingClientRect();
-        if (slot.childElementCount === 0 || box.height < 2)
-          findings.push(
-            "Renders nothing on its own. Add a story or an example to show it with content.",
-          );
-      }
-      findings.push(...contrastProblems(root));
-      const grid = (root.firstElementChild ?? root).getBoundingClientRect();
-      parent.postMessage(
-        {
-          type: "diatomic:frame",
-          // The content's own size: the page's would include the frame's current size.
-          height: Math.ceil(grid.height),
-          width: Math.ceil(grid.width),
-          findings: [...new Set(findings)],
-          errors,
-        },
-        "*",
-      );
-    };
-    let timer = 0;
-    const later = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(report, 60);
-    };
-    later();
-    window.addEventListener("load", later);
-    new ResizeObserver(later).observe(root);
-  }
-
   let examples: Example[] = [];
   let problem = "";
   if (config.page) {
@@ -189,7 +155,7 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
           })
         : React.createElement("pre", { className: "dt-error" }, "This page has no default export");
     ReactDOM.createRoot(root).render(React.createElement("div", { className: "dt-page" }, content));
-    reportLater();
+    startReporting(root, errors);
     return;
   }
   if (config.stories) {
@@ -231,67 +197,5 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
   );
   ReactDOM.createRoot(root).render(tree);
 
-  reportLater();
-}
-
-// ---- Contrast -----------------------------------------------------------------------------
-
-const ctx = (() => {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  return canvas.getContext("2d", { willReadFrequently: true });
-})();
-
-/** Any CSS color (oklch, color-mix, named …) as sRGB plus alpha, via a 1×1 canvas. */
-function rgba(color: string): [number, number, number, number] | undefined {
-  if (!ctx || !color || color === "transparent") return undefined;
-  ctx.clearRect(0, 0, 1, 1);
-  ctx.fillStyle = "#000";
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 1, 1);
-  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-  return [r ?? 0, g ?? 0, b ?? 0, (a ?? 0) / 255];
-}
-
-function luminance([r, g, b]: [number, number, number, number]): number {
-  const lin = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-}
-
-function backgroundOf(el: Element | null): [number, number, number, number] {
-  for (let node = el; node; node = node.parentElement) {
-    const bg = rgba(getComputedStyle(node).backgroundColor);
-    if (bg && bg[3] > 0.95) return bg;
-  }
-  return rgba(getComputedStyle(document.body).backgroundColor) ?? [255, 255, 255, 1];
-}
-
-/** Text below WCAG 2.2 AA contrast: 4.5:1, or 3:1 for large text. */
-function contrastProblems(root: HTMLElement): string[] {
-  const out: string[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const el = node.parentElement;
-    if (!el || !node.textContent?.trim() || el.closest(".dt-error, figcaption")) continue;
-    const style = getComputedStyle(el);
-    if (style.visibility === "hidden" || Number(style.opacity) === 0) continue;
-    if (el.closest("[disabled], [aria-disabled='true']")) continue;
-    const fg = rgba(style.color);
-    if (!fg) continue;
-    const bg = backgroundOf(el);
-    const l1 = luminance(fg);
-    const l2 = luminance(bg);
-    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-    const size = Number.parseFloat(style.fontSize);
-    const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-    const need = large ? 3 : 4.5;
-    if (ratio < need)
-      out.push(
-        `Text "${node.textContent.trim().slice(0, 24)}" has contrast ${ratio.toFixed(2)}:1 (needs ${need}:1)`,
-      );
-  }
-  return out;
+  startReporting(root, errors);
 }

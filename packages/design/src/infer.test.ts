@@ -77,7 +77,8 @@ describe("scanProject", () => {
       "large",
     ]);
     expect(describeScan(scan)).toContain("Dialog (src/components/ui/dialog.tsx)");
-    expect(describeScan(scan)).toContain("Vue and Svelte components (listed only");
+    expect(describeScan(scan)).toContain("Vue components (listed only");
+    expect(scan.frameworks).toEqual(["react", "vue"]);
   });
 
   it("reads Tailwind config colors, SCSS variables and DTCG tokens", async () => {

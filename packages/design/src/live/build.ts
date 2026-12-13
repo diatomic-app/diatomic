@@ -14,6 +14,7 @@ import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 import type { ProjectPage } from "../context.js";
+import { ADAPTERS } from "../frameworks.js";
 import type { FoundComponent, ProjectScan } from "../infer.js";
 import { slugify } from "../spec.js";
 
@@ -62,7 +63,7 @@ export function liveComponents(
   const pageFiles = new Set(pages.map((p) => p.file));
   const byFile = new Map<string, FoundComponent[]>();
   for (const c of scan.components) {
-    if (c.framework !== "react" || pageFiles.has(c.file)) continue;
+    if (!ADAPTERS[c.framework].live || pageFiles.has(c.file)) continue;
     byFile.set(c.file, [...(byFile.get(c.file) ?? []), c]);
   }
   const out: LiveComponent[] = [];

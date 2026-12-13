@@ -5,7 +5,8 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
-import { basename, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { ADAPTERS, type Framework, frameworkDetector } from "./frameworks.js";
 import { walk } from "./infer.js";
 
 export interface ProjectPage {
@@ -27,6 +28,8 @@ export interface ProjectDoc {
 }
 
 export interface ProjectContext {
+  /** The frameworks the project's package.json files name. */
+  frameworks: Framework[];
   pages: ProjectPage[];
   docs: ProjectDoc[];
 }
@@ -113,12 +116,23 @@ export async function scanContext(root: string): Promise<ProjectContext> {
       excerpt: body.replace(/\s+/g, " ").trim().slice(0, 280),
     });
   }
-  return { pages, docs };
+  // Every package.json in the project, so a monorepo's packages count too.
+  const detector = frameworkDetector(root);
+  for (const f of files)
+    if (f === "package.json" || f.endsWith("/package.json"))
+      await detector.forFile(join(root, dirname(f), "index.tsx"));
+  return { frameworks: detector.found(), pages, docs };
 }
 
 /** The context as text for the agent. */
 export function describeContext(context: ProjectContext): string {
   const lines: string[] = [];
+  lines.push(
+    context.frameworks.length
+      ? `Framework: ${context.frameworks.map((f) => ADAPTERS[f].label).join(", ")}. Write new components in it.`
+      : "Framework: none found in package.json.",
+    "",
+  );
   if (context.pages.length) {
     lines.push(`Pages (${context.pages.length}):`);
     for (const p of context.pages.slice(0, 80)) lines.push(`  ${p.route}  ${p.file}`);

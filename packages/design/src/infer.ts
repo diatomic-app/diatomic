@@ -9,6 +9,7 @@
 
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, extname, join, relative, sep } from "node:path";
+import { ADAPTERS, COMPONENT_EXTENSIONS, type Framework, frameworkDetector } from "./frameworks.js";
 import { parseHex, toHex } from "./rules/index.js";
 import { DEFAULT_THEME, resolveTheme, type Theme } from "./theme.js";
 
@@ -27,7 +28,7 @@ export interface FoundToken {
 export interface FoundComponent {
   name: string;
   file: string;
-  framework: "react" | "vue" | "svelte";
+  framework: Framework;
   /** Variant props as written in the source, e.g. { variant: ["default", "destructive"] }. */
   props: Record<string, string[]>;
 }
@@ -40,6 +41,8 @@ export interface ProjectScan {
   theme: Partial<Theme>;
   themeSources: Partial<Record<keyof Theme, string>>;
   components: FoundComponent[];
+  /** The frameworks the project uses, from its package.json files and its component files. */
+  frameworks: Framework[];
 }
 
 const SKIP_DIRS = new Set([
@@ -60,7 +63,6 @@ const SKIP_DIRS = new Set([
   "storybook-static",
 ]);
 const STYLE_EXT = new Set([".css", ".scss", ".sass", ".less", ".pcss"]);
-const COMPONENT_EXT = new Set([".tsx", ".jsx", ".vue", ".svelte"]);
 const MAX_FILE_BYTES = 512 * 1024;
 
 /** Every file under root, skipping dependency, build and hidden folders. */
@@ -570,8 +572,9 @@ function variantPropsByComponent(
   return result;
 }
 
-function componentNames(text: string, file: string, framework: FoundComponent["framework"]) {
-  if (framework !== "react") {
+function componentNames(text: string, file: string, framework: Framework) {
+  // Single-file components: the file is the component.
+  if (framework === "vue" || framework === "svelte") {
     const base = basename(file, extname(file));
     const pascal = base
       .split(/[-_.]/)
@@ -613,6 +616,7 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
   const tokens: FoundToken[] = [];
   const components: FoundComponent[] = [];
   const seen = new Set<string>();
+  const detector = frameworkDetector(root);
   let scanned = 0;
 
   for (const path of files) {
@@ -625,7 +629,7 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
       (/\.tokens\.json$|^tokens\.json$|^design-tokens\.json$/.test(name) ||
         /(^|\/)tokens\//.test(rel));
     const isComponent =
-      COMPONENT_EXT.has(ext) && !/\.(test|spec|stories|story)\.[jt]sx?$/.test(name);
+      COMPONENT_EXTENSIONS.has(ext) && !/\.(test|spec|stories|story)\.[jt]sx?$/.test(name);
     if (!STYLE_EXT.has(ext) && !isTailwind && !isTokens && !isComponent) continue;
     try {
       if ((await stat(path)).size > MAX_FILE_BYTES) continue;
@@ -645,7 +649,8 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
         // Not JSON we can read.
       }
     } else if (isComponent) {
-      const framework = ext === ".vue" ? "vue" : ext === ".svelte" ? "svelte" : "react";
+      const framework = await detector.forFile(path);
+      if (!framework) continue;
       if (framework === "vue" || framework === "svelte") {
         tokens.push(
           ...tokensFromCss(text.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? "", rel),
@@ -664,7 +669,9 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
     }
   }
 
-  return { root, filesScanned: scanned, tokens, ...inferTheme(tokens), components };
+  const used = new Set<Framework>([...detector.found(), ...components.map((c) => c.framework)]);
+  const frameworks = (Object.keys(ADAPTERS) as Framework[]).filter((f) => used.has(f));
+  return { root, filesScanned: scanned, tokens, ...inferTheme(tokens), components, frameworks };
 }
 
 /** A short, readable summary of a scan, for terminals and tool results. */
@@ -684,8 +691,10 @@ export function describeScan(scan: ProjectScan): string {
   } else {
     lines.push(`Theme: nothing found, using defaults (seed ${DEFAULT_THEME.seed}).`);
   }
-  const react = scan.components.filter((c) => c.framework === "react");
-  const other = scan.components.filter((c) => c.framework !== "react");
+  if (scan.frameworks.length > 0)
+    lines.push(`Frameworks: ${scan.frameworks.map((f) => ADAPTERS[f].label).join(", ")}.`);
+  const react = scan.components.filter((c) => ADAPTERS[c.framework].live);
+  const other = scan.components.filter((c) => !ADAPTERS[c.framework].live);
   if (react.length > 0) {
     lines.push("Components (the preview renders these from source):");
     for (const c of react.slice(0, 60)) {
@@ -698,7 +707,7 @@ export function describeScan(scan: ProjectScan): string {
   }
   if (other.length > 0) {
     lines.push(
-      `Vue and Svelte components (listed only; live rendering is React for now): ${other
+      `${[...new Set(other.map((c) => ADAPTERS[c.framework].label))].join(" and ")} components (listed only; the preview doesn't render them yet): ${other
         .slice(0, 30)
         .map((c) => c.name)
         .join(", ")}${other.length > 30 ? `, and ${other.length - 30} more` : ""}`,

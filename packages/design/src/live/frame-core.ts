@@ -1,0 +1,102 @@
+/**
+ * The part of a live frame that doesn't depend on the framework: once the component has
+ * rendered, note examples that render nothing, check text contrast, and tell the canvas the
+ * frame's size, findings and errors. Every framework's mount code calls startReporting.
+ */
+
+/** Report now and whenever the frame's content changes size. `errors` may grow later. */
+export function startReporting(root: HTMLElement, errors: string[]): void {
+  const report = () => {
+    const findings: string[] = [];
+    for (const slot of Array.from(document.querySelectorAll<HTMLElement>(".dt-slot, .dt-page"))) {
+      const box = slot.getBoundingClientRect();
+      if (slot.childElementCount === 0 || box.height < 2)
+        findings.push(
+          "Renders nothing on its own. Add a story or an example to show it with content.",
+        );
+    }
+    findings.push(...contrastProblems(root));
+    const grid = (root.firstElementChild ?? root).getBoundingClientRect();
+    parent.postMessage(
+      {
+        type: "diatomic:frame",
+        // The content's own size: the page's would include the frame's current size.
+        height: Math.ceil(grid.height),
+        width: Math.ceil(grid.width),
+        findings: [...new Set(findings)],
+        errors,
+      },
+      "*",
+    );
+  };
+  let timer = 0;
+  const later = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(report, 60);
+  };
+  later();
+  window.addEventListener("load", later);
+  new ResizeObserver(later).observe(root);
+}
+
+// ---- Contrast -----------------------------------------------------------------------------
+
+const ctx = (() => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  return canvas.getContext("2d", { willReadFrequently: true });
+})();
+
+/** Any CSS color (oklch, color-mix, named …) as sRGB plus alpha, via a 1×1 canvas. */
+function rgba(color: string): [number, number, number, number] | undefined {
+  if (!ctx || !color || color === "transparent") return undefined;
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillStyle = "#000";
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+  return [r ?? 0, g ?? 0, b ?? 0, (a ?? 0) / 255];
+}
+
+function luminance([r, g, b]: [number, number, number, number]): number {
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function backgroundOf(el: Element | null): [number, number, number, number] {
+  for (let node = el; node; node = node.parentElement) {
+    const bg = rgba(getComputedStyle(node).backgroundColor);
+    if (bg && bg[3] > 0.95) return bg;
+  }
+  return rgba(getComputedStyle(document.body).backgroundColor) ?? [255, 255, 255, 1];
+}
+
+/** Text below WCAG 2.2 AA contrast: 4.5:1, or 3:1 for large text. */
+export function contrastProblems(root: HTMLElement): string[] {
+  const out: string[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    if (!el || !node.textContent?.trim() || el.closest(".dt-error, figcaption")) continue;
+    const style = getComputedStyle(el);
+    if (style.visibility === "hidden" || Number(style.opacity) === 0) continue;
+    if (el.closest("[disabled], [aria-disabled='true']")) continue;
+    const fg = rgba(style.color);
+    if (!fg) continue;
+    const bg = backgroundOf(el);
+    const l1 = luminance(fg);
+    const l2 = luminance(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const size = Number.parseFloat(style.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+    const need = large ? 3 : 4.5;
+    if (ratio < need)
+      out.push(
+        `Text "${node.textContent.trim().slice(0, 24)}" has contrast ${ratio.toFixed(2)}:1 (needs ${need}:1)`,
+      );
+  }
+  return out;
+}

@@ -182,7 +182,7 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         name: "project_scan",
         label: "Scan project",
         description:
-          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte) with their variant props. Returns the theme it infers and the components the live preview renders from source. Reads files only; changes nothing.",
+          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte, Solid, Preact) with their variant props. Returns the frameworks it found, the theme it infers and the components the live preview renders from source. Reads files only; changes nothing.",
         annotations: READ_ONLY,
         parameters: { type: "object", properties: {}, additionalProperties: false },
         async execute() {
