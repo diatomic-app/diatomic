@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import {
   loadWorkspace,
   normalizeLayout,
   saveLayout,
+  saveTheme,
   updateComment,
 } from "./workspace.js";
 
@@ -86,6 +87,41 @@ describe("layout and comments on disk", () => {
     });
     await expect(addComment(root, { slug: "card", text: "" })).rejects.toThrow(/needs text/);
     await expect(addComment(root, { slug: "../x", text: "hi" })).rejects.toThrow(/slug/);
+  });
+});
+
+describe("broken or busy workspace files", () => {
+  it("never overwrites a broken comments, layout or theme file", async () => {
+    const root = await workspace();
+    for (const file of ["comments.json", "layout.json", "theme.json"])
+      await writeFile(join(root, file), "{ half written", "utf8");
+    await expect(addComment(root, { slug: "card", text: "hi" })).rejects.toThrow(/valid JSON/);
+    await expect(saveTheme(root, { radius: 4 })).rejects.toThrow(/valid JSON/);
+    expect(await readFile(join(root, "comments.json"), "utf8")).toBe("{ half written");
+    expect(await readFile(join(root, "theme.json"), "utf8")).toBe("{ half written");
+    // The preview still loads, and says which files are broken.
+    const ws = await loadWorkspace(root);
+    expect(ws.comments).toEqual([]);
+    expect(ws.fileErrors.map((e) => e.split(":")[0])).toEqual([
+      "theme.json",
+      "layout.json",
+      "comments.json",
+    ]);
+    expect(renderGallery(ws)).toContain("comments.json");
+  });
+
+  it("keeps every comment when many are added at once", async () => {
+    const root = await workspace();
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) => addComment(root, { slug: "card", text: `c${i}` })),
+    );
+    expect(await loadComments(root)).toHaveLength(20);
+  });
+
+  it("keeps theme fields when two changes land at once", async () => {
+    const root = await workspace();
+    await Promise.all([saveTheme(root, { radius: 3 }), saveTheme(root, { spacingBase: 6 })]);
+    expect((await loadWorkspace(root)).theme).toMatchObject({ radius: 3, spacingBase: 6 });
   });
 });
 

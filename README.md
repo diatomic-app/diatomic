@@ -87,16 +87,19 @@ The model picks from a vocabulary, and the engine guarantees the result. The mod
 
 ## Repository layout
 
-This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. `rules`, `design`, `agent`, `mcp` and `cli` exist so far; the rest are planned:
+This is a pnpm monorepo with three packages under `packages/`, published under the `@diatomic-app` npm scope and always released together at one version:
 
 | Package | Purpose |
 | --- | --- |
-| `packages/rules` | Rule engine: parameters → tokens (color roles, spacing and type scales) |
-| `packages/design` | Component specs, renderer, accessibility checks, exports and the live browser preview |
-| `packages/agent` | Agent loop, model providers and tools |
-| `packages/cli` | The `diatomic` command |
-| `packages/mcp` | MCP server: Diatomic's tools for Claude Code and other MCP clients |
-| `packages/app` | Local app (Vite web app first) |
+| `packages/design` | Design rules (color roles, spacing and type scales), project import, accessibility checks, exports and the live browser preview |
+| `packages/agent` | Agent loop, the Anthropic provider and tools |
+| `packages/cli` | The `diatomic` command, including its MCP server. This is the one people install |
+
+`apps/site` is the diatomic.app landing page.
+
+### Releasing
+
+`node scripts/versions.mjs set 0.4.0` sets every package to one version, and CI fails if they ever disagree. Pushing a `v0.4.0` tag publishes all of them from GitHub Actions with npm provenance (needs the `NPM_TOKEN` secret). `pnpm release` does the same from a laptop.
 
 ## Open source, and what isn't here
 

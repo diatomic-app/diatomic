@@ -4,8 +4,8 @@
  * indicators, 24×24 px minimum targets, a visible focus state, and an accessible name.
  */
 
-import { contrastRatio } from "@diatomic-app/rules";
 import { type Instance, instancesOf } from "./render.js";
+import { contrastRatio } from "./rules/index.js";
 import type { NormalizedSpec } from "./spec.js";
 import type { Tokens } from "./theme.js";
 

@@ -223,7 +223,7 @@ export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): 
   const componentCss = ws.components
     .flatMap((comp) => (comp.spec ? [exportComponentCss(comp.spec, t)] : []))
     .join("\n");
-  const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${ws.themeError ? ` · <span class="err">${escapeHtml(ws.themeError)}</span>` : ""}`;
+  const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${ws.fileErrors.map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
   // Layout and comments as data for the script. resolveTheme keeps fontFamily free of markup, so
   // it goes into the CSS as is. "<" is escaped so the JSON can't close its tag.
   const specs = Object.fromEntries(
@@ -311,6 +311,7 @@ td.bad{border:2px solid ${c.danger}}.cell{position:relative;display:inline-block
 .tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#e5f4ff;color:#0b6fd6}
 table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:2px solid ${c.danger}}
 .menu{position:fixed;z-index:5;min-width:190px;background:#1e1f22;color:#fff;border-radius:8px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
+#toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
 .menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px}.menu button:hover{background:#0d99ff}
 </style><style>
 :root{--dt-font-family:${t.theme.fontFamily};--dt-radius:${t.radius}px}

@@ -1,4 +1,4 @@
-import { type ColorRoles, colorRoles, spacingScale, typeScale } from "@diatomic-app/rules";
+import { type ColorRoles, colorRoles, spacingScale, typeScale } from "./rules/index.js";
 
 /** The handful of parameters a whole design system is generated from. */
 export interface Theme {
