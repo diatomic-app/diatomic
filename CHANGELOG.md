@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The diatomic.app site is static files only: p5.js comes from the pinned npm package (checked by the lockfile) instead of a Worker that fetched it from a CDN. A GitHub Action deploys it on changes to `main` once Cloudflare secrets are set.
+
 - A cleaner preview: more room between frames, titles that don't run into each other, Fit that keeps everything in view while frames load, clearer sidebar and inspector spacing.
 - Font and spacing controls are tucked into a closed "Type and spacing" section, and the Library no longer lists spacing and type scales: the agent takes those from the theme.
 
