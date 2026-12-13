@@ -19,6 +19,8 @@ const DESIGN_TOOLS = [
   "project_import",
   "component_list",
   "component_save",
+  "comments_list",
+  "comment_reply",
   "theme_set",
 ];
 

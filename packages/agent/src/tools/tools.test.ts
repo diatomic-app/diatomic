@@ -176,3 +176,27 @@ describe("project tools", () => {
     expect(theme).toMatchObject({ seed: "#2563eb", spacingBase: 8 });
   });
 });
+
+describe("comment tools", () => {
+  it("lists, replies to and resolves comments", async () => {
+    const workspace = join(cwd, "diatomic");
+    const tools = createComponentTools({ workspace });
+    const byName = (name: string) => {
+      const tool = tools.find((t) => t.name === name);
+      if (!tool) throw new Error(`missing ${name}`);
+      return tool;
+    };
+    const reply = byName("comment_reply");
+    const list = byName("comments_list");
+    const started = await reply.execute("1", { component: "card", text: "Check this" }, undefined);
+    const id = (started.details as { comment: { id: string } }).comment.id;
+    await reply.execute("2", { id, text: "Fixed the padding", resolved: true }, undefined);
+    const open = await list.execute("3", {}, undefined);
+    expect((open.details as { comments: unknown[] }).comments).toEqual([]);
+    const all = await list.execute("4", { includeResolved: true }, undefined);
+    expect((all.details as { comments: unknown[] }).comments[0]).toMatchObject({
+      resolved: true,
+      replies: [{ author: "Diatomic", text: "Fixed the padding" }],
+    });
+  });
+});

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The preview is now a canvas like Figma and Paper: a sidebar with Library, Components, Comments and Layout panels, and a pannable, zoomable canvas with a frame per component. Frames can be selected and dragged, and positions save to `diatomic/layout.json`. Live reload keeps the view, selection and open panels.
+- Comments: pin feedback to a frame (C, or the Comment tool), reply, resolve. Saved to `diatomic/comments.json`. The agent and MCP get `comments_list` and `comment_reply`.
+- The preview server refuses writes from other origins and unknown host names.
+
 - Pull the design system from the project: `scanProject` reads tokens (CSS variables, Tailwind v4 `@theme`, Tailwind config colors, SCSS variables, DTCG files) and React, Vue and Svelte components with their variant props, and infers a Diatomic theme and component specs.
 - `diatomic import`, and `diatomic preview` now imports from the project on first run instead of always using starter components.
 - `project_scan` and `project_import` tools for the agent and MCP.

@@ -27,6 +27,146 @@ export interface Workspace {
   themeError?: string;
   tokens: Tokens;
   components: LoadedComponent[];
+  layout: Layout;
+  comments: Comment[];
+}
+
+/** A comment pinned to a component frame on the canvas. Saved in diatomic/comments.json. */
+export interface Comment {
+  id: string;
+  /** The component it's pinned to. */
+  slug: string;
+  /** Pin position inside the frame, in frame pixels. */
+  x: number;
+  y: number;
+  text: string;
+  author: string;
+  createdAt: string;
+  resolved: boolean;
+  replies: { author: string; text: string; createdAt: string }[];
+}
+
+const MAX_COMMENT = 4000;
+
+export async function loadComments(root: string): Promise<Comment[]> {
+  try {
+    const raw = JSON.parse(await readFile(join(root, "comments.json"), "utf8"));
+    return Array.isArray(raw)
+      ? (raw.filter((c) => c && typeof c.id === "string") as Comment[])
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeComments(root: string, comments: Comment[]): Promise<void> {
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, "comments.json"), `${JSON.stringify(comments, null, 2)}\n`, "utf8");
+}
+
+function commentText(text: unknown): string {
+  if (typeof text !== "string" || !text.trim()) throw new Error("A comment needs text");
+  return text.trim().slice(0, MAX_COMMENT);
+}
+
+export async function addComment(
+  root: string,
+  input: { slug: unknown; x?: unknown; y?: unknown; text: unknown; author?: string },
+): Promise<Comment> {
+  if (typeof input.slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(input.slug))
+    throw new Error("slug must name a component");
+  const coord = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(1e5, Math.round(v))) : 0;
+  const comments = await loadComments(root);
+  const comment: Comment = {
+    id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    slug: input.slug,
+    x: coord(input.x),
+    y: coord(input.y),
+    text: commentText(input.text),
+    author: input.author ?? "you",
+    createdAt: new Date().toISOString(),
+    resolved: false,
+    replies: [],
+  };
+  comments.push(comment);
+  await writeComments(root, comments);
+  return comment;
+}
+
+/** Reply to a comment and/or resolve or reopen it. */
+export async function updateComment(
+  root: string,
+  id: string,
+  change: { reply?: unknown; resolved?: unknown; author?: string },
+): Promise<Comment> {
+  const comments = await loadComments(root);
+  const comment = comments.find((c) => c.id === id);
+  if (!comment) throw new Error(`No comment with id ${id}`);
+  if (change.reply !== undefined) {
+    comment.replies = [
+      ...(comment.replies ?? []),
+      {
+        author: change.author ?? "you",
+        text: commentText(change.reply),
+        createdAt: new Date().toISOString(),
+      },
+    ];
+  }
+  if (typeof change.resolved === "boolean") comment.resolved = change.resolved;
+  await writeComments(root, comments);
+  return comment;
+}
+
+/** How frames sit on the preview canvas. Saved in diatomic/layout.json. */
+export interface Layout {
+  /** Where frames without a saved position go. */
+  arrange: "grid" | "row" | "column";
+  /** Frame positions on the canvas, by component slug, in canvas pixels. */
+  frames: Record<string, { x: number; y: number }>;
+}
+
+export const ARRANGEMENTS = ["grid", "row", "column"] as const;
+
+/** Check a layout from disk or the browser; drops anything malformed rather than failing. */
+export function normalizeLayout(input: unknown): Layout {
+  const raw = (typeof input === "object" && input !== null ? input : {}) as Partial<Layout>;
+  const arrange = ARRANGEMENTS.includes(raw.arrange as Layout["arrange"])
+    ? (raw.arrange as Layout["arrange"])
+    : "grid";
+  const frames: Layout["frames"] = {};
+  if (raw.frames && typeof raw.frames === "object") {
+    for (const [slug, pos] of Object.entries(raw.frames)) {
+      const { x, y } = (pos ?? {}) as { x?: unknown; y?: unknown };
+      if (
+        /^[a-z0-9-]{1,60}$/.test(slug) &&
+        typeof x === "number" &&
+        typeof y === "number" &&
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        Math.abs(x) < 1e6 &&
+        Math.abs(y) < 1e6
+      ) {
+        frames[slug] = { x: Math.round(x), y: Math.round(y) };
+      }
+    }
+  }
+  return { arrange, frames };
+}
+
+export async function loadLayout(root: string): Promise<Layout> {
+  try {
+    return normalizeLayout(JSON.parse(await readFile(join(root, "layout.json"), "utf8")));
+  } catch {
+    return normalizeLayout({});
+  }
+}
+
+export async function saveLayout(root: string, input: unknown): Promise<Layout> {
+  const layout = normalizeLayout(input);
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, "layout.json"), `${JSON.stringify(layout, null, 2)}\n`, "utf8");
+  return layout;
 }
 
 export function workspaceRoot(cwd: string): string {
@@ -59,7 +199,17 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
       components.push({ file, error: (error as Error).message, findings: [] });
     }
   }
-  return { root, theme, tokens, components, ...(themeError ? { themeError } : {}) };
+  const layout = await loadLayout(root);
+  const comments = await loadComments(root);
+  return {
+    root,
+    theme,
+    tokens,
+    components,
+    layout,
+    comments,
+    ...(themeError ? { themeError } : {}),
+  };
 }
 
 /** Validate a spec and write it to components/<slug>.json. Returns the normalized spec and path. */
