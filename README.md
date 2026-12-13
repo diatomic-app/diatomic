@@ -1,5 +1,7 @@
 # Diatomic
 
+[diatomic.app](https://diatomic.app)
+
 **A design harness.** Describe a UI idea, by text or (later) voice, and Diatomic renders it from a rule-based design system, checks it for accessibility problems, pins those problems to the canvas, and exports the result as a design library.
 
 Diatomic is to design what a coding agent harness is to code.
