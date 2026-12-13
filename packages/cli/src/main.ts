@@ -9,11 +9,13 @@ import {
   createDesignTools,
   defaultSystemPrompt,
 } from "@diatomic-app/agent";
+import { initWorkspace, workspaceRoot } from "@diatomic-app/design";
 import { serveHttp, serveStdio } from "@diatomic-app/mcp";
 import { createApprover } from "./approval.js";
 import { HELP, parseArgs } from "./args.js";
 import { clearApiKey, configPath, credentialSource, loadConfig } from "./config.js";
 import { loginFlow } from "./login.js";
+import { createPreviewManager, workspaceExists } from "./preview.js";
 import { bold, cyan, dim, Renderer, red, summarizeArgs, usageLine } from "./render.js";
 
 function version(): string {
@@ -74,14 +76,55 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  const root = workspaceRoot(cwd);
+
+  if (options.command === "preview") {
+    const created = await initWorkspace(root);
+    if (created) process.stdout.write(`Created ${root} with a starter theme and components.\n`);
+    const preview = createPreviewManager({
+      root,
+      port: options.previewPort,
+      host: options.host,
+      open: options.open,
+      log: (line) => process.stdout.write(`${line}\n`),
+    });
+    await preview.ensure();
+    if (!preview.url()) return 1;
+    process.stdout.write(
+      dim(
+        "Edit files in diatomic/ (or let the agent do it) and the page updates. Ctrl+C to stop.\n",
+      ),
+    );
+    await new Promise<void>((done) => {
+      process.once("SIGINT", done);
+      process.once("SIGTERM", done);
+    });
+    await preview.close();
+    return 0;
+  }
+
   // MCP server mode: stdout carries the protocol, so nothing else may print to it.
   if (options.command === "mcp") {
+    const preview = createPreviewManager({
+      root,
+      port: options.previewPort,
+      host: "127.0.0.1",
+      open: false,
+      log: (line) => process.stderr.write(`${line}\n`),
+    });
+    if (options.preview && workspaceExists(root)) await preview.ensure();
+    const design = {
+      workspace: root,
+      previewUrl: preview.url,
+      ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
+    };
     await serveStdio({
       version: version(),
       tools: options.withFileTools
-        ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd })
-        : createDesignTools(),
+        ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd, ...design })
+        : createDesignTools(design),
     });
+    await preview.close();
     return 0;
   }
 
@@ -98,7 +141,22 @@ async function main(): Promise<number> {
   }
   const savedKey = credentialSource(config) === "saved" ? config.anthropicApiKey : undefined;
 
-  const tools = createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd });
+  const preview = createPreviewManager({
+    root,
+    port: options.previewPort,
+    host: "127.0.0.1",
+    open: options.open && process.stdout.isTTY === true && options.prompt === undefined,
+    log: (line) => process.stdout.write(`${cyan(line)}\n`),
+  });
+  if (options.preview && options.prompt === undefined && workspaceExists(root))
+    await preview.ensure();
+  const tools = createDefaultTools({
+    cwd,
+    allowOutsideCwd: options.allowOutsideCwd,
+    workspace: root,
+    previewUrl: preview.url,
+    ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
+  });
   const provider = new AnthropicProvider({
     model: options.model,
     effort: options.effort,

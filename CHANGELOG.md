@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `@diatomic-app/rules`: `colorRoles(seed)` derives primary, secondary, danger, surface, border, focus and disabled colors, with contrast fixed to WCAG 2.2 minimums; plus `contrastRatio` and other color helpers.
+- `@diatomic-app/design`: component specs (button, input, card, badge), a renderer for every variant and state, accessibility checks (text contrast, UI contrast, focus, target size, accessible names), DTCG/CSS exports, and a live browser preview that reloads when the `diatomic/` folder changes.
+- `diatomic preview`: opens the component gallery in the browser. Chat and `diatomic mcp` start it too once there is a workspace.
+- Agent and MCP tools: `component_render`, `component_check`, `design_export`, `component_list`, `component_save` and `theme_set`.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

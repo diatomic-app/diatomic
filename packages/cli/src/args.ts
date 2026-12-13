@@ -12,6 +12,11 @@ export interface CliOptions {
   http: boolean;
   port: number;
   host: string;
+  /** Start the browser preview (chat and mcp). */
+  preview: boolean;
+  previewPort: number;
+  /** Open the preview in the browser when it starts. */
+  open: boolean;
   prompt?: string;
   model: string;
   effort: Effort;
@@ -22,8 +27,8 @@ export interface CliOptions {
   version: boolean;
 }
 
-export type Command = "chat" | "mcp" | "login" | "logout";
-const COMMANDS: readonly Command[] = ["mcp", "login", "logout"];
+export type Command = "chat" | "mcp" | "preview" | "login" | "logout";
+const COMMANDS: readonly Command[] = ["mcp", "preview", "login", "logout"];
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export const HELP = `Diatomic: you and the agent, a pair of atoms.
@@ -31,6 +36,8 @@ export const HELP = `Diatomic: you and the agent, a pair of atoms.
 Usage:
   diatomic                 Start a chat in this folder
   diatomic -p "<prompt>"   Run one prompt, print the answer and exit
+  diatomic preview         Show every component, variant and state in your browser,
+                           with accessibility problems pinned, updating live
   diatomic login           Save your Anthropic API key for Diatomic
   diatomic logout          Forget the saved key
   diatomic mcp             Serve Diatomic's tools to an MCP client over stdio
@@ -45,6 +52,9 @@ Options:
       --yolo               Run write, edit and bash without asking
       --allow-outside-cwd  Let file tools touch paths outside the folder
       --with-file-tools    mcp: also serve read, write, edit and bash (stdio only)
+      --no-preview         Don't start the browser preview (chat, mcp)
+      --preview-port <n>   Preview port (default 4800)
+      --no-open            Don't open the preview in the browser
       --port <n>           mcp --http: port (default 3333, or PORT)
       --host <addr>        mcp --http: address (default 127.0.0.1)
   -h, --help               Show this help
@@ -66,6 +76,9 @@ export function parseArgs(
     http: false,
     port: Number(env.PORT) || 3333,
     host: "127.0.0.1",
+    preview: true,
+    previewPort: 4800,
+    open: true,
     model: env.DIATOMIC_MODEL || DEFAULT_ANTHROPIC_MODEL,
     effort: "high",
     cwd: process.cwd(),
@@ -126,6 +139,19 @@ export function parseArgs(
         if (!Number.isInteger(port) || port < 0 || port > 65535)
           throw new Error("--port must be a port number");
         options.port = port;
+        break;
+      }
+      case "--no-preview":
+        options.preview = false;
+        break;
+      case "--no-open":
+        options.open = false;
+        break;
+      case "--preview-port": {
+        const port = Number(value());
+        if (!Number.isInteger(port) || port < 0 || port > 65535)
+          throw new Error("--preview-port must be a port number");
+        options.previewPort = port;
         break;
       }
       case "--host":

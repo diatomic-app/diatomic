@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   createBashTool,
+  createComponentTools,
   createDesignScaleTool,
   createEditTool,
   createReadTool,
@@ -107,5 +108,50 @@ describe("design_scale tool", () => {
     );
     expect(r.details).toMatchObject({ spacing: [0, 4, 8, 12, 16, 24, 32, 48, 64] });
     expect((r.details as { type: Record<number, number> }).type[0]).toBe(16);
+  });
+});
+
+describe("component tools", () => {
+  it("renders and checks a spec without a workspace", async () => {
+    const tools = createComponentTools({});
+    expect(tools.map((t) => t.name)).toEqual([
+      "component_render",
+      "component_check",
+      "design_export",
+    ]);
+    const check = tools.find((t) => t.name === "component_check");
+    const result = await check?.execute(
+      "1",
+      {
+        spec: { name: "Tiny", kind: "button", label: "", icon: "only" },
+        theme: { spacingBase: 2 },
+      },
+      undefined,
+    );
+    expect(out(result as { content: { text: string }[] })).toContain("target-size");
+  });
+
+  it("saves to the workspace and reports the preview URL", async () => {
+    const workspace = join(cwd, "diatomic");
+    let changed = 0;
+    const tools = createComponentTools({
+      workspace,
+      previewUrl: () => "http://127.0.0.1:4800/",
+      onWorkspaceChange: async () => {
+        changed++;
+      },
+    });
+    const save = tools.find((t) => t.name === "component_save");
+    const result = await save?.execute(
+      "1",
+      { spec: { name: "Primary button", kind: "button", label: "Save" } },
+      undefined,
+    );
+    expect(out(result as { content: { text: string }[] })).toContain("#primary-button");
+    expect(changed).toBe(1);
+    const saved = JSON.parse(
+      await readFile(join(workspace, "components", "primary-button.json"), "utf8"),
+    );
+    expect(saved).toMatchObject({ name: "Primary button", kind: "button" });
   });
 });

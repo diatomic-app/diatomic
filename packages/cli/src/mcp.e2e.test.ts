@@ -10,6 +10,16 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { describe, expect, it } from "vitest";
 
+const DESIGN_TOOLS = [
+  "design_scale",
+  "component_render",
+  "component_check",
+  "design_export",
+  "component_list",
+  "component_save",
+  "theme_set",
+];
+
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
 async function connect(args: string[]): Promise<Client> {
@@ -21,12 +31,13 @@ async function connect(args: string[]): Promise<Client> {
 }
 
 describe("diatomic mcp", () => {
-  it("serves design_scale only by default", async () => {
-    const client = await connect([]);
+  it("serves the design tools only by default", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "diatomic-mcp-"));
+    const client = await connect(["-C", cwd, "--no-open"]);
     try {
       expect(client.getServerVersion()?.name).toBe("diatomic");
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(["design_scale"]);
+      expect(tools.map((t) => t.name)).toEqual(DESIGN_TOOLS);
       // Both Claude's and OpenAI's directories require a title and these hints on every tool.
       expect(tools[0]?.annotations).toMatchObject({
         title: "Design scale",
@@ -47,6 +58,19 @@ describe("diatomic mcp", () => {
       const bad = await client.callTool({ name: "design_scale", arguments: { spacingBase: "4" } });
       expect(bad.isError).toBe(true);
       expect(JSON.stringify(bad.content)).toContain("spacingBase must be a number");
+
+      // Saving a component writes it to the workspace and starts the browser preview.
+      const saved = await client.callTool({
+        name: "component_save",
+        arguments: { spec: { name: "Primary button", kind: "button", label: "Save" } },
+      });
+      expect(saved.isError).toBe(false);
+      const file = await readFile(join(cwd, "diatomic/components/primary-button.json"), "utf8");
+      expect(JSON.parse(file)).toMatchObject({ name: "Primary button", kind: "button" });
+      const preview = /(http:\/\/[^\s"#/]+)/.exec(JSON.stringify(saved.content))?.[1];
+      expect(preview).toBeDefined();
+      const page = await fetch(`${preview}/`);
+      expect(await page.text()).toContain("Primary button");
     } finally {
       await client.close();
     }
@@ -54,10 +78,10 @@ describe("diatomic mcp", () => {
 
   it("adds file and shell tools with --with-file-tools", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "diatomic-mcp-"));
-    const client = await connect(["--with-file-tools", "-C", cwd]);
+    const client = await connect(["--with-file-tools", "-C", cwd, "--no-preview"]);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(["read", "write", "edit", "bash", "design_scale"]);
+      expect(tools.map((t) => t.name)).toEqual(["read", "write", "edit", "bash", ...DESIGN_TOOLS]);
       await client.callTool({ name: "write", arguments: { path: "x.txt", content: "hello" } });
       expect(await readFile(join(cwd, "x.txt"), "utf8")).toBe("hello");
     } finally {
@@ -87,7 +111,8 @@ describe("diatomic mcp --http", () => {
       const client = new Client({ name: "test", version: "0" });
       await client.connect(new StreamableHTTPClientTransport(new URL(url)));
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(["design_scale"]);
+      // No workspace over HTTP: only the stateless design tools.
+      expect(tools.map((t) => t.name)).toEqual(DESIGN_TOOLS.slice(0, 4));
       const result = await client.callTool({
         name: "design_scale",
         arguments: { spacingBase: 8, typeBase: 16, typeRatio: 1.5 },

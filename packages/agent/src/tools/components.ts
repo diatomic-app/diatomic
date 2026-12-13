@@ -1,0 +1,229 @@
+import {
+  COMPONENT_SPEC_SCHEMA,
+  checkComponent,
+  exportComponentCss,
+  exportCssVariables,
+  exportDtcg,
+  instancesOf,
+  loadWorkspace,
+  normalizeSpec,
+  renderInstance,
+  saveComponent,
+  saveTheme,
+  THEME_SCHEMA,
+  type Theme,
+  tokensFor,
+} from "@diatomic-app/design";
+import type { AgentTool, ToolResult } from "../types.js";
+import { text } from "./paths.js";
+
+export interface DesignToolOptions {
+  /** Workspace folder (…/diatomic). Without it, only the stateless tools are offered. */
+  workspace?: string;
+  /** URL of a running preview, to link from results. */
+  previewUrl?: () => string | undefined;
+  /** Called after a tool changes the workspace, e.g. to start the preview the first time. */
+  onWorkspaceChange?: () => Promise<void> | void;
+}
+
+const READ_ONLY = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: false,
+  idempotentHint: true,
+};
+const WRITES = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  openWorldHint: false,
+  idempotentHint: true,
+};
+
+function json(value: unknown, extra = ""): ToolResult {
+  return { ...text(`${JSON.stringify(value, null, 2)}${extra}`), details: value };
+}
+
+const previewLine = (options: DesignToolOptions, slug?: string) => {
+  const url = options.previewUrl?.();
+  return url ? `\n\nPreview: ${url}${slug ? `#${slug}` : ""}` : "";
+};
+
+/** Resolve the theme: the inline one if given, else the workspace's, else the default. */
+async function themeFor(
+  options: DesignToolOptions,
+  inline?: Partial<Theme>,
+): Promise<Partial<Theme>> {
+  if (inline) return inline;
+  if (options.workspace) return (await loadWorkspace(options.workspace)).theme;
+  return {};
+}
+
+/** Look up a saved component by name or slug. */
+async function savedSpec(options: DesignToolOptions, name: string) {
+  if (!options.workspace) throw new Error("No workspace: pass the spec inline");
+  const ws = await loadWorkspace(options.workspace);
+  const key = name.toLowerCase();
+  const found = ws.components.find(
+    (c) => c.spec && (c.spec.slug === key || c.spec.name.toLowerCase() === key),
+  );
+  if (!found?.spec)
+    throw new Error(
+      `No saved component named ${name}. Saved: ${ws.components.map((c) => c.spec?.name ?? c.file).join(", ") || "none"}`,
+    );
+  return found.spec;
+}
+
+export function createComponentTools(options: DesignToolOptions = {}): AgentTool[] {
+  const specOrName = {
+    spec: { ...COMPONENT_SPEC_SCHEMA, description: "The component spec, inline" },
+    name: {
+      type: "string" as const,
+      description: "Name of a saved component, instead of an inline spec",
+    },
+    theme: { ...THEME_SCHEMA, description: "Theme to use instead of the workspace theme" },
+  };
+  const resolveSpec = async (args: { spec?: unknown; name?: string }) => {
+    if (args.spec) return normalizeSpec(args.spec);
+    if (args.name) return savedSpec(options, args.name);
+    throw new Error("Pass spec or name");
+  };
+
+  const tools: AgentTool<never>[] = [
+    {
+      name: "component_render",
+      label: "Render component",
+      description:
+        "Render a component spec in every variant and state with the theme. Returns HTML for each instance, the component's CSS, and any accessibility findings. Use it to check a design before saving it.",
+      annotations: READ_ONLY,
+      parameters: { type: "object", properties: specOrName, additionalProperties: false },
+      async execute(_id, args: { spec?: unknown; name?: string; theme?: Partial<Theme> }) {
+        const spec = await resolveSpec(args);
+        const tokens = tokensFor(await themeFor(options, args.theme));
+        const instances = instancesOf(spec, tokens).map((i) => ({
+          id: i.id,
+          html: renderInstance(spec, i, tokens),
+        }));
+        const result = {
+          component: spec.slug,
+          findings: checkComponent(spec, tokens),
+          css: exportComponentCss(spec, tokens),
+          instances,
+        };
+        return json(result, previewLine(options, spec.slug));
+      },
+    } as AgentTool<never>,
+    {
+      name: "component_check",
+      label: "Check accessibility",
+      description:
+        "Check a component for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2). Returns a list of findings, empty when it passes.",
+      annotations: READ_ONLY,
+      parameters: { type: "object", properties: specOrName, additionalProperties: false },
+      async execute(_id, args: { spec?: unknown; name?: string; theme?: Partial<Theme> }) {
+        const spec = await resolveSpec(args);
+        const findings = checkComponent(spec, tokensFor(await themeFor(options, args.theme)));
+        return json({
+          component: spec.slug,
+          passes: findings.every((f) => f.severity !== "error"),
+          findings,
+        });
+      },
+    } as AgentTool<never>,
+    {
+      name: "design_export",
+      label: "Export tokens",
+      description:
+        "Export the design tokens as DTCG JSON (tokens.json) and CSS custom properties (tokens.css), plus CSS for every saved component when there is a workspace.",
+      annotations: READ_ONLY,
+      parameters: {
+        type: "object",
+        properties: { theme: specOrName.theme },
+        additionalProperties: false,
+      },
+      async execute(_id, args: { theme?: Partial<Theme> }) {
+        const tokens = tokensFor(await themeFor(options, args.theme));
+        const files: Record<string, string> = {
+          "tokens.json": JSON.stringify(exportDtcg(tokens), null, 2),
+          "tokens.css": exportCssVariables(tokens),
+        };
+        if (options.workspace) {
+          const ws = await loadWorkspace(options.workspace);
+          files["components.css"] = ws.components
+            .flatMap((c) => (c.spec ? [exportComponentCss(c.spec, tokens)] : []))
+            .join("\n\n");
+        }
+        return {
+          ...text(
+            Object.entries(files)
+              .map(([f, body]) => `--- ${f}\n${body}`)
+              .join("\n\n"),
+          ),
+          details: files,
+        };
+      },
+    } as AgentTool<never>,
+  ];
+
+  if (options.workspace) {
+    const root = options.workspace;
+    tools.push(
+      {
+        name: "component_list",
+        label: "List components",
+        description:
+          "List the components saved in the project's diatomic/ workspace, with the theme and any accessibility findings.",
+        annotations: READ_ONLY,
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        async execute() {
+          const ws = await loadWorkspace(root);
+          const components = ws.components.map((c) => ({
+            name: c.spec?.name,
+            file: `diatomic/components/${c.file}`,
+            kind: c.spec?.kind,
+            ...(c.error ? { error: c.error } : {}),
+            problems: c.findings.filter((f) => f.severity === "error").length,
+          }));
+          return json({ theme: ws.theme, components }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "component_save",
+        label: "Save component",
+        description:
+          "Save a component spec to diatomic/components/<name>.json, replacing one with the same name. The live preview updates right away. Returns the accessibility findings: fix any errors and save again.",
+        annotations: WRITES,
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: { spec: COMPONENT_SPEC_SCHEMA },
+          required: ["spec"],
+          additionalProperties: false,
+        },
+        async execute(_id, args: { spec: unknown }) {
+          const { spec, path } = await saveComponent(root, args.spec);
+          await options.onWorkspaceChange?.();
+          const findings = checkComponent(spec, tokensFor((await loadWorkspace(root)).theme));
+          return json(
+            { saved: path, component: spec.slug, findings },
+            previewLine(options, spec.slug),
+          );
+        },
+      } as AgentTool<never>,
+      {
+        name: "theme_set",
+        label: "Set theme",
+        description:
+          "Change the workspace theme: brand seed color, spacing unit, type size and ratio, radius, font. Every component re-renders from it. Only the fields you pass change.",
+        annotations: WRITES,
+        executionMode: "sequential",
+        parameters: THEME_SCHEMA,
+        async execute(_id, args: Partial<Theme>) {
+          const theme = await saveTheme(root, args);
+          await options.onWorkspaceChange?.();
+          return json({ theme }, previewLine(options));
+        },
+      } as AgentTool<never>,
+    );
+  }
+  return tools as unknown as AgentTool[];
+}

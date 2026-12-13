@@ -12,7 +12,7 @@ Diatomic is to design what a coding agent harness is to code.
 
 ## Try it
 
-The first piece that runs is the agent itself: a terminal chat with Claude that can read, write and edit files, run commands, and pull spacing and type scales from the rule engine. The design tools (render, validate, export) come next.
+Diatomic is a terminal chat with Claude that can design components, check them for accessibility, and show every variant and state live in your browser. It can also read, write and edit files and run commands.
 
 You need Node.js 22 or newer, pnpm 10 (`corepack enable`), and Anthropic credentials.
 
@@ -36,6 +36,19 @@ Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a`
 
 It uses Claude Opus 5.5 at high effort by default, which is billed to your Anthropic account. Every run prints its token count.
 
+### See your components in the browser
+
+```sh
+cd ~/some/project
+diatomic preview              # creates diatomic/ with starter components and opens the gallery
+```
+
+The gallery at http://127.0.0.1:4800 shows each component as a grid of variants and states (hover, focus, disabled, error), with numbered pins on anything that fails an accessibility check: text contrast, UI contrast, focus ring, 24×24 target size and accessible names. It reloads by itself whenever a file in `diatomic/` changes, whether you edit it, Claude Code edits it, or Diatomic's agent does.
+
+Components are JSON specs in `diatomic/components/`, and the theme (seed color, spacing unit, type scale, radius, font) is in `diatomic/theme.json`. The model writes specs, never raw colors or pixel values, and the renderer turns them into UI. The gallery links to the exports: `tokens.json` (DTCG design tokens), `tokens.css` (CSS variables) and `components.css`.
+
+When you chat with `diatomic` in a folder that has a `diatomic/` workspace, the preview starts with it; otherwise it starts the first time the agent saves a component. `--no-preview`, `--no-open` and `--preview-port` change that.
+
 ### Use Diatomic's tools from Claude Code
 
 `diatomic mcp` serves Diatomic's tools over MCP (stdio), so Claude Code and other MCP clients can call them. It needs no Anthropic credentials, since the client brings its own model. After building:
@@ -49,7 +62,7 @@ Codex works the same way: `codex mcp add diatomic -- node /path/to/diatomic/pack
 
 For remote clients, `diatomic mcp --http` serves the design tools over MCP's Streamable HTTP transport at `/mcp` (default port 3333, `GET /healthz` for health checks). File and shell tools are never served over HTTP. Every tool carries the `title`, `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations that Claude's and OpenAI's app directories require.
 
-Then ask Claude Code something like "use the diatomic design_scale tool for a 4px grid with 16px body text at a 1.25 ratio". By default only the design tools are served (`design_scale` for now). Add `--with-file-tools` to also serve `read`, `write`, `edit` and `bash`, which Claude Code doesn't need because it has its own.
+Then ask Claude Code something like "make a danger button with diatomic and check it for accessibility". By default only the design tools are served: `design_scale`, `component_render`, `component_check` and `design_export`, plus `component_list`, `component_save` and `theme_set`, which work on the `diatomic/` folder of the directory you started in and open the live preview when something is saved (`--no-preview` turns that off). Over HTTP, only the first four are served. Add `--with-file-tools` to also serve `read`, `write`, `edit` and `bash`, which Claude Code doesn't need because it has its own.
 
 ## Core idea
 
@@ -71,14 +84,12 @@ The model picks from a vocabulary, and the engine guarantees the result. The mod
 
 ## Repository layout
 
-This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. `rules`, `agent`, `mcp` and `cli` exist so far; the rest are planned:
+This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. `rules`, `design`, `agent`, `mcp` and `cli` exist so far; the rest are planned:
 
 | Package | Purpose |
 | --- | --- |
-| `packages/rules` | Rule engine: parameters → tokens (spacing and type scales so far) |
-| `packages/spec` | Spec format and schema |
-| `packages/render` | Spec → HTML/CSS renderer |
-| `packages/validate` | Accessibility validator |
+| `packages/rules` | Rule engine: parameters → tokens (color roles, spacing and type scales) |
+| `packages/design` | Component specs, renderer, accessibility checks, exports and the live browser preview |
 | `packages/agent` | Agent loop, model providers and tools |
 | `packages/cli` | The `diatomic` command |
 | `packages/mcp` | MCP server: Diatomic's tools for Claude Code and other MCP clients |
