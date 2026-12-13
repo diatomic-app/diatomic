@@ -7,3 +7,6 @@ coverage/
 *.log
 .DS_Store
 .vite/
+
+# Local Diatomic workspace from running `diatomic preview` in the repo
+/diatomic/
