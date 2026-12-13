@@ -8,7 +8,7 @@ export function spacingScale(
   base: number,
   steps: readonly number[] = [0, 1, 2, 3, 4, 6, 8, 12, 16],
 ): number[] {
-  if (!(base > 0)) throw new RangeError("base must be a positive number");
+  if (!Number.isFinite(base) || base <= 0) throw new RangeError("base must be a positive number");
   return steps.map((step) => step * base);
 }
 
@@ -19,8 +19,8 @@ export function typeScale(
   minStep = -2,
   maxStep = 5,
 ): Record<number, number> {
-  if (!(base > 0)) throw new RangeError("base must be a positive number");
-  if (!(ratio > 1)) throw new RangeError("ratio must be greater than 1");
+  if (!Number.isFinite(base) || base <= 0) throw new RangeError("base must be a positive number");
+  if (!Number.isFinite(ratio) || ratio <= 1) throw new RangeError("ratio must be greater than 1");
   if (minStep > maxStep) throw new RangeError("minStep must not exceed maxStep");
   const scale: Record<number, number> = {};
   for (let step = minStep; step <= maxStep; step++) {

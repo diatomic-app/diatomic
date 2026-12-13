@@ -13,6 +13,11 @@ describe("spacingScale", () => {
   it("rejects a non-positive base", () => {
     expect(() => spacingScale(0)).toThrow(RangeError);
   });
+
+  it("rejects a non-finite base", () => {
+    expect(() => spacingScale(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(() => spacingScale(Number.NaN)).toThrow(RangeError);
+  });
 });
 
 describe("typeScale", () => {
@@ -23,5 +28,6 @@ describe("typeScale", () => {
 
   it("rejects a ratio of 1 or less", () => {
     expect(() => typeScale(16, 1)).toThrow(RangeError);
+    expect(() => typeScale(16, Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
 });
