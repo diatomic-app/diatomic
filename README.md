@@ -30,11 +30,11 @@ The model picks from a vocabulary, and the engine guarantees the result. The mod
 
 ## Repository layout
 
-This is a monorepo. Packages will live under `packages/`:
+This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. Only `rules` exists so far; the rest are planned:
 
 | Package | Purpose |
 | --- | --- |
-| `packages/rules` | Rule engine: parameters → tokens |
+| `packages/rules` | Rule engine: parameters → tokens (spacing and type scales so far) |
 | `packages/spec` | Spec format and schema |
 | `packages/render` | Spec → HTML/CSS renderer |
 | `packages/validate` | Accessibility validator |
