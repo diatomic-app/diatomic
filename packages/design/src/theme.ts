@@ -52,6 +52,11 @@ export function resolveTheme(partial: Partial<Theme> = {}): Theme {
   // Throws on bad input, with a readable message.
   colorRoles(theme.seed);
   if (!(theme.radius >= 0)) throw new RangeError("radius must be 0 or more");
+  // Font stacks go into style attributes and <style> blocks: use single quotes, and refuse
+  // anything that could end the declaration or the markup.
+  if (/[<>{};\\]/.test(theme.fontFamily))
+    throw new RangeError("fontFamily may only hold font names, quotes and commas");
+  theme.fontFamily = theme.fontFamily.replace(/"/g, "'");
   return theme;
 }
 

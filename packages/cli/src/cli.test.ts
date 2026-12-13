@@ -179,3 +179,11 @@ describe("parseArgs preview", () => {
     });
   });
 });
+
+describe("parseArgs import", () => {
+  it("parses the import command", () => {
+    expect(parseArgs(["import"], {})).toMatchObject({ command: "import", overwrite: false });
+    expect(parseArgs(["import", "--overwrite"], {})).toMatchObject({ overwrite: true });
+    expect(() => parseArgs(["import", "stuff"], {})).toThrow(/no prompt/);
+  });
+});

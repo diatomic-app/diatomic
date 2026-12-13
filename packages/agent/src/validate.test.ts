@@ -31,3 +31,14 @@ describe("validateArguments", () => {
     expect(() => validateArguments(schema, "nope", "t")).toThrow(/arguments must be an object/);
   });
 });
+
+describe("additionalProperties schema", () => {
+  it("checks extra keys against it", () => {
+    const schema = {
+      type: "object" as const,
+      additionalProperties: { type: "array" as const, items: { type: "string" as const } },
+    };
+    expect(() => validateArguments(schema, { a: ["x"] }, "t")).not.toThrow();
+    expect(() => validateArguments(schema, { a: [1] }, "t")).toThrow(/a\[0\] must be a string/);
+  });
+});

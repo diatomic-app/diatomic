@@ -17,6 +17,8 @@ export interface CliOptions {
   previewPort: number;
   /** Open the preview in the browser when it starts. */
   open: boolean;
+  /** import: replace hand-written specs with the same name. */
+  overwrite: boolean;
   prompt?: string;
   model: string;
   effort: Effort;
@@ -27,8 +29,8 @@ export interface CliOptions {
   version: boolean;
 }
 
-export type Command = "chat" | "mcp" | "preview" | "login" | "logout";
-const COMMANDS: readonly Command[] = ["mcp", "preview", "login", "logout"];
+export type Command = "chat" | "mcp" | "preview" | "import" | "login" | "logout";
+const COMMANDS: readonly Command[] = ["mcp", "preview", "import", "login", "logout"];
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export const HELP = `Diatomic: you and the agent, a pair of atoms.
@@ -37,7 +39,10 @@ Usage:
   diatomic                 Start a chat in this folder
   diatomic -p "<prompt>"   Run one prompt, print the answer and exit
   diatomic preview         Show every component, variant and state in your browser,
-                           with accessibility problems pinned, updating live
+                           with accessibility problems pinned, updating live.
+                           The first run pulls tokens and components from the project
+  diatomic import          Pull design tokens and components from this project into
+                           diatomic/ again (--overwrite replaces hand-written specs)
   diatomic login           Save your Anthropic API key for Diatomic
   diatomic logout          Forget the saved key
   diatomic mcp             Serve Diatomic's tools to an MCP client over stdio
@@ -78,6 +83,7 @@ export function parseArgs(
     host: "127.0.0.1",
     preview: true,
     previewPort: 4800,
+    overwrite: false,
     open: true,
     model: env.DIATOMIC_MODEL || DEFAULT_ANTHROPIC_MODEL,
     effort: "high",
@@ -146,6 +152,9 @@ export function parseArgs(
         break;
       case "--no-open":
         options.open = false;
+        break;
+      case "--overwrite":
+        options.overwrite = true;
         break;
       case "--preview-port": {
         const port = Number(value());

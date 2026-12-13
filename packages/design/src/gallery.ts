@@ -5,6 +5,7 @@
 
 import type { Finding } from "./a11y.js";
 import { escapeHtml, instancesOf, renderInstance } from "./render.js";
+import type { NormalizedSpec } from "./spec.js";
 import type { Workspace } from "./workspace.js";
 
 const STATE_LABEL: Record<string, string> = {
@@ -89,7 +90,7 @@ export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): 
             )
             .join("")}</ol>`
         : '<p class="ok">✓ No accessibility problems found.</p>';
-      return `<section id="${spec.slug}"><h2>${escapeHtml(spec.name)} <small>${spec.kind} · <code>diatomic/components/${escapeHtml(comp.file)}</code></small></h2><div class="scroll"><table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>${list}</section>`;
+      return `<section id="${spec.slug}"><h2>${escapeHtml(spec.name)} <small>${spec.kind} · <code>diatomic/components/${escapeHtml(comp.file)}</code>${spec.source ? ` · from <code>${escapeHtml(spec.source.file)}</code>` : ""}</small></h2>${sourceProps(spec)}<div class="scroll"><table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>${list}</section>`;
     })
     .join("");
 
@@ -121,6 +122,20 @@ td.bad{border:2px solid ${c.danger}}.cell{position:relative;display:inline-block
 .tokens{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .sw{display:grid;grid-template-columns:24px 1fr auto;gap:8px;align-items:center;font-size:12px}.sw span{width:24px;height:24px;border-radius:6px;border:1px solid #0002}
 details summary{cursor:pointer;font-weight:600}
+.src{font-size:13px;color:#555b66;margin:-6px 0 12px}
 </style></head><body><header><h1>Diatomic</h1><span>${total ? `<b class="count">${total}</b> accessibility problems` : "✓ No accessibility problems"}</span><nav>${nav}</nav><nav style="margin-left:auto"><a href="/export/tokens.json">tokens.json</a><a href="/export/tokens.css">tokens.css</a><a href="/export/components.css">components.css</a></nav></header>
 <main>${ws.themeError ? `<p class="err">${escapeHtml(ws.themeError)}</p>` : ""}<section><details><summary>Theme: seed ${escapeHtml(t.theme.seed)}, ${t.theme.spacingBase}px grid, ${t.theme.typeBase}px type at ${t.theme.typeRatio}</summary><div class="tokens" style="margin-top:12px">${swatches}</div></details></section>${empty}${sections}</main>${live}</body></html>`;
+}
+
+/** The variant props as written in the project, for imported components. */
+function sourceProps(spec: NormalizedSpec): string {
+  const props = spec.source?.props;
+  if (!props || Object.keys(props).length === 0) return "";
+  const items = Object.entries(props)
+    .map(
+      ([p, values]) =>
+        `<code>${escapeHtml(p)}</code>: ${values.map((v) => escapeHtml(v)).join(", ")}`,
+    )
+    .join(" · ");
+  return `<p class="src">In the project: ${items}</p>`;
 }

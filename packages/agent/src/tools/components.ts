@@ -1,15 +1,19 @@
+import { dirname } from "node:path";
 import {
   COMPONENT_SPEC_SCHEMA,
   checkComponent,
+  describeScan,
   exportComponentCss,
   exportCssVariables,
   exportDtcg,
+  importProject,
   instancesOf,
   loadWorkspace,
   normalizeSpec,
   renderInstance,
   saveComponent,
   saveTheme,
+  scanProject,
   THEME_SCHEMA,
   type Theme,
   tokensFor,
@@ -22,6 +26,8 @@ export interface DesignToolOptions {
   workspace?: string;
   /** URL of a running preview, to link from results. */
   previewUrl?: () => string | undefined;
+  /** The project the workspace belongs to, scanned by project_scan. Default: the workspace's parent. */
+  projectRoot?: string;
   /** Called after a tool changes the workspace, e.g. to start the preview the first time. */
   onWorkspaceChange?: () => Promise<void> | void;
 }
@@ -166,6 +172,65 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
 
   if (options.workspace) {
     const root = options.workspace;
+    const project = options.projectRoot ?? dirname(root);
+    tools.push(
+      {
+        name: "project_scan",
+        label: "Scan project",
+        description:
+          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte) with their variant props. Returns the theme it infers and which components map to a previewable kind. Reads files only; changes nothing.",
+        annotations: READ_ONLY,
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        async execute() {
+          const scan = await scanProject(project);
+          return {
+            ...text(describeScan(scan)),
+            details: {
+              theme: scan.theme,
+              themeSources: scan.themeSources,
+              components: scan.components,
+            },
+          };
+        },
+      } as AgentTool<never>,
+      {
+        name: "project_import",
+        label: "Import project",
+        description:
+          "Scan the project and write what it finds into the diatomic/ workspace: the inferred theme, and a spec for each component that maps to a previewable kind, with its source file. Specs written by hand are kept unless overwrite is true. The live preview then shows the project's own components with accessibility findings. Refine imported specs with component_save afterwards; read the source file when the mapping looks wrong.",
+        annotations: WRITES,
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: {
+            overwrite: {
+              type: "boolean",
+              description: "Replace specs with the same name that weren't imported. Default false.",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { overwrite?: boolean }) {
+          const result = await importProject(project, root, { overwrite: args.overwrite === true });
+          await options.onWorkspaceChange?.();
+          const ws = await loadWorkspace(root);
+          const problems = ws.components.reduce(
+            (n, c) => n + c.findings.filter((f) => f.severity === "error").length,
+            0,
+          );
+          const lines = [
+            describeScan(result.scan),
+            "",
+            `Saved ${result.saved.length} component specs.${result.kept.length ? ` Kept hand-written specs: ${result.kept.join(", ")}.` : ""}`,
+            `Accessibility errors in the workspace now: ${problems}.`,
+          ];
+          return {
+            ...text(`${lines.join("\n")}${previewLine(options)}`),
+            details: { theme: result.theme, saved: result.saved, kept: result.kept, problems },
+          };
+        },
+      } as AgentTool<never>,
+    );
     tools.push(
       {
         name: "component_list",

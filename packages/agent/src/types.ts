@@ -92,7 +92,7 @@ export interface JsonSchema {
   required?: string[];
   items?: JsonSchema;
   enum?: readonly (string | number)[];
-  additionalProperties?: boolean;
+  additionalProperties?: boolean | JsonSchema;
 }
 
 export interface ToolResult<TDetails = unknown> {

@@ -7,7 +7,8 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { checkComponent, type Finding } from "./a11y.js";
-import { type ComponentSpec, type NormalizedSpec, normalizeSpec } from "./spec.js";
+import { type ProjectScan, scanProject } from "./infer.js";
+import { type ComponentSpec, type NormalizedSpec, normalizeSpec, slugify } from "./spec.js";
 import { resolveTheme, type Theme, type Tokens, tokensFor } from "./theme.js";
 
 export const WORKSPACE_DIR = "diatomic";
@@ -131,4 +132,73 @@ export async function initWorkspace(root: string): Promise<boolean> {
   await saveTheme(root, {});
   for (const spec of STARTER_COMPONENTS) await saveComponent(root, spec);
   return true;
+}
+
+export interface ImportResult {
+  scan: ProjectScan;
+  theme: Theme;
+  /** Files written under components/. */
+  saved: string[];
+  /** Components left alone because a spec with that name exists and wasn't imported before. */
+  kept: string[];
+}
+
+/**
+ * Scan a project and write what maps onto Diatomic into the workspace: the inferred theme
+ * fields and a spec per previewable component. Specs the user or agent wrote by hand are kept
+ * unless overwrite is set; specs from an earlier import are refreshed.
+ */
+export async function importProject(
+  projectRoot: string,
+  root: string,
+  options: { overwrite?: boolean } = {},
+): Promise<ImportResult> {
+  const scan = await scanProject(projectRoot);
+  const theme = await saveTheme(root, scan.theme);
+  const saved: string[] = [];
+  const kept: string[] = [];
+  for (const component of scan.components) {
+    if (!component.spec) continue;
+    const path = join(root, "components", `${slugify(component.spec.name)}.json`);
+    if (!options.overwrite) {
+      try {
+        const existing = JSON.parse(await readFile(path, "utf8")) as ComponentSpec;
+        if (!existing.source) {
+          kept.push(component.spec.name);
+          continue;
+        }
+      } catch {
+        // No spec yet.
+      }
+    }
+    saved.push((await saveComponent(root, component.spec)).path);
+  }
+  return { scan, theme, saved, kept };
+}
+
+/**
+ * Create the workspace if it doesn't exist: from the project's own tokens and components when
+ * a scan finds any, otherwise with a default theme and starter components.
+ */
+export async function setupWorkspace(
+  projectRoot: string,
+  root: string,
+): Promise<{ created: boolean; imported?: ImportResult }> {
+  try {
+    await readFile(join(root, "theme.json"), "utf8");
+    return { created: false };
+  } catch {
+    // Not there yet.
+  }
+  const scan = await scanProject(projectRoot);
+  const found = scan.components.some((c) => c.spec) || Object.keys(scan.theme).length > 0;
+  if (!found) {
+    await initWorkspace(root);
+    return { created: true };
+  }
+  const imported = await importProject(projectRoot, root);
+  if (imported.saved.length === 0) {
+    for (const spec of STARTER_COMPONENTS) await saveComponent(root, spec);
+  }
+  return { created: true, imported };
 }

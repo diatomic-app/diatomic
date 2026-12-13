@@ -34,6 +34,17 @@ export interface ComponentSpec {
   };
   /** States to show. Default: every state the kind supports. */
   states?: State[];
+  /** Where an imported component lives in the project, and its variant props as written there. */
+  source?: ComponentSource;
+}
+
+export interface ComponentSource {
+  /** Path relative to the project root. */
+  file: string;
+  /** Component name in the source, e.g. "Button". */
+  component: string;
+  framework?: string;
+  props?: Record<string, string[]>;
 }
 
 /** Which intents, sizes and states each kind supports, and its defaults. */
@@ -85,6 +96,22 @@ export const COMPONENT_SPEC_SCHEMA = {
       type: "array" as const,
       items: { type: "string" as const, enum: STATES },
       description: "States to render; default is every state the kind supports",
+    },
+    source: {
+      type: "object" as const,
+      description:
+        "Set by project_import: where the component lives in the project. Keep it when editing an imported spec.",
+      properties: {
+        file: { type: "string" as const },
+        component: { type: "string" as const },
+        framework: { type: "string" as const },
+        props: {
+          type: "object" as const,
+          additionalProperties: { type: "array" as const, items: { type: "string" as const } },
+        },
+      },
+      required: ["file", "component"],
+      additionalProperties: false,
     },
   },
   required: ["name", "kind", "label"],

@@ -9,7 +9,13 @@ import {
   createDesignTools,
   defaultSystemPrompt,
 } from "@diatomic-app/agent";
-import { initWorkspace, workspaceRoot } from "@diatomic-app/design";
+import {
+  describeScan,
+  type ImportResult,
+  importProject,
+  setupWorkspace,
+  workspaceRoot,
+} from "@diatomic-app/design";
 import { serveHttp, serveStdio } from "@diatomic-app/mcp";
 import { createApprover } from "./approval.js";
 import { HELP, parseArgs } from "./args.js";
@@ -78,9 +84,19 @@ async function main(): Promise<number> {
 
   const root = workspaceRoot(cwd);
 
+  if (options.command === "import") {
+    const result = await importProject(cwd, root, { overwrite: options.overwrite });
+    process.stdout.write(`${describeImport(result)}\nRun \`diatomic preview\` to see them.\n`);
+    return 0;
+  }
+
   if (options.command === "preview") {
-    const created = await initWorkspace(root);
-    if (created) process.stdout.write(`Created ${root} with a starter theme and components.\n`);
+    const setup = await setupWorkspace(cwd, root);
+    if (setup.imported) process.stdout.write(`${describeImport(setup.imported)}\n`);
+    else if (setup.created)
+      process.stdout.write(
+        `Found no design tokens or components here, so created ${root} with a starter theme and components.\n`,
+      );
     const preview = createPreviewManager({
       root,
       port: options.previewPort,
@@ -115,6 +131,7 @@ async function main(): Promise<number> {
     if (options.preview && workspaceExists(root)) await preview.ensure();
     const design = {
       workspace: root,
+      projectRoot: cwd,
       previewUrl: preview.url,
       ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
     };
@@ -154,6 +171,7 @@ async function main(): Promise<number> {
     cwd,
     allowOutsideCwd: options.allowOutsideCwd,
     workspace: root,
+    projectRoot: cwd,
     previewUrl: preview.url,
     ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
   });
@@ -310,3 +328,8 @@ main().then(
     process.exit(1);
   },
 );
+
+function describeImport(result: ImportResult): string {
+  const kept = result.kept.length > 0 ? ` Kept your own specs for ${result.kept.join(", ")}.` : "";
+  return `${describeScan(result.scan)}\nWrote the theme and ${result.saved.length} component specs to diatomic/.${kept}`;
+}
