@@ -110,3 +110,23 @@ describe("startPreview", () => {
     }
   }, 10_000);
 });
+
+describe("focus states", () => {
+  const tokens = tokensFor({ seed: "#5b5bd6" });
+
+  it("draws a button's focus as a solid fill that stands out, with no ring", () => {
+    const spec = normalizeSpec({ name: "Go", kind: "button", label: "Go", shape: "pill" });
+    expect(checkComponent(spec, tokens).filter((f) => f.rule === "focus-visible")).toEqual([]);
+    const css = exportComponentCss(spec, tokens);
+    expect(css).toContain("border-radius: 999px");
+    expect(css).not.toContain("outline: 2px");
+    expect(css).toMatch(/:focus-visible \{[^}]*outline: none/);
+  });
+
+  it("keeps the focus ring on cards and inputs", () => {
+    for (const kind of ["card", "input"] as const) {
+      const css = exportComponentCss(normalizeSpec({ name: kind, kind, label: "X" }), tokens);
+      expect(css).toMatch(/:focus-visible \{[^}]*outline: 2px solid/);
+    }
+  });
+});

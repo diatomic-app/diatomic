@@ -160,6 +160,8 @@ export function exportComponentCss(spec: NormalizedSpec, tokens: Tokens): string
       decl.push(`border-color: ${s.border}`);
     }
     decl.push(`color: ${s.color}`, `background: ${s.background}`);
+    if (s.ring) decl.push(`outline: 2px solid ${s.ring}`, "outline-offset: 2px");
+    else if (inst.state === "focus") decl.push("outline: none");
     if (inst.state === "hover" && motion.hoverLift > 0)
       decl.push(
         `transform: translateY(-${motion.hoverLift}px)`,

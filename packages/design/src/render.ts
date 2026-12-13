@@ -3,7 +3,7 @@
  * the accessibility checks read the same resolved values, so what is checked is what is drawn.
  */
 
-import { readableOn } from "./rules/color.js";
+import { distinctFill, readableOn } from "./rules/color.js";
 import type { Intent, NormalizedSpec, Size, State } from "./spec.js";
 import type { Tokens } from "./theme.js";
 
@@ -80,12 +80,15 @@ export function resolveStyle(
   const lineHeight = Math.round(fontSize * 1.25);
   const paddingY = tokens.space[step.padY] ?? 0;
   const paddingX = tokens.space[step.padX] ?? 0;
+  // Buttons show focus as a solid fill (below); the other kinds keep a focus ring.
+  const ring = state === "focus" && spec.kind !== "button" ? c.focus : undefined;
   const base = {
     fontSize,
     lineHeight,
     paddingX,
     paddingY,
     canvas: c.surface,
+    ...(ring ? { ring } : {}),
   };
 
   switch (spec.kind) {
@@ -107,11 +110,11 @@ export function resolveStyle(
       const background = disabled
         ? c.disabled
         : focused
-          ? f.fg
+          ? distinctFill(f.bg, c.surface)
           : state === "hover" || state === "active"
             ? f.hover
             : f.bg;
-      const color = disabled ? c.onDisabled : focused ? readableOn(f.fg) : f.fg;
+      const color = disabled ? c.onDisabled : focused ? readableOn(background) : f.fg;
       const borderWidth = 1;
       const iconOnly = spec.icon === "only";
       const contentHeight = Math.max(lineHeight, spec.icon !== "none" ? ICON_SIZE[size] : 0);
@@ -214,6 +217,7 @@ export function inlineStyle(spec: NormalizedSpec, s: ResolvedStyle, tokens: Toke
     `border-radius:${typeof radius === "string" ? radius : `${radius}px`}`,
     `padding:${s.paddingY}px ${s.paddingX}px`,
   ];
+  if (s.ring) parts.push(`outline:2px solid ${s.ring}`, "outline-offset:2px");
 
   if (s.width) parts.push(`width:${s.width}px`, `height:${s.height}px`, "justify-content:center");
   return parts.join(";");

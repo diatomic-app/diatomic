@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- A focused button shows a solid inverted fill instead of an outline ring, which could be clipped into a stray edge.
+- A focused button shows a solid fill instead of an outline ring, which could be clipped into a stray edge. The fill stands out 3:1 from the resting button and the canvas, and the accessibility check enforces it. Cards and inputs keep their ring.
 
 ## [0.4.0] - 2026-12-13
 

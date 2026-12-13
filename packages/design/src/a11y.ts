@@ -64,7 +64,28 @@ export function checkComponent(spec: NormalizedSpec, tokens: Tokens): Finding[] 
     );
   }
 
-  for (const inst of instancesOf(spec, tokens)) checkInstance(spec, inst, add);
+  const instances = instancesOf(spec, tokens);
+  for (const inst of instances) checkInstance(spec, inst, add);
+  // Focus drawn as a fill: it must stand out from the resting fill and from the canvas.
+  for (const inst of instances) {
+    if (inst.state !== "focus" || inst.style.ring) continue;
+    const rest = instances.find(
+      (i) => i.intent === inst.intent && i.size === inst.size && i.state === "default",
+    );
+    const fill = inst.style.background;
+    const ratio = Math.min(
+      contrastRatio(fill, inst.style.canvas),
+      rest ? contrastRatio(fill, rest.style.background) : Number.POSITIVE_INFINITY,
+    );
+    if (ratio < 3)
+      add(
+        inst.id,
+        "focus-visible",
+        `Focus fill contrast is ${round(ratio)}:1 against the resting state or canvas; it needs 3:1.`,
+        ratio,
+        3,
+      );
+  }
   return findings;
 }
 

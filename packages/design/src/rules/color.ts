@@ -134,6 +134,24 @@ export function colorRoles(seed: string, options: { danger?: string } = {}): Col
   };
 }
 
+/**
+ * A fill that stands out from both `fill` and `canvas` by `minRatio` (3:1 by default): a focus
+ * state drawn as a solid fill instead of a ring. Moves away from the canvas, keeping the hue.
+ */
+export function distinctFill(fill: string, canvas: string, minRatio = 3): string {
+  const target = luminance(canvas) > 0.5 ? INK : WHITE;
+  let current = fill;
+  for (
+    let i = 1;
+    i <= 20 &&
+    (contrastRatio(current, fill) < minRatio || contrastRatio(current, canvas) < minRatio);
+    i++
+  ) {
+    current = mix(fill, target, i * 0.05);
+  }
+  return current;
+}
+
 /** Move a fill color away from its text color until the text reaches `minRatio`. */
 function ensureContrastFill(fill: string, text: string, minRatio: number): string {
   let current = fill;
