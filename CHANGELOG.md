@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `docs/open-core.md`: what stays MIT in this repository and what a future hosted service would hold.
 - Repository scaffold: MIT license, README, contributing guide, code of conduct, security policy, issue and PR templates, secret scanning in CI.
 - pnpm monorepo toolchain: TypeScript, Vitest, Biome, and CI for lint, typecheck, build and test.
 - `@diatomic-app/rules`: `spacingScale` and `typeScale` generators.
