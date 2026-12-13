@@ -4,6 +4,8 @@
 
 Diatomic is to design what a coding agent harness is to code.
 
+**Why "Diatomic"?** A diatomic molecule is a pair of atoms. Here that pair is you and the agent, designing together. Atoms are also the smallest unit in atomic design, and that's where every Diatomic design starts.
+
 > **Status: pre-alpha.** Nothing is published yet. APIs will change. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Core idea
