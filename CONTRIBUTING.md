@@ -1,0 +1,41 @@
+# Contributing to Alma
+
+Thanks for wanting to help. Alma is maintained by a small team, so these rules exist to keep review time for work that moves the project forward.
+
+## Issue first, then pull request
+
+1. **Open an issue before writing code** for anything beyond a typo or a one-line fix. Describe the problem and the change you propose.
+2. Wait for a maintainer to label it `accepted`. Pull requests without an accepted issue may be closed without review.
+3. Keep a pull request to one change. Small PRs get reviewed first.
+
+## AI-assisted contributions
+
+You may use AI tools. You are responsible for every line you submit: you must have read it, run it, and be able to explain it. Say in the PR description which tools you used. Bulk, unreviewed, generated PRs will be closed.
+
+## Development setup
+
+The toolchain is not set up yet. This section will cover install, build, test and lint once the first package lands.
+
+## Pull request checklist
+
+- [ ] Linked to an accepted issue
+- [ ] Tests added or updated
+- [ ] Build, tests and lint pass locally
+- [ ] Public API changes are noted in `CHANGELOG.md` under **Unreleased**
+- [ ] No secrets, tokens, private URLs or personal data in code, fixtures or history
+
+## Stability and versioning
+
+Alma is on `0.x`. Until 1.0, minor versions may break APIs; every break is listed in [CHANGELOG.md](CHANGELOG.md). APIs marked **stable** in the docs follow semver even before 1.0.
+
+## Extensions and third-party code
+
+Do not add dependencies that run network or shell access at install time. Extension support, when it lands, will have its own trust and sandboxing policy.
+
+## Quiet periods
+
+Maintainers may close the issue tracker to new issues for a few days at a time to catch up. That's not personal.
+
+## License
+
+By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).

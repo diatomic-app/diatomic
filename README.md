@@ -1,0 +1,51 @@
+# Alma
+
+**A design harness.** Describe a UI idea, by text or (later) voice, and Alma renders it from a rule-based design system, checks it for accessibility problems, pins those problems to the canvas, and exports the result as a design library.
+
+Alma is to design what a coding agent harness is to code. It is named after [Alma Thomas](https://en.wikipedia.org/wiki/Alma_Thomas), the abstract painter known for her bold color work.
+
+> **Status: pre-alpha.** Nothing is published yet. APIs will change. See [CHANGELOG.md](CHANGELOG.md).
+
+## Core idea
+
+The model picks from a vocabulary, and the engine guarantees the result. The model writes specs ("primary button, medium, with icon"), never raw values like hex codes or pixel padding. A deterministic renderer turns specs into UI.
+
+1. **Rules** are generators, not values: seed color → color roles, base unit → spacing scale, ratio → type scale.
+2. **Primitives** (box, text, icon, surface) are limited to tokens.
+3. **Components** are described as anatomy: parts, variants, states, constraints and accessibility needs.
+4. **Patterns** (forms, cards, empty states, navigation) compose components.
+
+## What's in the harness
+
+- **Context:** the rule system and component specs.
+- **Tools:** write a spec, render it, screenshot it, adjust parameters.
+- **Verification:** an accessibility validator (4.5:1 text contrast, 3:1 UI contrast, 24×24 targets, focus states, labels) plus a visual check.
+- **Human in the loop:** prompts and click-to-comment pinned to elements.
+- **Output:** tokens as DTCG JSON, components as React and CSS, and a docs page.
+- **MCP server:** so coding agents can use the same tools.
+
+## Repository layout
+
+This is a monorepo. Packages will live under `packages/`:
+
+| Package | Purpose |
+| --- | --- |
+| `packages/rules` | Rule engine: parameters → tokens |
+| `packages/spec` | Spec format and schema |
+| `packages/render` | Spec → HTML/CSS renderer |
+| `packages/validate` | Accessibility validator |
+| `packages/agent` | Agent loop and tools |
+| `packages/mcp` | MCP server |
+| `packages/app` | Local app (Vite web app first) |
+
+## Open source, and what isn't here
+
+Alma's harness is free and MIT-licensed. Any future hosted or paid service will live in a separate repository and will not change the license of the code here.
+
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. **Open an issue before you open a pull request.** By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
