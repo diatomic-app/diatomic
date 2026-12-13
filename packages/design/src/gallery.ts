@@ -144,7 +144,7 @@ function liveFrame(c: LiveComponent, build: LiveBuild, comments: Comment[]): str
   const body = c.error
     ? `<pre class="err">${escapeHtml(c.error)}</pre>`
     : `<iframe class="live-frame" sandbox="allow-scripts" loading="lazy" title="${escapeHtml(c.name)}" src="/live/frame/${escapeHtml(c.slug)}?v=${build.builtAt}"></iframe><ol class="findings" data-live-findings></ol>`;
-  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span><b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
+  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span><b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
 /**
@@ -211,11 +211,15 @@ export function renderGallery(
       return `<li><button data-select="${escapeHtml(slugOf(comp))}">${FRAME_ICON}<span>${escapeHtml(comp.spec?.name ?? comp.file)}</span><span class="dim">${comp.spec?.kind ?? "invalid"}</span>${n ? `<b class="count">${n}</b>` : comp.error ? '<b class="count">!</b>' : ""}</button></li>`;
     })
     .join("");
+  const appLayer = (comp: LiveComponent) =>
+    `<li><button data-select="${escapeHtml(comp.slug)}" title="${escapeHtml(comp.file)}">${FRAME_ICON}<span>${escapeHtml(comp.name)}</span><span class="dim">${comp.route ? "page" : comp.stories ? "stories" : "app"}</span>${comp.error ? '<b class="count">!</b>' : ""}</button></li>`;
+  const pageLayers = project
+    .filter((c) => c.route)
+    .map(appLayer)
+    .join("");
   const appLayers = project
-    .map(
-      (comp) =>
-        `<li><button data-select="${escapeHtml(comp.slug)}" title="${escapeHtml(comp.file)}">${FRAME_ICON}<span>${escapeHtml(comp.name)}</span><span class="dim">${comp.stories ? "stories" : "app"}</span>${comp.error ? '<b class="count">!</b>' : ""}</button></li>`,
-    )
+    .filter((c) => !c.route)
+    .map(appLayer)
     .join("");
   const count = ws.components.length + project.length;
   const side = [
@@ -225,7 +229,7 @@ export function renderGallery(
       "Components",
       String(count),
       count
-        ? `${appLayers ? `<h3>From your project</h3><ul class="layers">${appLayers}</ul>` : ""}${layers ? `${appLayers ? "<h3>Designed in Diatomic</h3>" : ""}<ul class="layers">${layers}</ul>` : ""}`
+        ? `${pageLayers ? `<h3>Pages</h3><ul class="layers">${pageLayers}</ul>` : ""}${appLayers ? `<h3>From your project</h3><ul class="layers">${appLayers}</ul>` : ""}${layers ? `${appLayers ? "<h3>Designed in Diatomic</h3>" : ""}<ul class="layers">${layers}</ul>` : ""}`
         : `<p class="hint">No components yet. Ask the agent to make one, or add a JSON spec to <code>${escapeHtml(ws.root)}/components/</code>.</p>`,
     ),
     panel(

@@ -3,6 +3,7 @@ import {
   addComment,
   COMPONENT_SPEC_SCHEMA,
   checkComponent,
+  describeContext,
   describeScan,
   exportComponentCss,
   exportCssVariables,
@@ -14,6 +15,7 @@ import {
   renderInstance,
   saveComponent,
   saveTheme,
+  scanContext,
   scanProject,
   THEME_SCHEMA,
   type Theme,
@@ -193,6 +195,18 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
               components: scan.components,
             },
           };
+        },
+      } as AgentTool<never>,
+      {
+        name: "project_context",
+        label: "Read project context",
+        description:
+          "List the project's pages (Next.js app/ and pages/ routes, or a routes/ folder) with their files, and its docs (README, docs/, design and contributing guides, MDX) with a title and the start of each. Call it before building UI in a project: read the pages closest to what you're building to reuse their components, layout and patterns, and read the docs that set rules. The live preview renders the pages too. Reads files only; changes nothing.",
+        annotations: READ_ONLY,
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        async execute() {
+          const context = await scanContext(project);
+          return { ...text(describeContext(context)), details: context };
         },
       } as AgentTool<never>,
       {

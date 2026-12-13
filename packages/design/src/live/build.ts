@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
+import type { ProjectPage } from "../context.js";
 import type { FoundComponent, ProjectScan } from "../infer.js";
 import { slugify } from "../spec.js";
 
@@ -28,6 +29,8 @@ export interface LiveComponent {
   props: Record<string, string[]>;
   /** Other components exported from the same file, such as CardHeader next to Card. */
   parts: string[];
+  /** Set for a page: its route, e.g. "/settings". Pages render whole, at desktop width. */
+  route?: string;
   /** Why it couldn't be bundled, if it couldn't. */
   error?: string;
 }
@@ -47,11 +50,19 @@ export interface LiveBuild {
 
 const STORY_EXT = [".stories.tsx", ".stories.jsx", ".stories.ts", ".stories.js"];
 
-/** The component each React file is about: the export named like the file, else the first. */
-export function liveComponents(scan: ProjectScan, taken: Set<string> = new Set()): LiveComponent[] {
+/**
+ * The component each React file is about (the export named like the file, else the first),
+ * and the project's pages, each rendered whole from its default export.
+ */
+export function liveComponents(
+  scan: ProjectScan,
+  taken: Set<string> = new Set(),
+  pages: ProjectPage[] = [],
+): LiveComponent[] {
+  const pageFiles = new Set(pages.map((p) => p.file));
   const byFile = new Map<string, FoundComponent[]>();
   for (const c of scan.components) {
-    if (c.framework !== "react") continue;
+    if (c.framework !== "react" || pageFiles.has(c.file)) continue;
     byFile.set(c.file, [...(byFile.get(c.file) ?? []), c]);
   }
   const out: LiveComponent[] = [];
@@ -81,7 +92,19 @@ export function liveComponents(scan: ProjectScan, taken: Set<string> = new Set()
       ...(stories ? { stories } : {}),
     });
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name));
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  for (const page of pages) {
+    if (!/\.(tsx|jsx)$/.test(page.file)) continue;
+    const words = page.route
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .toLowerCase();
+    let slug = `page-${words || "home"}`;
+    while (taken.has(slug)) slug = `${slug}-2`;
+    taken.add(slug);
+    out.push({ slug, name: page.route, file: page.file, props: {}, parts: [], route: page.route });
+  }
+  return out;
 }
 
 /** Where the compiled runtime is: next to this file once built, or the .ts source in tests. */
@@ -98,7 +121,11 @@ function humanize(name: string): string {
 function entrySource(project: string, c: LiveComponent): string {
   const runtime = JSON.stringify(runtimePath());
   const target = JSON.stringify(join(project, c.stories ?? c.file));
-  const config = JSON.stringify({ name: c.name, props: c.props, label: humanize(c.name) });
+  const config = JSON.stringify(
+    c.route
+      ? { name: "default", props: {}, label: c.route, page: true }
+      : { name: c.name, props: c.props, label: humanize(c.name) },
+  );
   return [
     'import * as React from "react";',
     'import * as ReactDOM from "react-dom/client";',
@@ -294,10 +321,10 @@ async function buildCss(project: string, entry: string): Promise<string> {
 /** Bundle the components and CSS. Never throws: problems land on the components or cssError. */
 export async function buildLive(
   scan: ProjectScan,
-  options: { taken?: Set<string> } = {},
+  options: { taken?: Set<string>; pages?: ProjectPage[] } = {},
 ): Promise<LiveBuild> {
   const project = scan.root;
-  const components = liveComponents(scan, new Set(options.taken));
+  const components = liveComponents(scan, new Set(options.taken), options.pages);
   const assets: LiveBuild["assets"] = new Map();
   const seen = new Set<string>();
   const colors: LiveBuild["colors"] = [];
@@ -360,6 +387,7 @@ html,body{margin:0}
 .dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
 .dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
 .dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
+.dt-page{width:1280px;min-height:200px}
 .dt-error{margin:0;color:#b42318;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-width:440px}
 </style></head><body><div id="root"></div>
 <script type="module" src="/live/${c.slug}.js"></script></body></html>`;

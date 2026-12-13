@@ -16,6 +16,7 @@ const DESIGN_TOOLS = [
   "component_check",
   "design_export",
   "project_scan",
+  "project_context",
   "project_import",
   "component_list",
   "component_save",

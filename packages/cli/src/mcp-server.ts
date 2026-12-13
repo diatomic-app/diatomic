@@ -27,7 +27,7 @@ export function createDiatomicMcpServer({
     {
       capabilities: { tools: {} },
       instructions:
-        "Diatomic's design tools. Call design_scale for spacing and type sizes instead of inventing pixel values.",
+        "Diatomic's design tools and live preview. Before building UI, call project_context and read the closest pages and the docs that set rules, so new work reuses the project's components and patterns. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values.",
     },
   );
 

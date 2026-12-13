@@ -420,7 +420,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (app) {
       const list = liveFindings.get(selected) || [];
       const info = (data.app || {})[selected] || {};
-      el.innerHTML = "<h2>" + esc(app.dataset.name) + " <span class=dim>" + (info.stories ? "stories" : "from your project") + "</span></h2>" +
+      el.innerHTML = "<h2>" + esc(app.dataset.name) + " <span class=dim>" + (info.route ? "page" : info.stories ? "stories" : "from your project") + "</span></h2>" +
         "<p class=note>Rendered from <code>" + esc(app.dataset.file) + "</code>" + (info.stories ? " using <code>" + esc(info.stories) + "</code>" : "") + " with your project's CSS. Edit the source, or ask the agent to, and it updates here.</p>" +
         (info.props && Object.keys(info.props).length ? "<h3>Variants</h3>" + Object.keys(info.props).map((k) => field(k, "<span class=chips>" + info.props[k].map((v) => "<span class=chip>" + esc(v) + "</span>").join("") + "</span>")).join("") : "") +
         (info.parts && info.parts.length ? "<h3>Parts</h3><p class=note>" + info.parts.map(esc).join(", ") + "</p>" : "") +
