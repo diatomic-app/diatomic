@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import { createApprover, parseAnswer } from "./approval.js";
+import { parseArgs } from "./args.js";
+import { Renderer } from "./render.js";
+
+describe("parseArgs", () => {
+  it("parses flags and a bare prompt", () => {
+    const o = parseArgs(
+      ["--yolo", "-m", "claude-sonnet-5-5", "-e", "xhigh", "fix", "the", "bug"],
+      {},
+    );
+    expect(o).toMatchObject({
+      yolo: true,
+      model: "claude-sonnet-5-5",
+      effort: "xhigh",
+      prompt: "fix the bug",
+    });
+  });
+
+  it("uses DIATOMIC_MODEL and defaults", () => {
+    expect(parseArgs([], { DIATOMIC_MODEL: "claude-haiku-5-5" })).toMatchObject({
+      model: "claude-haiku-5-5",
+      effort: "high",
+      yolo: false,
+    });
+    expect(parseArgs([], {}).model).toBe("claude-opus-5-5");
+  });
+
+  it("parses the mcp command", () => {
+    expect(parseArgs(["mcp", "--with-file-tools"], {})).toMatchObject({
+      command: "mcp",
+      withFileTools: true,
+    });
+    expect(parseArgs(["mcp"], {})).toMatchObject({ command: "mcp", withFileTools: false });
+    expect(() => parseArgs(["mcp", "hello"], {})).toThrow(/no prompt/);
+    expect(parseArgs(["explain", "mcp"], {})).toMatchObject({
+      command: "chat",
+      prompt: "explain mcp",
+    });
+  });
+
+  it("parses login, logout and mcp --http", () => {
+    expect(parseArgs(["login"], {}).command).toBe("login");
+    expect(parseArgs(["logout"], {}).command).toBe("logout");
+    expect(parseArgs(["mcp", "--http", "--port", "8080", "--host", "0.0.0.0"], {})).toMatchObject({
+      command: "mcp",
+      http: true,
+      port: 8080,
+      host: "0.0.0.0",
+    });
+    expect(parseArgs(["mcp"], { PORT: "9000" }).port).toBe(9000);
+    expect(() => parseArgs(["mcp", "--http", "--with-file-tools"], {})).toThrow(
+      /only works over stdio/,
+    );
+  });
+
+  it("rejects bad input", () => {
+    expect(() => parseArgs(["--effort", "huge"], {})).toThrow(/--effort/);
+    expect(() => parseArgs(["--nope"], {})).toThrow(/Unknown option/);
+    expect(() => parseArgs(["-p"], {})).toThrow(/needs a value/);
+  });
+});
+
+describe("approval", () => {
+  const ctx = (name: string) => ({
+    tool: { name } as never,
+    toolCall: { type: "toolCall" as const, id: "1", name, arguments: {} },
+    args: {},
+  });
+
+  it("parses answers", () => {
+    expect(parseAnswer("")).toBe("yes");
+    expect(parseAnswer("A")).toBe("always");
+    expect(parseAnswer("nah")).toBe("no");
+  });
+
+  it("asks for mutating tools only, and remembers always", async () => {
+    const asked: string[] = [];
+    const answers = ["a", "n"];
+    const approve = createApprover({
+      yolo: false,
+      describe: (c) => c.tool.name,
+      ask: async (q) => {
+        asked.push(q);
+        return answers.shift() ?? "y";
+      },
+    });
+    expect(await approve(ctx("read"))).toBeUndefined();
+    expect(await approve(ctx("bash"))).toBeUndefined();
+    expect(await approve(ctx("bash"))).toBeUndefined();
+    expect(await approve(ctx("write"))).toMatchObject({ block: true });
+    expect(asked).toHaveLength(2);
+  });
+
+  it("blocks mutating tools when it cannot ask, unless yolo", async () => {
+    expect(await createApprover({ yolo: false, describe: () => "" })(ctx("edit"))).toMatchObject({
+      block: true,
+    });
+    expect(await createApprover({ yolo: true, describe: () => "" })(ctx("edit"))).toBeUndefined();
+  });
+});
+
+describe("Renderer", () => {
+  it("prints streamed text, tool calls and errors", () => {
+    let out = "";
+    const r = new Renderer({ write: (s) => (out += s) });
+    const message = {
+      role: "assistant" as const,
+      content: [],
+      provider: "p",
+      model: "m",
+      stopReason: "stop" as const,
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      timestamp: 0,
+    };
+    r.handle({ type: "message_update", message, event: { type: "text_delta", delta: "Hello" } });
+    r.handle({
+      type: "tool_execution_start",
+      toolCallId: "1",
+      toolName: "bash",
+      args: { command: "ls" },
+    });
+    r.handle({
+      type: "tool_execution_end",
+      toolCallId: "1",
+      toolName: "bash",
+      isError: false,
+      result: { content: [{ type: "text", text: "a.txt" }] },
+    });
+    r.handle({
+      type: "message_end",
+      message: { ...message, stopReason: "error", errorMessage: "nope" },
+    });
+    expect(out).toContain("Hello\n");
+    expect(out).toContain("bash ls");
+    expect(out).toContain("a.txt");
+    expect(out).toContain("Error: nope");
+  });
+});
+
+describe("config", () => {
+  it("saves a key readable only by the user, finds it, and clears it", async () => {
+    const { mkdtemp, stat } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { saveConfig, loadConfig, clearApiKey, credentialSource } = await import("./config.js");
+    const dir = await mkdtemp(join(tmpdir(), "diatomic-config-"));
+    const path = join(dir, "diatomic", "config.json");
+    await saveConfig({ anthropicApiKey: "sk-ant-test-0123456789abcdefghij" }, path);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    const config = await loadConfig(path);
+    expect(credentialSource(config, { XDG_CONFIG_HOME: dir })).toBe("saved");
+    expect(credentialSource(config, { ANTHROPIC_API_KEY: "x" })).toBe("env");
+    expect(credentialSource({}, { XDG_CONFIG_HOME: dir })).toBe("none");
+    expect(await clearApiKey(path)).toBe(true);
+    expect(await loadConfig(path)).toEqual({});
+  });
+
+  it("recognizes API keys", async () => {
+    const { looksLikeApiKey } = await import("./config.js");
+    expect(looksLikeApiKey("sk-ant-api03-abcdefghijklmnopqrstuvwxyz")).toBe(true);
+    expect(looksLikeApiKey("hello")).toBe(false);
+  });
+});

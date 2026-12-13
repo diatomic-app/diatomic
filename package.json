@@ -17,7 +17,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "lint": "biome check .",
-    "format": "biome check --write ."
+    "format": "biome check --write .",
+    "release": "pnpm lint && pnpm build && pnpm typecheck && pnpm test && pnpm -r publish --access public"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

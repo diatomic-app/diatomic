@@ -1,0 +1,52 @@
+{
+  "name": "@diatomic-app/cli",
+  "version": "0.1.0",
+  "description": "Diatomic command line: chat with the Diatomic agent in your terminal.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "homepage": "https://diatomic.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diatomic-app/diatomic.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "diatomic": "./dist/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@diatomic-app/agent": "workspace:*",
+    "@diatomic-app/mcp": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "design",
+    "agent",
+    "claude",
+    "mcp",
+    "design-system",
+    "cli"
+  ]
+}
