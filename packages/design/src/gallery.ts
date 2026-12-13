@@ -6,8 +6,10 @@
 
 import type { Finding } from "./a11y.js";
 import { CANVAS_SCRIPT } from "./canvas-client.js";
+import { exportComponentCss } from "./export.js";
 import { escapeHtml, instancesOf, renderInstance } from "./render.js";
-import type { NormalizedSpec } from "./spec.js";
+import { KIND_RULES, type NormalizedSpec } from "./spec.js";
+import { EASINGS } from "./theme.js";
 import type { Comment, LoadedComponent, Workspace } from "./workspace.js";
 
 const STATE_LABEL: Record<string, string> = {
@@ -51,35 +53,67 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
     pinIndex.set(f, i + 1);
   });
   const instances = instancesOf(spec, t);
-  const rows = spec.variants.intent
-    .flatMap((intent) => spec.variants.size.map((size) => ({ intent, size })))
-    .map(({ intent, size }) => {
-      const cells = spec.states
-        .map((state) => {
-          const inst = instances.find(
-            (i) => i.intent === intent && i.size === size && i.state === state,
-          );
-          if (!inst) return "<td></td>";
-          const fs = byInstance.get(inst.id) ?? [];
-          const pins = fs
-            .map(
-              (f) =>
-                `<span class="pin ${f.severity}" title="${escapeHtml(f.message)}">${pinIndex.get(f)}</span>`,
-            )
-            .join("");
-          return `<td class="${fs.some((f) => f.severity === "error") ? "bad" : ""}"><div class="cell">${renderInstance(spec, inst, t)}${pins}</div></td>`;
-        })
-        .join("");
-      const rowLabel = [
-        spec.variants.intent.length > 1 ? intent : "",
-        spec.variants.size.length > 1 ? size : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      return `<tr><th scope="row">${escapeHtml(rowLabel || spec.kind)}</th>${cells}</tr>`;
-    })
-    .join("");
-  const head = spec.states.map((s) => `<th scope="col">${STATE_LABEL[s] ?? s}</th>`).join("");
+  const expanded = ws.layout.expanded.includes(slug);
+  const pinsFor = (fs: Finding[]) =>
+    fs
+      .map(
+        (f) =>
+          `<span class="pin ${f.severity}" title="${escapeHtml(`${f.instance}: ${f.message}`)}">${pinIndex.get(f)}</span>`,
+      )
+      .join("");
+  let table: string;
+  if (expanded) {
+    // Every state, forced, side by side: for refining a component.
+    const rows = spec.variants.intent
+      .flatMap((intent) => spec.variants.size.map((size) => ({ intent, size })))
+      .map(({ intent, size }) => {
+        const cells = spec.states
+          .map((state) => {
+            const inst = instances.find(
+              (i) => i.intent === intent && i.size === size && i.state === state,
+            );
+            if (!inst) return "<td></td>";
+            const fs = byInstance.get(inst.id) ?? [];
+            return `<td class="${fs.some((f) => f.severity === "error") ? "bad" : ""}"><div class="cell">${renderInstance(spec, inst, t)}${pinsFor(fs)}</div></td>`;
+          })
+          .join("");
+        const rowLabel = [
+          spec.variants.intent.length > 1 ? intent : "",
+          spec.variants.size.length > 1 ? size : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return `<tr><th scope="row">${escapeHtml(rowLabel || spec.kind)}</th>${cells}</tr>`;
+      })
+      .join("");
+    const head = spec.states.map((st) => `<th scope="col">${STATE_LABEL[st] ?? st}</th>`).join("");
+    table = `<table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+  } else {
+    // Live components, one per variant: hover, focus and click them for real. Pins gather the
+    // findings from every state of that variant.
+    const sizes = spec.variants.size;
+    const rows = spec.variants.intent
+      .map((intent) => {
+        const cells = sizes
+          .map((size) => {
+            const inst = instances.find(
+              (i) => i.intent === intent && i.size === size && i.state === "default",
+            );
+            if (!inst) return "<td></td>";
+            const fs = comp.findings.filter((f) => f.instance.startsWith(`${intent}/${size}/`));
+            return `<td class="live${fs.some((f) => f.severity === "error") ? " bad" : ""}"><div class="cell">${renderInstance(spec, inst, t, { live: true })}${pinsFor(fs)}</div></td>`;
+          })
+          .join("");
+        const label = spec.variants.intent.length > 1 ? intent : spec.kind;
+        return `<tr><th scope="row">${escapeHtml(label)}</th>${cells}</tr>`;
+      })
+      .join("");
+    const head =
+      sizes.length > 1
+        ? `<thead><tr><th></th>${sizes.map((z) => `<th scope="col">${z}</th>`).join("")}</tr></thead>`
+        : "";
+    table = `<table class="live">${head}<tbody>${rows}</tbody></table>`;
+  }
   const list = comp.findings.length
     ? `<ol class="findings">${comp.findings
         .map(
@@ -91,7 +125,7 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
   const source = spec.source
     ? `<p class="src">From <code>${escapeHtml(spec.source.file)}</code>${sourceProps(spec)}</p>`
     : "";
-  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(spec.name)}</span>${errorsOf(comp) ? `<b class="count">${errorsOf(comp)}</b>` : ""}</div><div class="frame-body">${source}<table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table>${list}${commentPins}</div></div>`;
+  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(spec.name)}</span>${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<b class="count">${errorsOf(comp)}</b>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
 }
 
 function library(ws: Workspace): string {
@@ -118,9 +152,8 @@ function library(ws: Workspace): string {
         `<li class="ty"><span style="font-size:${Math.min(px, 40)}px">Aa</span><code class="dim">${step === "0" ? "base" : step} · ${px}px</code></li>`,
     )
     .join("");
-  return `<dl class="facts"><dt>Seed</dt><dd><span class="dot" style="background:${escapeHtml(theme.seed)}"></span>${escapeHtml(theme.seed)}</dd><dt>Grid</dt><dd>${theme.spacingBase}px</dd><dt>Type</dt><dd>${theme.typeBase}px × ${theme.typeRatio}</dd><dt>Radius</dt><dd>${theme.radius}px</dd><dt>Font</dt><dd title="${escapeHtml(theme.fontFamily)}">${escapeHtml(theme.fontFamily.split(",")[0]?.replace(/'/g, "") ?? "")}</dd></dl>
-<h3>Color</h3><ul class="swatches">${colors}</ul><h3>Spacing</h3><ul class="spaces">${space}</ul><h3>Type</h3><ul class="types">${type}</ul>
-<p class="links"><a href="/export/tokens.json">tokens.json</a> <a href="/export/tokens.css">tokens.css</a> <a href="/export/components.css">components.css</a></p>`;
+  return `<dl class="facts"><dt>Seed</dt><dd><span class="dot" style="background:${escapeHtml(theme.seed)}"></span>${escapeHtml(theme.seed)}</dd><dt>Grid</dt><dd>${theme.spacingBase}px</dd><dt>Type</dt><dd>${theme.typeBase}px × ${theme.typeRatio}</dd><dt>Radius</dt><dd>${theme.radius}px</dd><dt>Font</dt><dd title="${escapeHtml(theme.fontFamily)}">${escapeHtml(theme.fontFamily.split(",")[0]?.replace(/'/g, "") ?? "")}</dd><dt>Motion</dt><dd title="${escapeHtml(theme.motionEasing)}">${theme.motionDuration}ms</dd></dl>
+<h3>Color</h3><ul class="swatches">${colors}</ul><h3>Spacing</h3><ul class="spaces">${space}</ul><h3>Type</h3><ul class="types">${type}</ul>`;
 }
 
 function commentsPanel(ws: Workspace): string {
@@ -186,18 +219,29 @@ export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): 
       ),
     )
     .join("");
+  // Class-based component CSS gives the live components real hover, focus and pressed states.
+  const componentCss = ws.components
+    .flatMap((comp) => (comp.spec ? [exportComponentCss(comp.spec, t)] : []))
+    .join("\n");
   const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${ws.themeError ? ` · <span class="err">${escapeHtml(ws.themeError)}</span>` : ""}`;
   // Layout and comments as data for the script. resolveTheme keeps fontFamily free of markup, so
   // it goes into the CSS as is. "<" is escaped so the JSON can't close its tag.
-  const data = JSON.stringify({ layout: ws.layout, comments: ws.comments }).replace(
-    /</g,
-    "\\u003c",
+  const specs = Object.fromEntries(
+    ws.components.flatMap((comp) => (comp.spec ? [[comp.spec.slug, comp.spec]] : [])),
   );
+  const data = JSON.stringify({
+    layout: ws.layout,
+    comments: ws.comments,
+    specs,
+    theme: t.theme,
+    kinds: KIND_RULES,
+    easings: EASINGS,
+  }).replace(/</g, "\\u003c");
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diatomic</title><style>
 *{box-sizing:border-box}html,body{height:100%}
-body{margin:0;display:grid;grid-template-rows:44px 1fr;grid-template-columns:272px 1fr;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e1f22;background:#fff;overflow:hidden}
-.bar{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid #e6e6e9;background:#fff;z-index:3}
+body{margin:0;display:grid;grid-template-rows:44px 1fr;grid-template-columns:272px 1fr 288px;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e1f22;background:#fff;overflow:hidden}
+.bar{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid #e6e6e9;background:#fff;z-index:3}
 .bar h1{font-size:13px;margin:0;font-weight:700}.bar .sep{flex:1}.bar .dim{color:#6b6e76}
 .tool,.btn{font:inherit;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px;cursor:pointer;color:inherit}
 .tool:hover,.btn:hover{background:#f1f1f3}.btn{border-color:#dcdde1}
@@ -246,18 +290,42 @@ td.bad{border:2px solid ${c.danger}}.cell{position:relative;display:inline-block
 .cpin{position:absolute;transform:translate(-4px,-100%) scale(var(--inv,1));transform-origin:0 100%;min-width:24px;height:24px;padding:0 6px;border:0;border-radius:12px 12px 12px 2px;background:#ffc700;color:#1e1f22;font:700 11px/24px system-ui;cursor:pointer;box-shadow:0 1px 3px #0003}
 .cpin.active{background:#0d99ff;color:#fff}
 .dt-input::placeholder{color:var(--ph)}
+.inspector{overflow:auto;border-left:1px solid #e6e6e9;background:#fff;padding:0 0 24px}
+.inspector h2{font-size:12px;margin:0;padding:12px 14px 4px;display:flex;gap:6px;align-items:center}
+.inspector h3{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#6b6e76;margin:0;padding:14px 14px 6px;border-top:1px solid #eeeef0}
+.field{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;padding:3px 14px}
+.field>span{color:#6b6e76;font-size:12px}
+.field input[type=text],.field input[type=number],.field select{font:inherit;width:100%;border:1px solid #e1e2e6;border-radius:5px;padding:4px 6px;background:#fff;min-width:0}
+.field input:focus,.field select:focus{outline:2px solid #0d99ff;outline-offset:-1px;border-color:transparent}
+.slider{display:grid;grid-template-columns:1fr 56px;gap:6px;align-items:center}.slider input[type=range]{width:100%;accent-color:#0d99ff}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chips label{display:inline-flex}.chips input{position:absolute;opacity:0;pointer-events:none}
+.chips span{padding:3px 8px;border:1px solid #e1e2e6;border-radius:12px;font-size:12px;cursor:pointer}.chips input:checked+span{background:#1e1f22;color:#fff;border-color:#1e1f22}.chips input:focus-visible+span{outline:2px solid #0d99ff}
+.color{display:grid;grid-template-columns:28px 1fr;gap:6px}.color input[type=color]{width:28px;height:28px;padding:0;border:1px solid #e1e2e6;border-radius:5px;background:none}
+.switch{display:flex;gap:8px;align-items:center;padding:6px 14px;font-size:12px;cursor:pointer}
+.inspector .note{color:#6b6e76;font-size:12px;padding:4px 14px}.inspector .bad{color:${c.danger}}
 .pop{position:absolute;z-index:4;width:280px;background:#fff;border-radius:10px;box-shadow:0 4px 24px #0003,0 0 0 1px #0000000f;padding:10px;font-size:13px}
 .pop[hidden]{display:none}.pop textarea{width:100%;min-height:64px;font:inherit;border:1px solid #dcdde1;border-radius:6px;padding:6px;resize:vertical}
 .pop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}.pop .msg{margin:0 0 8px}.pop .msg b{font-size:11px;color:#6b6e76;display:block}
 .primary{background:#0d99ff;color:#fff;border-color:#0d99ff}.primary:hover{background:#0b87e0}
+.kebab{all:unset;cursor:pointer;padding:0 4px;border-radius:4px;color:#8a8d94;line-height:16px;opacity:0}.frame:hover .kebab,.frame.selected .kebab,.kebab:focus-visible{opacity:1}.kebab:hover{background:#0000000f;color:#1e1f22}
+.tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#e5f4ff;color:#0b6fd6}
+table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:2px solid ${c.danger}}
+.menu{position:fixed;z-index:5;min-width:190px;background:#1e1f22;color:#fff;border-radius:8px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
+.menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px}.menu button:hover{background:#0d99ff}
+</style><style>
+:root{--dt-font-family:${t.theme.fontFamily};--dt-radius:${t.radius}px}
+${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}">
 <header class="bar"><h1>Diatomic</h1><span id="status" class="dim">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
 <button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
+<button class="btn primary" data-action="export-menu" aria-haspopup="menu">Export ▾</button>
 <button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>
 <aside class="side" id="side">${side}</aside>
 <main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${frames}</div>
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
-<div class="pop" id="thread" hidden></div></main>
+<div class="pop" id="thread" hidden></div>
+<div class="menu" id="menu" role="menu" hidden></div></main>
+<aside class="inspector" id="inspector" aria-label="Inspector"></aside>
 <script type="application/json" id="layout-data">${data}</script>
 <script>${CANVAS_SCRIPT}</script>
 </body></html>`;

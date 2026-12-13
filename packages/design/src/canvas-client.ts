@@ -14,6 +14,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let data = JSON.parse($("#layout-data").textContent);
   let layout = data.layout;
   let comments = data.comments;
+  if (!layout.expanded) layout.expanded = [];
   let commenting = false;
   let draft = null;
   let openThread = "";
@@ -101,6 +102,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const f = frames().find((x) => x.dataset.slug === selected);
     if (info) info.textContent = f ? f.dataset.name + " · " + f.dataset.kind : "";
     if (focus && f) fit([f], 1);
+    renderInspector();
   }
 
   function save() {
@@ -130,10 +132,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }, { passive: false });
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".pop")) return;
+    if (e.target.closest(".pop, .menu")) return;
     const title = e.target.closest(".frame-title");
     const frame = e.target.closest(".frame");
-    if (e.target.closest(".cpin")) return;
+    if (e.target.closest(".cpin") || e.target.closest(".kebab")) return;
     if (commenting && frame && e.button === 0 && !spaceDown) {
       const body = frame.querySelector(".frame-body").getBoundingClientRect();
       draft = { slug: frame.dataset.slug, x: (e.clientX - body.left) / view.z, y: (e.clientY - body.top) / view.z };
@@ -203,8 +205,39 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
 
   document.addEventListener("click", (e) => {
+    if (!e.target.closest("#menu")) closeMenu();
+    const item = e.target.closest("[data-menu-item],[data-menu-href]");
+    if (item) {
+      closeMenu();
+      if (item.dataset.menuHref) { window.open(item.dataset.menuHref, "_blank"); return; }
+      const it = $("#menu")._items[Number(item.dataset.menuItem)];
+      if (it && it.run) it.run();
+      return;
+    }
     const t = e.target.closest("[data-action],[data-select],[data-arrange],[data-comment],.panel-toggle");
     if (!t) return;
+    if (t.dataset.action === "frame-menu") {
+      const f = t.closest(".frame");
+      const r = t.getBoundingClientRect();
+      frameMenu(f.dataset.slug, r.left, r.bottom + 4, null);
+      return;
+    }
+    if (t.dataset.action === "export-menu") {
+      const r = t.getBoundingClientRect();
+      openMenu([
+        { label: "Design tokens (DTCG JSON)", href: "/export/tokens.json" },
+        { label: "CSS variables", href: "/export/tokens.css" },
+        { label: "Component CSS", href: "/export/components.css" },
+      ], r.right - 200, r.bottom + 4);
+      return;
+    }
+    if (t.dataset.action === "reset-motion") {
+      const spec = data.specs[selected];
+      if (!spec) return;
+      const body = JSON.parse(JSON.stringify(spec)); delete body.slug; delete body.motion;
+      post("/api/component", { spec: body }).catch(() => {});
+      return;
+    }
     if (t.dataset.comment) {
       const c = comments.find((x) => x.id === t.dataset.comment);
       if (c && t.classList.contains("citem")) {
@@ -290,6 +323,157 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       .then((r) => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)));
   }
 
+
+  // ---- Menus -------------------------------------------------------------------------------
+  function openMenu(items, clientX, clientY) {
+    const menu = $("#menu");
+    menu.innerHTML = items.map((it, i) => it.href
+      ? "<button role=menuitem data-menu-href=\"" + esc(it.href) + "\">" + esc(it.label) + "</button>"
+      : "<button role=menuitem data-menu-item=\"" + i + "\">" + esc(it.label) + "</button>").join("");
+    menu._items = items;
+    menu.hidden = false;
+    menu.style.left = Math.min(clientX, innerWidth - 200) + "px";
+    menu.style.top = Math.min(clientY, innerHeight - menu.offsetHeight - 8) + "px";
+    const first = menu.querySelector("button");
+    if (first) first.focus();
+  }
+  function closeMenu() { $("#menu").hidden = true; }
+
+  function frameMenu(slug, clientX, clientY, point) {
+    const expanded = layout.expanded.indexOf(slug) >= 0;
+    select(slug);
+    openMenu([
+      { label: expanded ? "Show live components" : "Show all states", run: () => toggleExpanded(slug) },
+      { label: "Zoom to frame", run: () => select(slug, true) },
+      { label: "Comment here", run: () => {
+        if (!point) return;
+        draft = { slug: slug, x: point.x, y: point.y };
+        showAt($("#composer"), clientX, clientY);
+        $("#composer textarea").value = "";
+        setTimeout(() => $("#composer textarea").focus(), 0);
+      } },
+      { label: "Copy component CSS", run: () => {
+        fetch("/export/components.css").then((r) => r.text()).then((css) => {
+          const start = css.indexOf("/* " + (data.specs[slug] || {}).name + " (");
+          const next = start >= 0 ? css.indexOf("\n/* ", start + 4) : -1;
+          const part = start >= 0 ? css.slice(start, next >= 0 ? next : undefined) : css;
+          if (navigator.clipboard) navigator.clipboard.writeText(part);
+        });
+      } },
+    ], clientX, clientY);
+  }
+
+  function toggleExpanded(slug) {
+    const i = layout.expanded.indexOf(slug);
+    if (i >= 0) layout.expanded.splice(i, 1); else layout.expanded.push(slug);
+    save();
+  }
+
+  // ---- Inspector ---------------------------------------------------------------------------
+  let timer = null;
+  function later(fn) { clearTimeout(timer); timer = setTimeout(fn, 180); }
+
+  function field(label, control) { return "<label class=field><span>" + esc(label) + "</span>" + control + "</label>"; }
+  function text(name, value) { return "<input type=text data-k=\"" + name + "\" value=\"" + esc(value == null ? "" : value) + "\">"; }
+  function slider(name, value, min, max, step, unit) {
+    return "<span class=slider><input type=range data-k=\"" + name + "\" min=" + min + " max=" + max + " step=" + step + " value=\"" + value + "\"><input type=number data-k=\"" + name + "\" min=" + min + " max=" + max + " step=" + step + " value=\"" + value + "\" aria-label=\"" + esc(name) + (unit ? " in " + unit : "") + "\"></span>";
+  }
+  function chips(name, options, chosen) {
+    return "<span class=chips>" + options.map((o) => "<label><input type=checkbox data-k=\"" + name + "\" value=\"" + o + "\"" + (chosen.indexOf(o) >= 0 ? " checked" : "") + "><span>" + o + "</span></label>").join("") + "</span>";
+  }
+  function easingSelect(name, value, inherit) {
+    const opts = Object.keys(data.easings).map((k) => "<option value=\"" + esc(data.easings[k]) + "\"" + (data.easings[k] === value ? " selected" : "") + ">" + k + "</option>");
+    const known = Object.values(data.easings).indexOf(value) >= 0;
+    return "<select data-k=\"" + name + "\">" + (inherit ? "<option value=\"\"" + (value ? "" : " selected") + ">theme (" + esc(inherit) + ")</option>" : "") + opts.join("") + (value && !known ? "<option selected value=\"" + esc(value) + "\">" + esc(value) + "</option>" : "") + "</select>";
+  }
+
+  function renderInspector() {
+    const el = $("#inspector");
+    if (!el) return;
+    const spec = data.specs[selected];
+    const theme = data.theme;
+    if (!spec) {
+      el.innerHTML = "<h2>Theme</h2><p class=note>Select a frame to edit a component. Changes save to diatomic/ and every frame updates.</p>" +
+        "<h3>Color</h3>" + field("Brand", "<span class=color><input type=color data-k=seed value=\"" + esc(theme.seed) + "\" aria-label=\"Brand color\">" + text("seed", theme.seed) + "</span>") +
+        "<h3>Size</h3>" + field("Grid", slider("spacingBase", theme.spacingBase, 2, 12, 1, "px")) +
+        field("Body text", slider("typeBase", theme.typeBase, 12, 22, 1, "px")) +
+        field("Type ratio", slider("typeRatio", theme.typeRatio, 1.05, 1.6, 0.005)) +
+        field("Radius", slider("radius", theme.radius, 0, 24, 1, "px")) +
+        field("Font", text("fontFamily", theme.fontFamily)) +
+        "<h3>Motion</h3>" + field("Duration", slider("motionDuration", theme.motionDuration, 0, 600, 10, "ms")) +
+        field("Easing", easingSelect("motionEasing", theme.motionEasing)) +
+        "<p class=note>Hover, press and focus the live components to feel it.</p>";
+      el.dataset.target = "theme";
+      return;
+    }
+    const kind = data.kinds[spec.kind];
+    const m = spec.motion || {};
+    const expanded = layout.expanded.indexOf(selected) >= 0;
+    let content = field(spec.kind === "card" ? "Title" : spec.kind === "input" ? "Label" : "Text", text("label", spec.label));
+    if (spec.kind === "input") content += field("Placeholder", text("placeholder", spec.placeholder)) + field("Help", text("description", spec.description));
+    if (spec.kind === "card") content += field("Body", text("description", spec.description));
+    if (spec.kind === "button") content += field("Icon", "<select data-k=icon>" + ["none", "leading", "trailing", "only"].map((o) => "<option" + (spec.icon === o ? " selected" : "") + ">" + o + "</option>").join("") + "</select>");
+    el.innerHTML = "<h2>" + esc(spec.name) + " <span class=dim>" + spec.kind + "</span></h2>" +
+      (spec.source ? "<p class=note>From " + esc(spec.source.file) + "</p>" : "") +
+      "<label class=switch><input type=checkbox data-k=expanded" + (expanded ? " checked" : "") + "> Show all states on the canvas</label>" +
+      "<h3>Content</h3>" + content +
+      "<h3>Variants</h3>" + field("Intent", chips("intent", kind.intents, spec.variants.intent)) +
+      field("Size", chips("size", kind.sizes, spec.variants.size)) +
+      field("States", chips("states", kind.states, spec.states)) +
+      "<h3>Motion</h3>" + field("Duration", slider("m.duration", m.duration != null ? m.duration : theme.motionDuration, 0, 600, 10, "ms")) +
+      field("Easing", easingSelect("m.easing", m.easing || "", theme.motionEasing)) +
+      field("Press scale", slider("m.pressScale", m.pressScale != null ? m.pressScale : (spec.kind === "button" ? 0.98 : 1), 0.8, 1.05, 0.005)) +
+      field("Hover lift", slider("m.hoverLift", m.hoverLift != null ? m.hoverLift : (spec.kind === "card" ? 2 : 0), 0, 8, 1, "px")) +
+      "<p class=note><button class=btn data-action=reset-motion>Use theme motion</button></p>" +
+      "<p class=\"note bad\" id=inspector-error></p>";
+    el.dataset.target = selected;
+  }
+
+  function fail(message) {
+    const e = $("#inspector-error");
+    if (e) e.textContent = message;
+  }
+
+  function onInspectorInput(e) {
+    const t = e.target;
+    const k = t.dataset && t.dataset.k;
+    if (!k) return;
+    // Keep a slider and its number box in step.
+    for (const twin of $$("#inspector [data-k=\"" + k + "\"]")) if (twin !== t && twin.type !== "checkbox" && twin.tagName === "INPUT" && t.tagName === "INPUT") twin.value = t.value;
+    const target = $("#inspector").dataset.target;
+    if (target === "theme") {
+      if (k === "seed" && !/^#[0-9a-fA-F]{6}$/.test(t.value)) return;
+      if (k === "seed") for (const x of $$("#inspector [data-k=seed]")) if (x !== t) x.value = t.value;
+      const value = t.type === "range" || t.type === "number" ? parseFloat(t.value) : t.value;
+      if (typeof value === "number" && isNaN(value)) return;
+      const patch = {}; patch[k] = value;
+      data.theme[k] = value;
+      later(() => post("/api/theme", patch).catch(() => {}));
+      return;
+    }
+    const spec = data.specs[target];
+    if (!spec) return;
+    if (k === "expanded") { toggleExpanded(target); return; }
+    const next = JSON.parse(JSON.stringify(spec));
+    delete next.slug;
+    if (k === "intent" || k === "size" || k === "states") {
+      const values = $$("#inspector input[data-k=\"" + k + "\"]:checked").map((x) => x.value);
+      if (!values.length) { t.checked = true; return; }
+      if (k === "states") next.states = values; else next.variants[k] = values;
+    } else if (k.indexOf("m.") === 0) {
+      const name = k.slice(2);
+      next.motion = next.motion || {};
+      if (name === "easing") { if (t.value) next.motion.easing = t.value; else delete next.motion.easing; }
+      else { const v = parseFloat(t.value); if (isNaN(v)) return; next.motion[name] = v; }
+    } else if (k === "icon") next.icon = t.value;
+    else next[k] = t.value;
+    data.specs[target] = Object.assign(next, { slug: target });
+    later(() => {
+      const body = JSON.parse(JSON.stringify(next)); delete body.slug;
+      post("/api/component", { spec: body }).then(() => fail("")).catch(() => fail("Couldn't save that value."));
+    });
+  }
+
   function syncArrange() {
     for (const b of $$("[data-arrange]")) b.setAttribute("aria-pressed", b.dataset.arrange === layout.arrange ? "true" : "false");
   }
@@ -326,6 +510,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       layout = data.layout;
       comments = data.comments;
       init(false);
+      const active = document.activeElement;
+      if (!(active && active.closest && active.closest("#inspector"))) renderInspector();
       if (openThread) showThread(openThread);
     });
   }
@@ -339,6 +525,21 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     };
     connect();
   }
+
+  canvas.addEventListener("contextmenu", (e) => {
+    const frame = e.target.closest(".frame");
+    if (!frame) return;
+    e.preventDefault();
+    const body = frame.querySelector(".frame-body").getBoundingClientRect();
+    frameMenu(frame.dataset.slug, e.clientX, e.clientY, { x: (e.clientX - body.left) / view.z, y: (e.clientY - body.top) / view.z });
+  });
+  canvas.addEventListener("dblclick", (e) => {
+    const frame = e.target.closest(".frame");
+    if (frame && e.target.closest(".frame-title")) select(frame.dataset.slug, true);
+  });
+  $("#inspector").addEventListener("input", onInspectorInput);
+  $("#inspector").addEventListener("change", (e) => { if (e.target.tagName === "SELECT" || e.target.type === "checkbox") onInspectorInput(e); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
   window.addEventListener("resize", apply);
   init(true);

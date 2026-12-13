@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { checkComponent, type Finding } from "./a11y.js";
 import { type ProjectScan, scanProject } from "./infer.js";
 import { type ComponentSpec, type NormalizedSpec, normalizeSpec, slugify } from "./spec.js";
-import { resolveTheme, type Theme, type Tokens, tokensFor } from "./theme.js";
+import { DEFAULT_THEME, resolveTheme, type Theme, type Tokens, tokensFor } from "./theme.js";
 
 export const WORKSPACE_DIR = "diatomic";
 
@@ -124,6 +124,8 @@ export interface Layout {
   arrange: "grid" | "row" | "column";
   /** Frame positions on the canvas, by component slug, in canvas pixels. */
   frames: Record<string, { x: number; y: number }>;
+  /** Components whose frame shows every state instead of live, clickable components. */
+  expanded: string[];
 }
 
 export const ARRANGEMENTS = ["grid", "row", "column"] as const;
@@ -151,7 +153,10 @@ export function normalizeLayout(input: unknown): Layout {
       }
     }
   }
-  return { arrange, frames };
+  const expanded = Array.isArray(raw.expanded)
+    ? [...new Set(raw.expanded.filter((x) => typeof x === "string" && /^[a-z0-9-]{1,60}$/.test(x)))]
+    : [];
+  return { arrange, frames, expanded };
 }
 
 export async function loadLayout(root: string): Promise<Layout> {
@@ -233,7 +238,16 @@ export async function saveTheme(root: string, partial: Partial<Theme>): Promise<
   } catch {
     current = {};
   }
-  const theme = resolveTheme({ ...current, ...partial });
+  // Only known fields, each of the right type; tokensFor then checks the values.
+  const known: Partial<Theme> = {};
+  for (const [key, value] of Object.entries(partial ?? {})) {
+    if (!(key in DEFAULT_THEME)) throw new Error(`Unknown theme field: ${key}`);
+    const want = typeof DEFAULT_THEME[key as keyof Theme];
+    if (typeof value !== want) throw new Error(`${key} must be a ${want}`);
+    (known as Record<string, unknown>)[key] = value;
+  }
+  const theme = resolveTheme({ ...current, ...known });
+  tokensFor(theme);
   await mkdir(root, { recursive: true });
   await writeFile(join(root, "theme.json"), `${JSON.stringify(theme, null, 2)}\n`, "utf8");
   return theme;

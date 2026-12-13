@@ -3,8 +3,11 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { exportComponentCss, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
 import { startPreview } from "./preview.js";
+import { normalizeSpec } from "./spec.js";
+import { tokensFor } from "./theme.js";
 import {
   addComment,
   initWorkspace,
@@ -12,6 +15,7 @@ import {
   loadLayout,
   loadWorkspace,
   normalizeLayout,
+  saveLayout,
   updateComment,
 } from "./workspace.js";
 
@@ -67,7 +71,7 @@ describe("layout and comments on disk", () => {
         arrange: "spiral",
         frames: { ok: { x: 1.6, y: 2 }, "../x": { x: 1, y: 1 }, bad: { x: "1", y: 2 } },
       }),
-    ).toEqual({ arrange: "grid", frames: { ok: { x: 2, y: 2 } } });
+    ).toEqual({ arrange: "grid", frames: { ok: { x: 2, y: 2 } }, expanded: [] });
   });
 
   it("adds, replies to and resolves comments", async () => {
@@ -98,6 +102,7 @@ describe("preview API", () => {
       expect(await loadLayout(root)).toEqual({
         arrange: "row",
         frames: { card: { x: 100, y: 50 } },
+        expanded: [],
       });
 
       const made = await post(server.url, "/api/comments", {
@@ -120,5 +125,46 @@ describe("preview API", () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe("live components and motion", () => {
+  it("renders live components by default and every state when expanded", async () => {
+    const root = await workspace();
+    let html = renderGallery(await loadWorkspace(root));
+    expect(html).toContain('class="dt-button dt-button" data-intent="primary" data-size="sm"');
+    expect(html).toContain("transition: background-color 150ms");
+    expect(html).not.toContain(">Hover</th>");
+    await saveLayout(root, { arrange: "grid", frames: {}, expanded: ["button"] });
+    html = renderGallery(await loadWorkspace(root));
+    expect(html).toContain(">Hover</th>");
+    expect(html).toContain(
+      'data-slug="button" data-name="Button" data-kind="button" data-expanded="true"',
+    );
+  });
+
+  it("writes motion into component CSS and tokens", async () => {
+    const spec = normalizeSpec({
+      name: "Card",
+      kind: "card",
+      label: "Plan",
+      motion: { duration: 240, easing: "ease-out", hoverLift: 4 },
+    });
+    const css = exportComponentCss(spec, tokensFor());
+    expect(css).toContain("transform 240ms ease-out");
+    expect(css).toContain("translateY(-4px)");
+    expect(css).toContain("prefers-reduced-motion");
+    const button = exportComponentCss(
+      normalizeSpec({ name: "B", kind: "button", label: "x", states: ["default"] }),
+      tokensFor({ motionDuration: 0 }),
+    );
+    expect(button).toContain(":active:not(:disabled) {\n  transform: scale(0.98)");
+    expect(button).not.toContain("transition: background");
+    const dtcg = exportDtcg(tokensFor()) as Record<string, Record<string, unknown>>;
+    expect(dtcg.motion?.easing).toEqual({ $type: "cubicBezier", $value: [0.2, 0, 0, 1] });
+    expect(() => tokensFor({ motionEasing: "ease; } body { color: red" })).toThrow(/easing/);
+    expect(() =>
+      normalizeSpec({ name: "B", kind: "button", label: "x", motion: { pressScale: 3 } }),
+    ).toThrow(/pressScale/);
   });
 });

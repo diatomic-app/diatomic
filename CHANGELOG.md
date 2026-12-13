@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Frames show live, clickable components by default, with real hover, focus and press. All states are a ⋯ menu or right-click away, per frame (saved in `layout.json`).
+- Motion: theme `motionDuration` and `motionEasing`, and per-component `motion` (duration, easing, pressScale, hoverLift), in the component CSS, CSS variables and DTCG tokens. Respects `prefers-reduced-motion`.
+- Inspector panel for fine control of the selected component or the theme; edits save to `diatomic/`.
+- Export menu in the header.
+
 - The preview is now a canvas like Figma and Paper: a sidebar with Library, Components, Comments and Layout panels, and a pannable, zoomable canvas with a frame per component. Frames can be selected and dragged, and positions save to `diatomic/layout.json`. Live reload keeps the view, selection and open panels.
 - Comments: pin feedback to a frame (C, or the Comment tool), reply, resolve. Saved to `diatomic/comments.json`. The agent and MCP get `comments_list` and `comment_reply`.
 - The preview server refuses writes from other origins and unknown host names.

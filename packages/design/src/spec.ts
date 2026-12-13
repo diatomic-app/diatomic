@@ -4,6 +4,8 @@
  * theme, so every component stays on the design system.
  */
 
+import { checkEasing } from "./theme.js";
+
 export const KINDS = ["button", "input", "card", "badge"] as const;
 export const INTENTS = ["primary", "secondary", "danger", "neutral"] as const;
 export const SIZES = ["sm", "md", "lg"] as const;
@@ -36,6 +38,19 @@ export interface ComponentSpec {
   states?: State[];
   /** Where an imported component lives in the project, and its variant props as written there. */
   source?: ComponentSource;
+  /** Per-component motion, over the theme's. */
+  motion?: ComponentMotion;
+}
+
+export interface ComponentMotion {
+  /** Transition time in ms. */
+  duration?: number;
+  /** CSS easing. */
+  easing?: string;
+  /** Scale while pressed, 0.8 to 1.05; 1 means no movement. Buttons default to 0.98. */
+  pressScale?: number;
+  /** Lift on hover in px (cards and buttons), 0 to 8. Cards default to 2. */
+  hoverLift?: number;
 }
 
 export interface ComponentSource {
@@ -96,6 +111,24 @@ export const COMPONENT_SPEC_SCHEMA = {
       type: "array" as const,
       items: { type: "string" as const, enum: STATES },
       description: "States to render; default is every state the kind supports",
+    },
+    motion: {
+      type: "object" as const,
+      description:
+        "Fine motion control for this component, over the theme's motionDuration and motionEasing",
+      properties: {
+        duration: { type: "number" as const, description: "Transition time in ms, 0 to 1000" },
+        easing: {
+          type: "string" as const,
+          description: "CSS easing: ease-out, cubic-bezier(0.2, 0, 0, 1), …",
+        },
+        pressScale: {
+          type: "number" as const,
+          description: "Scale while pressed, 0.8 to 1.05 (1 = none)",
+        },
+        hoverLift: { type: "number" as const, description: "Lift on hover in px, 0 to 8" },
+      },
+      additionalProperties: false,
     },
     source: {
       type: "object" as const,
@@ -172,6 +205,26 @@ export function normalizeSpec(input: unknown): NormalizedSpec {
   const icon = spec.icon ?? "none";
   if (!ICONS.includes(icon)) problems.push(`icon must be one of ${ICONS.join(", ")}`);
   if (icon !== "none" && kind !== "button") problems.push("icon only applies to buttons");
+  const motion = spec.motion;
+  if (motion !== undefined) {
+    const range = (name: string, v: unknown, lo: number, hi: number) => {
+      if (v !== undefined && !(typeof v === "number" && v >= lo && v <= hi))
+        problems.push(`motion.${name} must be a number from ${lo} to ${hi}`);
+    };
+    if (typeof motion !== "object" || motion === null) problems.push("motion must be an object");
+    else {
+      range("duration", motion.duration, 0, 1000);
+      range("pressScale", motion.pressScale, 0.8, 1.05);
+      range("hoverLift", motion.hoverLift, 0, 8);
+      if (motion.easing !== undefined) {
+        try {
+          checkEasing(String(motion.easing));
+        } catch (error) {
+          problems.push(`motion.${(error as Error).message}`);
+        }
+      }
+    }
+  }
   if (problems.length > 0) throw new Error(`Invalid component spec: ${problems.join("; ")}`);
 
   return {

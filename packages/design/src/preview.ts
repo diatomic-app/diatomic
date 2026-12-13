@@ -9,7 +9,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
-import { addComment, loadWorkspace, saveLayout, updateComment } from "./workspace.js";
+import type { Theme } from "./theme.js";
+import {
+  addComment,
+  loadWorkspace,
+  saveComponent,
+  saveLayout,
+  saveTheme,
+  updateComment,
+} from "./workspace.js";
 
 export interface PreviewOptions {
   /** The workspace folder (…/diatomic). */
@@ -50,6 +58,14 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             "application/json",
             JSON.stringify(await saveLayout(options.root, body)),
           );
+        }
+        if (url.pathname === "/api/component") {
+          const { spec } = await saveComponent(options.root, (body as { spec?: unknown }).spec);
+          return send(res, 200, "application/json", JSON.stringify(spec));
+        }
+        if (url.pathname === "/api/theme") {
+          const theme = await saveTheme(options.root, body as Partial<Theme>);
+          return send(res, 200, "application/json", JSON.stringify(theme));
         }
         if (url.pathname === "/api/comments") {
           const b = body as { slug?: unknown; x?: unknown; y?: unknown; text?: unknown };

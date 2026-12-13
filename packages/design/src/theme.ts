@@ -13,6 +13,32 @@ export interface Theme {
   /** Corner radius in px. */
   radius: number;
   fontFamily: string;
+  /** How long hover, press and focus changes take, in ms. 0 turns motion off. */
+  motionDuration: number;
+  /** CSS easing for those changes: a keyword or cubic-bezier(…). */
+  motionEasing: string;
+}
+
+/** Easing presets offered in the inspector. Any cubic-bezier() is accepted too. */
+export const EASINGS: Record<string, string> = {
+  standard: "cubic-bezier(0.2, 0, 0, 1)",
+  "ease-out": "cubic-bezier(0, 0, 0.2, 1)",
+  "ease-in-out": "cubic-bezier(0.4, 0, 0.2, 1)",
+  emphasized: "cubic-bezier(0.3, 0, 0, 1.3)",
+  linear: "linear",
+};
+
+const EASING_RE =
+  /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|cubic-bezier\(\s*-?[\d.]+\s*,\s*-?[\d.]+\s*,\s*-?[\d.]+\s*,\s*-?[\d.]+\s*\))$/;
+
+/** Check an easing value; throws a readable error for anything else. */
+export function checkEasing(value: string): string {
+  const v = value.trim();
+  if (!EASING_RE.test(v))
+    throw new RangeError(
+      "easing must be linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier(x1, y1, x2, y2)",
+    );
+  return v;
 }
 
 export const DEFAULT_THEME: Theme = {
@@ -22,6 +48,8 @@ export const DEFAULT_THEME: Theme = {
   typeRatio: 1.2,
   radius: 8,
   fontFamily: "ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+  motionDuration: 150,
+  motionEasing: "cubic-bezier(0.2, 0, 0, 1)",
 };
 
 export const THEME_SCHEMA = {
@@ -33,6 +61,14 @@ export const THEME_SCHEMA = {
     typeRatio: { type: "number" as const, description: "Type scale ratio above 1, e.g. 1.2" },
     radius: { type: "number" as const, description: "Corner radius in px, e.g. 8" },
     fontFamily: { type: "string" as const, description: "CSS font-family stack" },
+    motionDuration: {
+      type: "number" as const,
+      description: "Hover, press and focus transition time in ms, 0 to 1000; 0 turns motion off",
+    },
+    motionEasing: {
+      type: "string" as const,
+      description: "CSS easing, e.g. ease-out or cubic-bezier(0.2, 0, 0, 1)",
+    },
   },
   additionalProperties: false,
 };
@@ -57,6 +93,10 @@ export function resolveTheme(partial: Partial<Theme> = {}): Theme {
   if (/[<>{};\\]/.test(theme.fontFamily))
     throw new RangeError("fontFamily may only hold font names, quotes and commas");
   theme.fontFamily = theme.fontFamily.replace(/"/g, "'");
+  if (!(theme.motionDuration >= 0 && theme.motionDuration <= 1000))
+    throw new RangeError("motionDuration must be 0 to 1000 ms");
+  theme.motionDuration = Math.round(theme.motionDuration);
+  theme.motionEasing = checkEasing(theme.motionEasing);
   return theme;
 }
 
