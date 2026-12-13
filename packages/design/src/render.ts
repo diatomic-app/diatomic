@@ -205,7 +205,7 @@ export function inlineStyle(spec: NormalizedSpec, s: ResolvedStyle, tokens: Toke
     `border-radius:${spec.kind === "badge" ? 999 : tokens.radius}px`,
     `padding:${s.paddingY}px ${s.paddingX}px`,
   ];
-  if (s.ring) parts.push(`outline:2px solid ${s.ring}`, "outline-offset:2px");
+  if (s.ring) parts.push(`outline:2px solid ${s.ring}`, "outline-offset:-2px");
   if (s.width) parts.push(`width:${s.width}px`, `height:${s.height}px`, "justify-content:center");
   return parts.join(";");
 }
