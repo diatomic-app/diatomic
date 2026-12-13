@@ -1,4 +1,4 @@
-import { spacingScale, typeScale } from "@diatomic-app/rules";
+import { spacingScale, typeScale } from "@diatomic-app/design";
 import type { AgentTool } from "../types.js";
 import { text } from "./paths.js";
 

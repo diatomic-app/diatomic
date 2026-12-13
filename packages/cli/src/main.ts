@@ -16,11 +16,11 @@ import {
   setupWorkspace,
   workspaceRoot,
 } from "@diatomic-app/design";
-import { serveHttp, serveStdio } from "@diatomic-app/mcp";
 import { createApprover } from "./approval.js";
 import { HELP, parseArgs } from "./args.js";
 import { clearApiKey, configPath, credentialSource, loadConfig } from "./config.js";
 import { loginFlow } from "./login.js";
+import { serveHttp, serveStdio } from "./mcp-server.js";
 import { createPreviewManager, workspaceExists } from "./preview.js";
 import { bold, cyan, dim, Renderer, red, summarizeArgs, usageLine } from "./render.js";
 

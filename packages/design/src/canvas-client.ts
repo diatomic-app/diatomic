@@ -106,10 +106,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function save() {
-    fetch("/api/layout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(layout) })
-      .then((r) => r.ok ? r.json() : null)
+    post("/api/layout", layout)
       .then((l) => { if (l) layout = l; })
-      .catch(() => {});
+      .catch(saveFailed);
   }
 
   function submitDraft() {
@@ -117,7 +116,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (!draft || !text) return;
     post("/api/comments", { slug: draft.slug, x: draft.x, y: draft.y, text: text })
       .then(() => setCommenting(false))
-      .catch(() => {});
+      .catch(saveFailed);
   }
 
   function typing(t) {
@@ -235,7 +234,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const spec = data.specs[selected];
       if (!spec) return;
       const body = JSON.parse(JSON.stringify(spec)); delete body.slug; delete body.motion;
-      post("/api/component", { spec: body }).catch(() => {});
+      post("/api/component", { spec: body }).catch(saveFailed);
       return;
     }
     if (t.dataset.comment) {
@@ -275,7 +274,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         if (a === "reply" && !text) return;
         post("/api/comments/" + encodeURIComponent(c.id), body).then(() => {
           if (a === "toggle-resolved") { $("#thread").hidden = true; openThread = ""; }
-        }).catch(() => {});
+        }).catch(saveFailed);
       }
     }
   });
@@ -320,7 +319,23 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   function post(url, body) {
     return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-      .then((r) => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)));
+      .then((r) => r.ok ? r.json() : r.text().then((t) => Promise.reject(new Error(t || "HTTP " + r.status))));
+  }
+
+  // A save that fails must say so: otherwise a drag, comment or edit looks saved when it isn't.
+  let toastTimer = 0;
+  function saveFailed(error) {
+    let t = $("#toast");
+    if (!t) {
+      t = document.createElement("div");
+      t.id = "toast";
+      t.setAttribute("role", "alert");
+      document.body.appendChild(t);
+    }
+    t.textContent = "Couldn't save: " + ((error && error.message) || "the preview server didn't answer");
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
   }
 
 
@@ -448,7 +463,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (typeof value === "number" && isNaN(value)) return;
       const patch = {}; patch[k] = value;
       data.theme[k] = value;
-      later(() => post("/api/theme", patch).catch(() => {}));
+      later(() => post("/api/theme", patch).catch(saveFailed));
       return;
     }
     const spec = data.specs[target];

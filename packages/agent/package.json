@@ -29,7 +29,6 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.20.0",
-    "@diatomic-app/rules": "workspace:*",
     "@diatomic-app/design": "workspace:*"
   },
   "devDependencies": {

@@ -21,6 +21,7 @@ export {
   renderInstance,
   resolveStyle,
 } from "./render.js";
+export * from "./rules/index.js";
 export {
   COMPONENT_SPEC_SCHEMA,
   type ComponentKind,

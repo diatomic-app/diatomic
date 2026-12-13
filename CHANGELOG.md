@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Three packages instead of five: `@diatomic-app/rules` is now part of `@diatomic-app/design`, and the MCP server (`@diatomic-app/mcp`) is now part of `@diatomic-app/cli`.
+- Every package shares one version. CI checks it, and a `v*` tag publishes from GitHub Actions with provenance.
+
+### Fixed
+
+- A broken `comments.json`, `layout.json` or `theme.json` is no longer treated as empty and overwritten on the next save. The preview names the broken file instead.
+- Comments, layout and theme are written whole (temporary file, then rename) and one change at a time, so edits from the browser and the agent at once can't drop each other.
+- The preview says when a save fails instead of failing silently.
+- Project import gives each component in a file only its own variants (`buttonVariants` → `Button`, `ButtonProps` → `Button`), instead of every variant in the file.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

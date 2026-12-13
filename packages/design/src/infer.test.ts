@@ -97,6 +97,27 @@ describe("scanProject", () => {
     expect(scan.theme).toMatchObject({ seed: "#2563eb", spacingBase: 8, radius: 6, typeBase: 15 });
   });
 
+  it("gives each component in a file only its own variants", async () => {
+    const scan = await scanProject(
+      await project({
+        "src/ui/sidebar.tsx": `const sidebarMenuButtonVariants = cva("", {
+  variants: { variant: { default: "", outline: "" }, size: { sm: "", lg: "" } },
+});
+export interface SidebarProps { variant?: "sidebar" | "floating" | "inset" }
+export function Sidebar(p: SidebarProps) { return null }
+export function SidebarInput() { return null }
+export function SidebarMenuButton() { return <b className={sidebarMenuButtonVariants({})} /> }`,
+      }),
+    );
+    const props = Object.fromEntries(scan.components.map((c) => [c.name, c.props]));
+    expect(props.Sidebar).toEqual({ variant: ["sidebar", "floating", "inset"] });
+    expect(props.SidebarInput).toEqual({});
+    expect(props.SidebarMenuButton).toEqual({
+      variant: ["default", "outline"],
+      size: ["sm", "lg"],
+    });
+  });
+
   it("returns nothing for an empty folder", async () => {
     const scan = await scanProject(await project({ "README.md": "hi" }));
     expect(scan.theme).toEqual({});

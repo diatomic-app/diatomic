@@ -4,7 +4,7 @@
  * and git can review them.
  */
 
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { checkComponent, type Finding } from "./a11y.js";
 import { type ProjectScan, scanProject } from "./infer.js";
@@ -12,6 +12,51 @@ import { type ComponentSpec, type NormalizedSpec, normalizeSpec, slugify } from 
 import { DEFAULT_THEME, resolveTheme, type Theme, type Tokens, tokensFor } from "./theme.js";
 
 export const WORKSPACE_DIR = "diatomic";
+
+/**
+ * Read a JSON file. A missing file is `undefined`; a file that exists but can't be read or
+ * parsed throws, so a caller never mistakes a broken file for an empty one and overwrites it.
+ */
+async function readJson(path: string): Promise<unknown> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${path} isn't valid JSON (${(error as Error).message}). Fix or delete it.`);
+  }
+}
+
+/** Write a file whole or not at all: to a temporary file first, then renamed over the target. */
+async function writeAtomic(path: string, body: string): Promise<void> {
+  const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  await writeFile(tmp, body, "utf8");
+  await rename(tmp, path);
+}
+
+const writeJson = (path: string, value: unknown) =>
+  writeAtomic(path, `${JSON.stringify(value, null, 2)}\n`);
+
+/**
+ * Run read-change-write steps on one file one at a time, so the browser and the agent editing
+ * the same workspace at once can't drop each other's changes.
+ */
+const queues = new Map<string, Promise<unknown>>();
+function serialized<T>(key: string, step: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) ?? Promise.resolve();
+  const next = previous.then(step, step);
+  const settled = next.catch(() => {});
+  queues.set(key, settled);
+  void settled.then(() => {
+    if (queues.get(key) === settled) queues.delete(key);
+  });
+  return next;
+}
 
 export interface LoadedComponent {
   file: string;
@@ -25,6 +70,8 @@ export interface Workspace {
   root: string;
   theme: Theme;
   themeError?: string;
+  /** Workspace files that exist but couldn't be read, such as a broken comments.json. */
+  fileErrors: string[];
   tokens: Tokens;
   components: LoadedComponent[];
   layout: Layout;
@@ -48,20 +95,17 @@ export interface Comment {
 
 const MAX_COMMENT = 4000;
 
+/** Comments on disk. Throws if comments.json exists but is broken, rather than losing it. */
 export async function loadComments(root: string): Promise<Comment[]> {
-  try {
-    const raw = JSON.parse(await readFile(join(root, "comments.json"), "utf8"));
-    return Array.isArray(raw)
-      ? (raw.filter((c) => c && typeof c.id === "string") as Comment[])
-      : [];
-  } catch {
-    return [];
-  }
+  const raw = await readJson(join(root, "comments.json"));
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new Error("comments.json must be a list of comments");
+  return raw.filter((c) => c && typeof c.id === "string") as Comment[];
 }
 
 async function writeComments(root: string, comments: Comment[]): Promise<void> {
   await mkdir(root, { recursive: true });
-  await writeFile(join(root, "comments.json"), `${JSON.stringify(comments, null, 2)}\n`, "utf8");
+  await writeJson(join(root, "comments.json"), comments);
 }
 
 function commentText(text: unknown): string {
@@ -77,21 +121,23 @@ export async function addComment(
     throw new Error("slug must name a component");
   const coord = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(1e5, Math.round(v))) : 0;
-  const comments = await loadComments(root);
-  const comment: Comment = {
-    id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-    slug: input.slug,
-    x: coord(input.x),
-    y: coord(input.y),
-    text: commentText(input.text),
-    author: input.author ?? "you",
-    createdAt: new Date().toISOString(),
-    resolved: false,
-    replies: [],
-  };
-  comments.push(comment);
-  await writeComments(root, comments);
-  return comment;
+  return serialized(join(root, "comments.json"), async () => {
+    const comments = await loadComments(root);
+    const comment: Comment = {
+      id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      slug: input.slug,
+      x: coord(input.x),
+      y: coord(input.y),
+      text: commentText(input.text),
+      author: input.author ?? "you",
+      createdAt: new Date().toISOString(),
+      resolved: false,
+      replies: [],
+    };
+    comments.push(comment);
+    await writeComments(root, comments);
+    return comment;
+  });
 }
 
 /** Reply to a comment and/or resolve or reopen it. */
@@ -100,22 +146,24 @@ export async function updateComment(
   id: string,
   change: { reply?: unknown; resolved?: unknown; author?: string },
 ): Promise<Comment> {
-  const comments = await loadComments(root);
-  const comment = comments.find((c) => c.id === id);
-  if (!comment) throw new Error(`No comment with id ${id}`);
-  if (change.reply !== undefined) {
-    comment.replies = [
-      ...(comment.replies ?? []),
-      {
-        author: change.author ?? "you",
-        text: commentText(change.reply),
-        createdAt: new Date().toISOString(),
-      },
-    ];
-  }
-  if (typeof change.resolved === "boolean") comment.resolved = change.resolved;
-  await writeComments(root, comments);
-  return comment;
+  return serialized(join(root, "comments.json"), async () => {
+    const comments = await loadComments(root);
+    const comment = comments.find((c) => c.id === id);
+    if (!comment) throw new Error(`No comment with id ${id}`);
+    if (change.reply !== undefined) {
+      comment.replies = [
+        ...(comment.replies ?? []),
+        {
+          author: change.author ?? "you",
+          text: commentText(change.reply),
+          createdAt: new Date().toISOString(),
+        },
+      ];
+    }
+    if (typeof change.resolved === "boolean") comment.resolved = change.resolved;
+    await writeComments(root, comments);
+    return comment;
+  });
 }
 
 /** How frames sit on the preview canvas. Saved in diatomic/layout.json. */
@@ -159,18 +207,15 @@ export function normalizeLayout(input: unknown): Layout {
   return { arrange, frames, expanded };
 }
 
+/** The canvas layout. Throws if layout.json exists but is broken, rather than losing it. */
 export async function loadLayout(root: string): Promise<Layout> {
-  try {
-    return normalizeLayout(JSON.parse(await readFile(join(root, "layout.json"), "utf8")));
-  } catch {
-    return normalizeLayout({});
-  }
+  return normalizeLayout((await readJson(join(root, "layout.json"))) ?? {});
 }
 
 export async function saveLayout(root: string, input: unknown): Promise<Layout> {
   const layout = normalizeLayout(input);
   await mkdir(root, { recursive: true });
-  await writeFile(join(root, "layout.json"), `${JSON.stringify(layout, null, 2)}\n`, "utf8");
+  await serialized(join(root, "layout.json"), () => writeJson(join(root, "layout.json"), layout));
   return layout;
 }
 
@@ -181,11 +226,12 @@ export function workspaceRoot(cwd: string): string {
 export async function loadWorkspace(root: string): Promise<Workspace> {
   let theme = resolveTheme();
   let themeError: string | undefined;
+  const fileErrors: string[] = [];
   try {
-    theme = resolveTheme(JSON.parse(await readFile(join(root, "theme.json"), "utf8")));
+    theme = resolveTheme(((await readJson(join(root, "theme.json"))) ?? {}) as Partial<Theme>);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-      themeError = `theme.json: ${(error as Error).message}`;
+    themeError = `theme.json: ${(error as Error).message}`;
+    fileErrors.push(themeError);
   }
   const tokens = tokensFor(theme);
   const dir = join(root, "components");
@@ -204,11 +250,22 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
       components.push({ file, error: (error as Error).message, findings: [] });
     }
   }
-  const layout = await loadLayout(root);
-  const comments = await loadComments(root);
+  let layout = normalizeLayout({});
+  try {
+    layout = await loadLayout(root);
+  } catch (error) {
+    fileErrors.push(`layout.json: ${(error as Error).message}`);
+  }
+  let comments: Comment[] = [];
+  try {
+    comments = await loadComments(root);
+  } catch (error) {
+    fileErrors.push(`comments.json: ${(error as Error).message}`);
+  }
   return {
     root,
     theme,
+    fileErrors,
     tokens,
     components,
     layout,
@@ -227,17 +284,17 @@ export async function saveComponent(
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${spec.slug}.json`);
   const { slug: _slug, ...stored } = spec;
-  await writeFile(path, `${JSON.stringify(stored, null, 2)}\n`, "utf8");
+  await writeJson(path, stored);
   return { spec, path };
 }
 
 export async function saveTheme(root: string, partial: Partial<Theme>): Promise<Theme> {
-  let current: Partial<Theme> = {};
-  try {
-    current = JSON.parse(await readFile(join(root, "theme.json"), "utf8"));
-  } catch {
-    current = {};
-  }
+  return serialized(join(root, "theme.json"), () => writeTheme(root, partial));
+}
+
+async function writeTheme(root: string, partial: Partial<Theme>): Promise<Theme> {
+  // A broken theme.json throws here instead of being replaced with defaults.
+  const current = ((await readJson(join(root, "theme.json"))) ?? {}) as Partial<Theme>;
   // Only known fields, each of the right type; tokensFor then checks the values.
   const known: Partial<Theme> = {};
   for (const [key, value] of Object.entries(partial ?? {})) {
@@ -249,7 +306,7 @@ export async function saveTheme(root: string, partial: Partial<Theme>): Promise<
   const theme = resolveTheme({ ...current, ...known });
   tokensFor(theme);
   await mkdir(root, { recursive: true });
-  await writeFile(join(root, "theme.json"), `${JSON.stringify(theme, null, 2)}\n`, "utf8");
+  await writeJson(join(root, "theme.json"), theme);
   return theme;
 }
 
@@ -325,14 +382,17 @@ export async function importProject(
     if (!component.spec) continue;
     const path = join(root, "components", `${slugify(component.spec.name)}.json`);
     if (!options.overwrite) {
+      let existing: ComponentSpec | undefined;
       try {
-        const existing = JSON.parse(await readFile(path, "utf8")) as ComponentSpec;
-        if (!existing.source) {
-          kept.push(component.spec.name);
-          continue;
-        }
+        existing = (await readJson(path)) as ComponentSpec | undefined;
       } catch {
-        // No spec yet.
+        // A broken file someone is editing: keep it rather than replace it.
+        kept.push(component.spec.name);
+        continue;
+      }
+      if (existing && !existing.source) {
+        kept.push(component.spec.name);
+        continue;
       }
     }
     saved.push((await saveComponent(root, component.spec)).path);

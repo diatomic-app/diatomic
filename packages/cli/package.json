@@ -1,7 +1,7 @@
 {
   "name": "@diatomic-app/cli",
   "version": "0.3.0",
-  "description": "Diatomic command line: chat with the Diatomic agent in your terminal.",
+  "description": "Diatomic: design with an agent, previewed live in your browser. The diatomic command, its chat and its MCP server.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -32,10 +32,9 @@
   "dependencies": {
     "@diatomic-app/agent": "workspace:*",
     "@diatomic-app/design": "workspace:*",
-    "@diatomic-app/mcp": "workspace:*"
+    "@modelcontextprotocol/sdk": "1.32.2"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "26.6.12",
     "typescript": "7.0.2"
   },

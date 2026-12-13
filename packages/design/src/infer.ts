@@ -9,7 +9,7 @@
 
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, extname, join, relative, sep } from "node:path";
-import { parseHex, toHex } from "@diatomic-app/rules";
+import { parseHex, toHex } from "./rules/index.js";
 import {
   type ComponentKind,
   type ComponentSpec,
@@ -464,40 +464,120 @@ function topKeys(body: string): { key: string; value: string }[] {
 const VARIANT_PROP =
   /^(variant|variants|intent|color|colour|tone|appearance|kind|theme|severity|status|type|size|sizes)$/;
 
-function variantProps(text: string): Record<string, string[]> {
-  const props: Record<string, string[]> = {};
-  const add = (prop: string, values: string[]) => {
-    const clean = values.filter((v) => /^[\w-]+$/.test(v));
-    if (clean.length === 0) return;
-    props[prop] = [...new Set([...(props[prop] ?? []), ...clean])];
-  };
+interface VariantGroup {
+  /** The component the group belongs to, from `buttonVariants` or `interface ButtonProps`. */
+  owner?: string;
+  /** The variable holding a cva/tv definition, to match calls in a component's body. */
+  variable?: string;
+  props: Record<string, string[]>;
+}
+
+function addProps(props: Record<string, string[]>, prop: string, values: string[]): void {
+  const clean = values.filter((v) => /^[\w-]+$/.test(v));
+  if (clean.length === 0) return;
+  props[prop] = [...new Set([...(props[prop] ?? []), ...clean])];
+}
+
+/** Variant groups in a file, each tied to the component it belongs to where the code says so. */
+function variantGroups(text: string): VariantGroup[] {
+  const groups: VariantGroup[] = [];
 
   // class-variance-authority, tailwind-variants and similar: variants: { variant: { a: …, b: … } }
   for (const m of text.matchAll(/\bvariants\s*:\s*\{/g)) {
     const body = balanced(text, (m.index ?? 0) + m[0].length - 1);
     if (!body) continue;
+    const props: Record<string, string[]> = {};
     for (const { key, value } of topKeys(body)) {
       if (!value.startsWith("{")) continue;
       const inner = balanced(value, 0);
       if (inner !== undefined)
-        add(
+        addProps(
+          props,
           key,
           topKeys(inner).map((k) => k.key),
         );
     }
+    // The variable it's assigned to: const buttonVariants = cva(…, { variants: … })
+    const before = text.slice(0, m.index);
+    const decl = [...before.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)].pop();
+    const variable = decl?.[1];
+    const owner = variable?.replace(/(Variants|Styles|Classes|Recipe)$/, "");
+    groups.push({
+      props,
+      ...(variable ? { variable } : {}),
+      ...(owner && owner !== variable ? { owner } : {}),
+    });
   }
-  // TypeScript string unions: variant?: "primary" | "secondary"
+
+  // TypeScript string unions: variant?: "primary" | "secondary", owned by the Props type around it.
+  const propsBlocks: { owner: string; start: number; end: number }[] = [];
+  for (const m of text.matchAll(/\b(?:interface|type)\s+([A-Z]\w*?)Props\b[^{]*\{/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const body = balanced(text, open);
+    if (body !== undefined)
+      propsBlocks.push({ owner: m[1] as string, start: open, end: open + body.length + 1 });
+  }
   for (const m of text.matchAll(
     /\b([A-Za-z_]\w*)\??\s*:\s*((?:\|\s*)?["'][\w-]+["'](?:\s*\|\s*["'][\w-]+["'])+)/g,
   )) {
     const prop = m[1] as string;
     if (!VARIANT_PROP.test(prop)) continue;
-    add(
+    const at = m.index ?? 0;
+    const block = propsBlocks.find((b) => at > b.start && at < b.end);
+    const props: Record<string, string[]> = {};
+    addProps(
+      props,
       prop,
       [...(m[2] as string).matchAll(/["']([\w-]+)["']/g)].map((v) => v[1] as string),
     );
+    groups.push({ props, ...(block ? { owner: block.owner } : {}) });
   }
-  return props;
+  return groups;
+}
+
+/**
+ * The variant props of each component in a file. A group goes to the component it names
+ * (`buttonVariants` → Button) or whose body calls it; a group that names nobody goes to the
+ * file's only component. So in a file with several components, one component's variants are
+ * never given to the others.
+ */
+function variantPropsByComponent(
+  text: string,
+  names: string[],
+): Map<string, Record<string, string[]>> {
+  const groups = variantGroups(text);
+  // Each component's own code: from its declaration to the next component's.
+  const starts = names
+    .map((name) => {
+      const m = new RegExp(
+        `\\b(?:function\\s+${name}\\b|(?:const|let|var|class)\\s+${name}\\b)`,
+      ).exec(text);
+      return { name, at: m ? m.index : -1 };
+    })
+    .sort((a, b) => a.at - b.at);
+  const bodies = new Map<string, string>();
+  starts.forEach((s, i) => {
+    if (s.at < 0) return;
+    const next = starts.slice(i + 1).find((n) => n.at > s.at);
+    bodies.set(s.name, text.slice(s.at, next ? next.at : undefined));
+  });
+
+  const result = new Map<string, Record<string, string[]>>();
+  for (const name of names) {
+    const props: Record<string, string[]> = {};
+    const lower = name.toLowerCase();
+    const body = bodies.get(name) ?? "";
+    for (const group of groups) {
+      const mine =
+        group.owner?.toLowerCase() === lower ||
+        (group.variable !== undefined && new RegExp(`\\b${group.variable}\\s*\\(`).test(body)) ||
+        (group.owner === undefined && names.length === 1);
+      if (!mine) continue;
+      for (const [prop, values] of Object.entries(group.props)) addProps(props, prop, values);
+    }
+    result.set(name, props);
+  }
+  return result;
 }
 
 function componentNames(text: string, file: string, framework: FoundComponent["framework"]) {
@@ -696,8 +776,9 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
       }
       const names = componentNames(text, path, framework);
       if (names.length === 0) continue;
-      const props = variantProps(text);
+      const propsOf = variantPropsByComponent(text, names);
       for (const component of names) {
+        const props = propsOf.get(component) ?? {};
         const key = component.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
