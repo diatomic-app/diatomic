@@ -180,7 +180,7 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         name: "project_scan",
         label: "Scan project",
         description:
-          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte) with their variant props. Returns the theme it infers and which components map to a previewable kind. Reads files only; changes nothing.",
+          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte) with their variant props. Returns the theme it infers and the components the live preview renders from source. Reads files only; changes nothing.",
         annotations: READ_ONLY,
         parameters: { type: "object", properties: {}, additionalProperties: false },
         async execute() {
@@ -197,38 +197,23 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
       } as AgentTool<never>,
       {
         name: "project_import",
-        label: "Import project",
+        label: "Import project tokens",
         description:
-          "Scan the project and write what it finds into the diatomic/ workspace: the inferred theme, and a spec for each component that maps to a previewable kind, with its source file. Specs written by hand are kept unless overwrite is true. The live preview then shows the project's own components with accessibility findings. Refine imported specs with component_save afterwards; read the source file when the mapping looks wrong.",
+          "Scan the project and save its design tokens as the diatomic/ workspace theme, so components you design with component_save match the project. The project's own components aren't copied: the live preview renders them from source with the project's CSS. To change one of them, edit its source file.",
         annotations: WRITES,
         executionMode: "sequential",
-        parameters: {
-          type: "object",
-          properties: {
-            overwrite: {
-              type: "boolean",
-              description: "Replace specs with the same name that weren't imported. Default false.",
-            },
-          },
-          additionalProperties: false,
-        },
-        async execute(_id, args: { overwrite?: boolean }) {
-          const result = await importProject(project, root, { overwrite: args.overwrite === true });
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        async execute() {
+          const result = await importProject(project, root);
           await options.onWorkspaceChange?.();
-          const ws = await loadWorkspace(root);
-          const problems = ws.components.reduce(
-            (n, c) => n + c.findings.filter((f) => f.severity === "error").length,
-            0,
-          );
           const lines = [
             describeScan(result.scan),
             "",
-            `Saved ${result.saved.length} component specs.${result.kept.length ? ` Kept hand-written specs: ${result.kept.join(", ")}.` : ""}`,
-            `Accessibility errors in the workspace now: ${problems}.`,
+            `Saved the theme.${result.removed.length ? ` Removed stand-ins from an older import: ${result.removed.join(", ")}.` : ""}`,
           ];
           return {
             ...text(`${lines.join("\n")}${previewLine(options)}`),
-            details: { theme: result.theme, saved: result.saved, kept: result.kept, problems },
+            details: { theme: result.theme, removed: result.removed },
           };
         },
       } as AgentTool<never>,

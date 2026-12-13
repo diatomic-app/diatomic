@@ -1,22 +1,15 @@
 /**
- * Pull a design system out of an existing project: design tokens (CSS variables, Tailwind v4
+ * Find an existing project's design system: design tokens (CSS variables, Tailwind v4
  * `@theme`, Tailwind config colors, SCSS variables, DTCG token files) and components (React,
- * Vue, Svelte) with their variant props. The result maps onto a Diatomic theme and component
- * specs, so the gallery and accessibility checks run on the project's own design system.
+ * Vue, Svelte) with their variant props. The tokens become a Diatomic theme; the components
+ * are rendered from source by the live preview (see live/).
  *
- * This is a static, best-effort scan: it reads source text and never runs project code.
+ * The scan itself only reads source text; it never runs project code.
  */
 
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, extname, join, relative, sep } from "node:path";
 import { parseHex, toHex } from "./rules/index.js";
-import {
-  type ComponentKind,
-  type ComponentSpec,
-  type Intent,
-  KIND_RULES,
-  type Size,
-} from "./spec.js";
 import { DEFAULT_THEME, resolveTheme, type Theme } from "./theme.js";
 
 export type TokenKind = "color" | "space" | "font-size" | "radius" | "font-family" | "other";
@@ -37,10 +30,6 @@ export interface FoundComponent {
   framework: "react" | "vue" | "svelte";
   /** Variant props as written in the source, e.g. { variant: ["default", "destructive"] }. */
   props: Record<string, string[]>;
-  /** The Diatomic kind it maps to, if any. */
-  kind?: ComponentKind;
-  /** The spec to preview it with, when it maps to a kind. */
-  spec?: ComponentSpec;
 }
 
 export interface ProjectScan {
@@ -609,119 +598,6 @@ function componentNames(text: string, file: string, framework: FoundComponent["f
   return [...names].filter((n) => !/(Props|Context|Provider|Variants|Styles|Type)$/.test(n));
 }
 
-function kindOf(name: string): ComponentKind | undefined {
-  const n = name.toLowerCase();
-  if (/(button|btn)$|^button/.test(n) && !/group|toggle/.test(n)) return "button";
-  if (/(input|textfield|textarea|field|searchbox)$/.test(n) && !/otp|file|group|label/.test(n))
-    return "input";
-  if (/(card|panel|tile)$|^card$/.test(n)) return "card";
-  if (/(badge|tag|chip|pill)$/.test(n)) return "badge";
-  return undefined;
-}
-
-const INTENT_MAP: Record<string, Intent> = {};
-for (const v of ["primary", "default", "solid", "brand", "filled", "fill", "accent", "cta", "info"])
-  INTENT_MAP[v] = "primary";
-for (const v of [
-  "secondary",
-  "outline",
-  "outlined",
-  "ghost",
-  "subtle",
-  "soft",
-  "tonal",
-  "light",
-  "bordered",
-  "flat",
-])
-  INTENT_MAP[v] = "secondary";
-for (const v of ["destructive", "danger", "error", "critical", "negative", "warning", "red"])
-  INTENT_MAP[v] = "danger";
-for (const v of [
-  "neutral",
-  "link",
-  "plain",
-  "muted",
-  "gray",
-  "grey",
-  "tertiary",
-  "text",
-  "basic",
-  "success",
-])
-  INTENT_MAP[v] = "neutral";
-const SIZE_MAP: Record<string, Size> = {
-  xs: "sm",
-  sm: "sm",
-  small: "sm",
-  s: "sm",
-  md: "md",
-  medium: "md",
-  default: "md",
-  base: "md",
-  m: "md",
-  lg: "lg",
-  large: "lg",
-  l: "lg",
-  xl: "lg",
-};
-
-function humanize(name: string): string {
-  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(" ");
-  return words.map((w, i) => (i === 0 ? w : w.toLowerCase())).join(" ");
-}
-
-function specFor(component: Omit<FoundComponent, "spec">, file: string): ComponentSpec | undefined {
-  const kind = component.kind;
-  if (!kind) return undefined;
-  const rules = KIND_RULES[kind];
-  const intents = new Set<Intent>();
-  const sizes = new Set<Size>();
-  for (const [prop, values] of Object.entries(component.props)) {
-    if (/^sizes?$/.test(prop)) {
-      for (const v of values) {
-        const s = SIZE_MAP[v.toLowerCase()];
-        if (s && rules.sizes.includes(s)) sizes.add(s);
-      }
-    } else if (prop !== "type") {
-      for (const v of values) {
-        const i = INTENT_MAP[v.toLowerCase()];
-        if (i && rules.intents.includes(i)) intents.add(i);
-      }
-    }
-  }
-  const name = humanize(component.name);
-  const icon = kind === "button" && /icon/i.test(component.name) ? "only" : "none";
-  const spec: ComponentSpec = {
-    name,
-    kind,
-    label:
-      kind === "button"
-        ? icon === "only"
-          ? "Add item"
-          : "Continue"
-        : kind === "input"
-          ? "Email"
-          : kind === "card"
-            ? name
-            : "New",
-    ...(kind === "input" ? { placeholder: "you@example.com" } : {}),
-    ...(kind === "card" ? { description: `Imported from ${file}` } : {}),
-    ...(icon === "only" ? { icon } : {}),
-    variants: {
-      ...(intents.size > 0 ? { intent: rules.intents.filter((i) => intents.has(i)) } : {}),
-      ...(sizes.size > 0 ? { size: rules.sizes.filter((s) => sizes.has(s)) } : { size: ["md"] }),
-    },
-    source: {
-      file,
-      component: component.name,
-      framework: component.framework,
-      ...(Object.keys(component.props).length > 0 ? { props: component.props } : {}),
-    },
-  };
-  return spec;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Scan
 
@@ -782,16 +658,7 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
         const key = component.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
-        const kind = kindOf(component);
-        const found: FoundComponent = {
-          name: component,
-          file: rel,
-          framework,
-          props,
-          ...(kind ? { kind } : {}),
-        };
-        const spec = specFor(found, rel);
-        components.push(spec ? { ...found, spec } : found);
+        components.push({ name: component, file: rel, framework, props });
       }
     }
   }
@@ -816,20 +683,21 @@ export function describeScan(scan: ProjectScan): string {
   } else {
     lines.push(`Theme: nothing found, using defaults (seed ${DEFAULT_THEME.seed}).`);
   }
-  const mapped = scan.components.filter((c) => c.spec);
-  const other = scan.components.filter((c) => !c.spec);
-  if (mapped.length > 0) {
-    lines.push("Previewable components:");
-    for (const c of mapped) {
+  const react = scan.components.filter((c) => c.framework === "react");
+  const other = scan.components.filter((c) => c.framework !== "react");
+  if (react.length > 0) {
+    lines.push("Components (the preview renders these from source):");
+    for (const c of react.slice(0, 60)) {
       const props = Object.entries(c.props)
         .map(([p, v]) => `${p}: ${v.join("|")}`)
         .join("; ");
-      lines.push(`  ${c.name} → ${c.kind} (${c.file})${props ? ` [${props}]` : ""}`);
+      lines.push(`  ${c.name} (${c.file})${props ? ` [${props}]` : ""}`);
     }
+    if (react.length > 60) lines.push(`  and ${react.length - 60} more`);
   }
   if (other.length > 0) {
     lines.push(
-      `Other components (no preview kind yet): ${other
+      `Vue and Svelte components (listed only; live rendering is React for now): ${other
         .slice(0, 30)
         .map((c) => c.name)
         .join(", ")}${other.length > 30 ? `, and ${other.length - 30} more` : ""}`,

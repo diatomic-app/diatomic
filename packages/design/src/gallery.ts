@@ -7,6 +7,7 @@
 import type { Finding } from "./a11y.js";
 import { CANVAS_SCRIPT } from "./canvas-client.js";
 import { exportComponentCss } from "./export.js";
+import type { LiveBuild, LiveComponent } from "./live/build.js";
 import { escapeHtml, instancesOf, renderInstance } from "./render.js";
 import { KIND_RULES, type NormalizedSpec } from "./spec.js";
 import { EASINGS } from "./theme.js";
@@ -128,6 +129,24 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
   return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(spec.name)}</span>${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<b class="count">${errorsOf(comp)}</b>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
 }
 
+/**
+ * A frame for one of the project's own components: the real component, rendered from source in a
+ * sandboxed frame with the project's CSS. Its findings arrive from the frame once it renders.
+ */
+function liveFrame(c: LiveComponent, build: LiveBuild, comments: Comment[]): string {
+  const pins = comments
+    .filter((x) => !x.resolved)
+    .map(
+      (x, i) =>
+        `<button class="cpin" data-comment="${escapeHtml(x.id)}" style="left:${x.x}px;top:${x.y}px" title="${escapeHtml(x.text)}" aria-label="Comment ${i + 1}: ${escapeHtml(x.text)}">${i + 1}</button>`,
+    )
+    .join("");
+  const body = c.error
+    ? `<pre class="err">${escapeHtml(c.error)}</pre>`
+    : `<iframe class="live-frame" sandbox="allow-scripts" loading="lazy" title="${escapeHtml(c.name)}" src="/live/frame/${escapeHtml(c.slug)}?v=${build.builtAt}"></iframe><ol class="findings" data-live-findings></ol>`;
+  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span><b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
+}
+
 function library(ws: Workspace): string {
   const t = ws.tokens;
   const theme = t.theme;
@@ -176,7 +195,11 @@ function panel(id: string, title: string, count: string, body: string): string {
   return `<section class="panel" data-panel="${id}"><h2><button class="panel-toggle" aria-expanded="true">${title}${count ? ` <span class="dim">${count}</span>` : ""}</button></h2><div class="panel-body">${body}</div></section>`;
 }
 
-export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): string {
+export function renderGallery(
+  ws: Workspace,
+  options: { live?: boolean; project?: LiveBuild } = {},
+): string {
+  const project = options.project?.components ?? [];
   const t = ws.tokens;
   const c = t.color;
   const total = ws.components.reduce((n, comp) => n + errorsOf(comp), 0);
@@ -187,14 +210,21 @@ export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): 
       return `<li><button data-select="${escapeHtml(slugOf(comp))}">${FRAME_ICON}<span>${escapeHtml(comp.spec?.name ?? comp.file)}</span><span class="dim">${comp.spec?.kind ?? "invalid"}</span>${n ? `<b class="count">${n}</b>` : comp.error ? '<b class="count">!</b>' : ""}</button></li>`;
     })
     .join("");
+  const appLayers = project
+    .map(
+      (comp) =>
+        `<li><button data-select="${escapeHtml(comp.slug)}" title="${escapeHtml(comp.file)}">${FRAME_ICON}<span>${escapeHtml(comp.name)}</span><span class="dim">${comp.stories ? "stories" : "app"}</span>${comp.error ? '<b class="count">!</b>' : ""}</button></li>`,
+    )
+    .join("");
+  const count = ws.components.length + project.length;
   const side = [
     panel("library", "Library", "", library(ws)),
     panel(
       "components",
       "Components",
-      String(ws.components.length),
-      ws.components.length
-        ? `<ul class="layers">${layers}</ul>`
+      String(count),
+      count
+        ? `${appLayers ? `<h3>From your project</h3><ul class="layers">${appLayers}</ul>` : ""}${layers ? `${appLayers ? "<h3>Designed in Diatomic</h3>" : ""}<ul class="layers">${layers}</ul>` : ""}`
         : `<p class="hint">No components yet. Ask the agent to make one, or add a JSON spec to <code>${escapeHtml(ws.root)}/components/</code>.</p>`,
     ),
     panel(
@@ -210,6 +240,17 @@ export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): 
       `<div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><p><button class="btn" data-action="reset">Reset positions</button> <button class="btn" data-action="zoom-fit">Fit all</button></p><p class="hint">Drag a frame by its name to move it; positions save to <code>diatomic/layout.json</code>. Scroll to pan, ${"⌘"}/Ctrl + scroll to zoom, <kbd>Space</kbd> + drag to pan, <kbd>⇧1</kbd> fit all, <kbd>⇧2</kbd> zoom to selection, <kbd>⇧0</kbd> 100%.</p>`,
     ),
   ].join("");
+  const appFrames = options.project
+    ? project
+        .map((comp) =>
+          liveFrame(
+            comp,
+            options.project as LiveBuild,
+            ws.comments.filter((x) => x.slug === comp.slug),
+          ),
+        )
+        .join("")
+    : "";
   const frames = ws.components
     .map((comp) =>
       frame(
@@ -223,7 +264,7 @@ export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): 
   const componentCss = ws.components
     .flatMap((comp) => (comp.spec ? [exportComponentCss(comp.spec, t)] : []))
     .join("\n");
-  const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${ws.fileErrors.map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
+  const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${[...ws.fileErrors, ...(options.project?.cssError ? [options.project.cssError] : [])].map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
   // Layout and comments as data for the script. resolveTheme keeps fontFamily free of markup, so
   // it goes into the CSS as is. "<" is escaped so the JSON can't close its tag.
   const specs = Object.fromEntries(
@@ -236,6 +277,16 @@ export function renderGallery(ws: Workspace, options: { live?: boolean } = {}): 
     theme: t.theme,
     kinds: KIND_RULES,
     easings: EASINGS,
+    app: Object.fromEntries(
+      project.map((comp) => [
+        comp.slug,
+        {
+          props: comp.props,
+          parts: comp.parts,
+          ...(comp.stories ? { stories: comp.stories } : {}),
+        },
+      ]),
+    ),
   }).replace(/</g, "\\u003c");
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diatomic</title><style>
@@ -312,17 +363,19 @@ td.bad{border:2px solid ${c.danger}}.cell{position:relative;display:inline-block
 table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:2px solid ${c.danger}}
 .menu{position:fixed;z-index:5;min-width:190px;background:#1e1f22;color:#fff;border-radius:8px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
 #toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
+.count[hidden]{display:none}.frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;width:320px;height:120px;background:transparent}
+.frame.app .findings:empty{display:none}.frame.app pre.err{margin:12px;white-space:pre-wrap;max-width:480px;font:12px/1.4 ui-monospace,monospace}
 .menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px}.menu button:hover{background:#0d99ff}
 </style><style>
 :root{--dt-font-family:${t.theme.fontFamily};--dt-radius:${t.radius}px}
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}">
-<header class="bar"><h1>Diatomic</h1><span id="status" class="dim">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
+<header class="bar"><h1>Diatomic</h1><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
 <button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
 <button class="btn primary" data-action="export-menu" aria-haspopup="menu">Export ▾</button>
 <button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>
 <aside class="side" id="side">${side}</aside>
-<main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${frames}</div>
+<main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${appFrames}${frames}</div>
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
 <div class="pop" id="thread" hidden></div>
 <div class="menu" id="menu" role="menu" hidden></div></main>

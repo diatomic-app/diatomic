@@ -48,7 +48,7 @@ async function main(): Promise<number> {
     case "mcp":
       return mcp(options, cwd, root, version());
     case "import":
-      return importCommand(options, cwd, root);
+      return importCommand(cwd, root);
     case "preview":
       return preview(options, cwd, root);
     default:

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -72,16 +72,12 @@ describe("scanProject", () => {
     expect(names).toEqual(["Badge", "Button", "Dialog", "TextInput"]);
     const button = scan.components.find((c) => c.name === "Button");
     expect(button?.props.variant).toEqual(["default", "destructive", "outline", "ghost", "link"]);
-    expect(button?.spec?.variants).toEqual({
-      intent: ["primary", "secondary", "danger", "neutral"],
-      size: ["sm", "md", "lg"],
-    });
-    expect(scan.components.find((c) => c.name === "TextInput")?.spec?.variants?.size).toEqual([
-      "sm",
-      "lg",
+    expect(scan.components.find((c) => c.name === "TextInput")?.props.size).toEqual([
+      "small",
+      "large",
     ]);
-    expect(scan.components.find((c) => c.name === "Dialog")?.spec).toBeUndefined();
-    expect(describeScan(scan)).toContain("Other components (no preview kind yet): Dialog");
+    expect(describeScan(scan)).toContain("Dialog (src/components/ui/dialog.tsx)");
+    expect(describeScan(scan)).toContain("Vue and Svelte components (listed only");
   });
 
   it("reads Tailwind config colors, SCSS variables and DTCG tokens", async () => {
@@ -126,16 +122,14 @@ export function SidebarMenuButton() { return <b className={sidebarMenuButtonVari
 });
 
 describe("importing into the workspace", () => {
-  it("creates the workspace from the project, and starters when nothing is found", async () => {
+  it("saves the project's theme, and starters only when there are no components", async () => {
     const root = await project(SHADCN);
     const setup = await setupWorkspace(root, join(root, "diatomic"));
     expect(setup.created).toBe(true);
-    expect(setup.imported?.saved).toHaveLength(3);
     const ws = await loadWorkspace(join(root, "diatomic"));
     expect(ws.theme.seed).toBe("#0f172a");
-    expect(ws.components.map((c) => c.spec?.source?.file)).toContain(
-      "src/components/ui/button.tsx",
-    );
+    // The real components render from source: no stand-in specs.
+    expect(ws.components).toEqual([]);
     expect((await setupWorkspace(root, join(root, "diatomic"))).created).toBe(false);
 
     const empty = await project({});
@@ -144,17 +138,19 @@ describe("importing into the workspace", () => {
     expect((await loadWorkspace(join(empty, "diatomic"))).components.length).toBeGreaterThan(0);
   });
 
-  it("keeps hand-written specs unless asked to overwrite", async () => {
+  it("removes stand-ins from an older import and keeps specs written by hand", async () => {
     const root = await project(SHADCN);
     const ws = join(root, "diatomic");
-    await saveComponent(ws, { name: "Button", kind: "button", label: "Mine" });
-    const first = await importProject(root, ws);
-    expect(first.kept).toEqual(["Button"]);
-    const file = join(ws, "components", "button.json");
-    expect(JSON.parse(await readFile(file, "utf8")).label).toBe("Mine");
-    const second = await importProject(root, ws, { overwrite: true });
-    expect(second.kept).toEqual([]);
-    expect(JSON.parse(await readFile(file, "utf8")).source.component).toBe("Button");
+    await saveComponent(ws, { name: "Mine", kind: "button", label: "Mine" });
+    await saveComponent(ws, {
+      name: "Button",
+      kind: "button",
+      label: "Continue",
+      source: { file: "src/components/ui/button.tsx", component: "Button", framework: "react" },
+    });
+    const result = await importProject(root, ws);
+    expect(result.removed).toEqual(["Button"]);
+    expect((await loadWorkspace(ws)).components.map((c) => c.spec?.name)).toEqual(["Mine"]);
   });
 });
 

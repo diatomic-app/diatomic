@@ -4,11 +4,11 @@
  * and git can review them.
  */
 
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { checkComponent, type Finding } from "./a11y.js";
 import { type ProjectScan, scanProject } from "./infer.js";
-import { type ComponentSpec, type NormalizedSpec, normalizeSpec, slugify } from "./spec.js";
+import { type ComponentSpec, type NormalizedSpec, normalizeSpec } from "./spec.js";
 import { DEFAULT_THEME, resolveTheme, type Theme, type Tokens, tokensFor } from "./theme.js";
 
 export const WORKSPACE_DIR = "diatomic";
@@ -359,46 +359,35 @@ export async function initWorkspace(root: string): Promise<boolean> {
 export interface ImportResult {
   scan: ProjectScan;
   theme: Theme;
-  /** Files written under components/. */
-  saved: string[];
-  /** Components left alone because a spec with that name exists and wasn't imported before. */
-  kept: string[];
+  /** Stand-in specs from an older import that were removed. */
+  removed: string[];
 }
 
 /**
- * Scan a project and write what maps onto Diatomic into the workspace: the inferred theme
- * fields and a spec per previewable component. Specs the user or agent wrote by hand are kept
- * unless overwrite is set; specs from an earlier import are refreshed.
+ * Scan a project and write its design tokens into the workspace theme, so components designed
+ * in Diatomic match the project. The project's own components aren't copied: the preview
+ * renders them from source. Specs left by an older import (stand-ins with a `source`) are
+ * removed, since the real components replace them.
  */
-export async function importProject(
-  projectRoot: string,
-  root: string,
-  options: { overwrite?: boolean } = {},
-): Promise<ImportResult> {
+export async function importProject(projectRoot: string, root: string): Promise<ImportResult> {
   const scan = await scanProject(projectRoot);
   const theme = await saveTheme(root, scan.theme);
-  const saved: string[] = [];
-  const kept: string[] = [];
-  for (const component of scan.components) {
-    if (!component.spec) continue;
-    const path = join(root, "components", `${slugify(component.spec.name)}.json`);
-    if (!options.overwrite) {
-      let existing: ComponentSpec | undefined;
-      try {
-        existing = (await readJson(path)) as ComponentSpec | undefined;
-      } catch {
-        // A broken file someone is editing: keep it rather than replace it.
-        kept.push(component.spec.name);
-        continue;
-      }
-      if (existing && !existing.source) {
-        kept.push(component.spec.name);
-        continue;
-      }
+  const removed: string[] = [];
+  const dir = join(root, "components");
+  for (const file of await readdir(dir).catch(() => [] as string[])) {
+    if (!file.endsWith(".json")) continue;
+    let spec: ComponentSpec | undefined;
+    try {
+      spec = (await readJson(join(dir, file))) as ComponentSpec | undefined;
+    } catch {
+      continue; // Broken: leave it for the person to fix.
     }
-    saved.push((await saveComponent(root, component.spec)).path);
+    if (spec?.source) {
+      await rm(join(dir, file), { force: true });
+      removed.push(spec.name);
+    }
   }
-  return { scan, theme, saved, kept };
+  return { scan, theme, removed };
 }
 
 /**
@@ -416,14 +405,13 @@ export async function setupWorkspace(
     // Not there yet.
   }
   const scan = await scanProject(projectRoot);
-  const found = scan.components.some((c) => c.spec) || Object.keys(scan.theme).length > 0;
-  if (!found) {
+  const components = scan.components.some((c) => c.framework === "react");
+  if (!components && Object.keys(scan.theme).length === 0) {
     await initWorkspace(root);
     return { created: true };
   }
   const imported = await importProject(projectRoot, root);
-  if (imported.saved.length === 0) {
-    for (const spec of STARTER_COMPONENTS) await saveComponent(root, spec);
-  }
+  // Nothing of the project's own to show: start with a few components to design from.
+  if (!components) for (const spec of STARTER_COMPONENTS) await saveComponent(root, spec);
   return { created: true, imported };
 }

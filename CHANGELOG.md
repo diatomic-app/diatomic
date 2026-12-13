@@ -4,7 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- The preview renders the project's real React components from source, with the project's own CSS built by its own PostCSS setup (Tailwind included). Each component shows in its variants, or its Storybook stories when it has some, in a sandboxed frame with the app's background. Each frame checks text contrast, reports errors, and updates when the source changes.
+
 ### Changed
+
+- `diatomic import` and `project_import` save the project's design tokens as the theme and no longer write stand-in specs for the project's components; the preview renders the real ones. Stand-ins from an older import are removed. `--overwrite` is gone.
+- Import no longer guesses a component's kind (button, input, card, badge) from its name.
 
 - Three packages instead of five: `@diatomic-app/rules` is now part of `@diatomic-app/design`, and the MCP server (`@diatomic-app/mcp`) is now part of `@diatomic-app/cli`.
 - Every package shares one version. CI checks it, and a `v*` tag publishes from GitHub Actions with provenance.

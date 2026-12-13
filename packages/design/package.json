@@ -1,7 +1,7 @@
 {
   "name": "@diatomic-app/design",
   "version": "0.3.0",
-  "description": "Diatomic design engine: component specs, themes, rendering, accessibility checks, token export and a live browser preview.",
+  "description": "Diatomic design engine: renders a project's real components live in the browser, imports its tokens, checks accessibility and exports tokens.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -32,5 +32,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2"
   }
 }

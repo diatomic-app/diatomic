@@ -407,6 +407,18 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (!el) return;
     const spec = data.specs[selected];
     const theme = data.theme;
+    const app = !spec && selected ? frames().find((f) => f.dataset.slug === selected && f.classList.contains("app")) : null;
+    if (app) {
+      const list = liveFindings.get(selected) || [];
+      const info = (data.app || {})[selected] || {};
+      el.innerHTML = "<h2>" + esc(app.dataset.name) + " <span class=dim>" + (info.stories ? "stories" : "from your project") + "</span></h2>" +
+        "<p class=note>Rendered from <code>" + esc(app.dataset.file) + "</code>" + (info.stories ? " using <code>" + esc(info.stories) + "</code>" : "") + " with your project's CSS. Edit the source, or ask the agent to, and it updates here.</p>" +
+        (info.props && Object.keys(info.props).length ? "<h3>Variants</h3>" + Object.keys(info.props).map((k) => field(k, "<span class=chips>" + info.props[k].map((v) => "<span class=chip>" + esc(v) + "</span>").join("") + "</span>")).join("") : "") +
+        (info.parts && info.parts.length ? "<h3>Parts</h3><p class=note>" + info.parts.map(esc).join(", ") + "</p>" : "") +
+        "<h3>Checks</h3>" + (list.length ? "<ol class=findings>" + list.map((f) => "<li class=error>" + esc(f) + "</li>").join("") + "</ol>" : "<p class=note>✓ Text contrast passes, and it renders.</p>");
+      el.dataset.target = selected;
+      return;
+    }
     if (!spec) {
       el.innerHTML = "<h2>Theme</h2><p class=note>Select a frame to edit a component. Changes save to diatomic/ and every frame updates.</p>" +
         "<h3>Color</h3>" + field("Brand", "<span class=color><input type=color data-k=seed value=\"" + esc(theme.seed) + "\" aria-label=\"Brand color\">" + text("seed", theme.seed) + "</span>") +
@@ -511,16 +523,83 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     select(frames().some((f) => f.dataset.slug === selected) ? selected : "");
   }
 
+  // Frames of the project's own components keep their iframe when its address is unchanged, so
+  // a reload for a comment or a drag doesn't re-render every component.
+  function swapFrames(next) {
+    if (!next) return;
+    const world = $("#world");
+    const old = new Map();
+    for (const f of Array.from(world.children)) old.set(f.dataset.slug, f);
+    const kept = new Set();
+    for (const nf of Array.from(next.children)) {
+      const cur = old.get(nf.dataset.slug);
+      const a = cur && cur.querySelector("iframe"), b = nf.querySelector("iframe");
+      if (a && b && a.getAttribute("src") === b.getAttribute("src")) {
+        // Same component build: update the title and pins around the frame, keep the frame.
+        cur.querySelector(".frame-title").innerHTML = nf.querySelector(".frame-title").innerHTML;
+        for (const p of Array.from(cur.querySelectorAll(".cpin"))) p.remove();
+        for (const p of Array.from(nf.querySelectorAll(".cpin"))) cur.querySelector(".frame-body").appendChild(p);
+        kept.add(cur);
+        showLiveFindings(cur);
+      }
+    }
+    for (const f of Array.from(world.children)) if (!kept.has(f)) f.remove();
+    for (const nf of Array.from(next.children)) {
+      const cur = old.get(nf.dataset.slug);
+      if (!(cur && kept.has(cur))) world.appendChild(document.importNode(nf, true));
+    }
+  }
+
+  // Each live frame reports its size and findings once its component renders.
+  const liveFindings = new Map();
+  let replaceTimer = 0;
+  window.addEventListener("message", (e) => {
+    const msg = e.data;
+    if (!msg || msg.type !== "diatomic:frame") return;
+    const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
+    if (!iframe) return;
+    iframe.style.height = Math.max(40, Math.min(4000, msg.height || 0)) + "px";
+    iframe.style.width = Math.max(240, Math.min(2400, (msg.width || 0) + 2)) + "px";
+    const frame = iframe.closest(".frame");
+    liveFindings.set(frame.dataset.slug, (msg.errors || []).concat(msg.findings || []));
+    showLiveFindings(frame);
+    // Frames that grew push the auto-placed ones along.
+    clearTimeout(replaceTimer);
+    replaceTimer = setTimeout(() => { if (!drag) place(); }, 30);
+    if (frame.dataset.slug === selected) renderInspector();
+  });
+
+  function showLiveFindings(frame) {
+    const list = liveFindings.get(frame.dataset.slug) || [];
+    const ol = frame.querySelector("[data-live-findings]");
+    if (ol) ol.innerHTML = list.map((f) => "<li class=error>" + esc(f) + "</li>").join("");
+    const n = frame.querySelector("[data-live-count]");
+    if (n) { n.hidden = list.length === 0; n.textContent = String(list.length); }
+    updateStatus();
+  }
+
+  function updateStatus() {
+    const st = $("#status");
+    if (!st) return;
+    let total = Number(st.dataset.specErrors || 0);
+    for (const list of liveFindings.values()) total += list.length;
+    const rest = Array.from(st.querySelectorAll(".err")).map((e) => " · " + e.outerHTML).join("");
+    st.innerHTML = (total ? "<b class=count>" + total + "</b> " + (total === 1 ? "problem" : "problems") : "✓ No problems found") + rest;
+  }
+
   // Live reload: swap the sidebar, header and frames, keep the view, selection and panels.
   function reload() {
     if (drag) { pending = true; return; }
     pending = false;
     fetch(location.pathname).then((r) => r.text()).then((html) => {
       const d = new DOMParser().parseFromString(html, "text/html");
-      for (const id of ["side", "world", "status", "layout-data"]) {
+      for (const id of ["side", "status", "layout-data"]) {
         const next = d.getElementById(id), cur = document.getElementById(id);
         if (next && cur) cur.innerHTML = next.innerHTML;
       }
+      const spec = d.getElementById("status");
+      if (spec) $("#status").dataset.specErrors = spec.dataset.specErrors || "0";
+      swapFrames(d.getElementById("world"));
       data = JSON.parse($("#layout-data").textContent);
       layout = data.layout;
       comments = data.comments;

@@ -17,8 +17,6 @@ export interface CliOptions {
   previewPort: number;
   /** Open the preview in the browser when it starts. */
   open: boolean;
-  /** import: replace hand-written specs with the same name. */
-  overwrite: boolean;
   prompt?: string;
   model: string;
   effort: Effort;
@@ -54,8 +52,7 @@ All options: diatomic --help-all`;
 export const HELP_ALL = `${HELP.slice(0, HELP.indexOf("\n\nAll options"))}
 
 More commands:
-  diatomic import       Pull tokens and components from the project into diatomic/ again
-                        (--overwrite also replaces specs you wrote by hand)
+  diatomic import       Pull the project's design tokens into diatomic/ again
   diatomic logout       Forget the saved API key
   diatomic mcp --http   Serve the design tools over Streamable HTTP at /mcp
                         (--port <n>, default 3333 or PORT; --host <addr>, default 127.0.0.1)
@@ -85,7 +82,6 @@ export function parseArgs(
     host: "127.0.0.1",
     preview: true,
     previewPort: 4800,
-    overwrite: false,
     open: true,
     model: env.DIATOMIC_MODEL || DEFAULT_ANTHROPIC_MODEL,
     effort: "high",
@@ -155,9 +151,6 @@ export function parseArgs(
         break;
       case "--no-open":
         options.open = false;
-        break;
-      case "--overwrite":
-        options.overwrite = true;
         break;
       case "--preview-port": {
         const port = Number(value());
