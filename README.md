@@ -44,7 +44,7 @@ This is a pnpm monorepo. Packages live under `packages/` and publish under the `
 
 ## Open source, and what isn't here
 
-Diatomic's harness is free and MIT-licensed. Any future hosted or paid service will live in a separate repository and will not change the license of the code here.
+Diatomic's harness is free and MIT-licensed. Any future hosted or paid service will live in a separate repository and will not change the license of the code here. See [docs/open-core.md](docs/open-core.md) for where the line is.
 
 ## Contributing
 
