@@ -63,6 +63,15 @@ describe("canvas page", () => {
     expect(html).not.toContain("<b>bold</b>");
     expect(html).toContain('data-live="true"');
   });
+
+  it("names the project and branch in the header, escaped", async () => {
+    const ws = await loadWorkspace(await workspace());
+    const html = renderGallery(ws, { projectName: "<acme>", branch: "feat/x" });
+    expect(html).toContain("<title>Diatomic · &#60;acme&#62;</title>");
+    expect(html).toContain('<span class="proj-name">&#60;acme&#62;</span>');
+    expect(html).toContain('<span class="proj-branch">feat/x</span>');
+    expect(renderGallery(ws)).not.toContain('class="proj-badge"');
+  });
 });
 
 describe("layout and comments on disk", () => {

@@ -198,7 +198,7 @@ function panel(id: string, title: string, count: string, body: string): string {
 
 export function renderGallery(
   ws: Workspace,
-  options: { live?: boolean; project?: LiveBuild } = {},
+  options: { live?: boolean; project?: LiveBuild; projectName?: string; branch?: string } = {},
 ): string {
   const project = options.project?.components ?? [];
   const t = ws.tokens;
@@ -294,11 +294,17 @@ export function renderGallery(
     ),
   }).replace(/</g, "\\u003c");
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Diatomic</title><style>
+  const title = options.projectName ? `Diatomic · ${escapeHtml(options.projectName)}` : "Diatomic";
+  const projectBadge = options.projectName
+    ? `<span class="proj-badge"><span class="proj-name">${escapeHtml(options.projectName)}</span>${options.branch ? `<span class="proj-branch">${escapeHtml(options.branch)}</span>` : ""}</span>`
+    : "";
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;display:grid;grid-template-rows:48px 1fr;grid-template-columns:264px 1fr 296px;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e1f22;background:#fff;overflow:hidden}
 .bar{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;border-bottom:1px solid #e6e6e9;background:#fff;z-index:3}
 .bar h1{font-size:14px;margin:0 6px 0 0;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.logo{display:inline-flex;gap:3px}.logo i{width:7px;height:7px;border-radius:1.5px;background:#2bd67b}.logo i+i{background:#9b6bff}.bar .sep{flex:1}.bar .dim{color:#6b6e76}
+.proj-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:6px;background:#f4f4f6;border:1px solid #e6e6e9;font-size:12px;max-width:280px}.proj-name{font-weight:600;color:#1e1f22;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.proj-branch{font:11px ui-monospace,monospace;color:#6b6e76;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.proj-branch::before{content:"⎇ ";opacity:.7}
 .tool,.btn{font:inherit;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px;cursor:pointer;color:inherit}
 .tool:hover,.btn:hover{background:#f1f1f3}.btn{border-color:#dcdde1}
 .tool[aria-pressed=true]{background:#0d99ff;color:#fff}
@@ -382,7 +388,7 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 :root{--dt-font-family:${t.theme.fontFamily};--dt-radius:${t.radius}px}
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}">
-<header class="bar"><h1><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</h1><span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
+<header class="bar"><h1><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</h1>${projectBadge}<span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
 <button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
 <button class="btn primary" data-action="export-menu" aria-haspopup="menu">Export ▾</button>
 <button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>

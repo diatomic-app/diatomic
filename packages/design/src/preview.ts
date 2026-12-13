@@ -3,11 +3,13 @@
  * browser whenever a file in the workspace changes, whether a person or the agent changed it.
  */
 
+import { execFile } from "node:child_process";
 import { watch } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { promisify } from "node:util";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
 import { liveFrameHtml } from "./live/build.js";
@@ -140,7 +142,8 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
       }
       if (url.pathname.startsWith("/live/")) return serveLive(res, url.pathname.slice(6));
       switch (url.pathname) {
-        case "/":
+        case "/": {
+          const info = await projectMeta(projectRoot || dirname(options.root));
           return send(
             res,
             200,
@@ -148,8 +151,11 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             renderGallery(await loadWorkspace(options.root), {
               live: true,
               ...(live ? { project: await live.current() } : {}),
+              projectName: info.name,
+              ...(info.branch ? { branch: info.branch } : {}),
             }),
           );
+        }
         case "/events":
           res.writeHead(200, {
             "content-type": "text/event-stream",
@@ -327,6 +333,29 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   } catch {
     throw new BadRequest("Body must be JSON");
   }
+}
+
+const execFileAsync = promisify(execFile);
+
+async function projectMeta(dir: string): Promise<{ name: string; branch?: string }> {
+  let name = basename(dir);
+  try {
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: unknown };
+    if (typeof pkg.name === "string" && pkg.name.trim()) name = pkg.name.trim();
+  } catch {
+    // No package.json: folder name is fine.
+  }
+  try {
+    const { stdout } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: dir,
+      timeout: 1500,
+    });
+    const branch = stdout.trim();
+    if (branch && branch !== "HEAD") return { name, branch };
+  } catch {
+    // Not a git repo or git unavailable.
+  }
+  return { name };
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string): void {

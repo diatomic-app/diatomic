@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- The preview header names the project (from `package.json`, else the folder) and its git branch.
+- Buttons take `shape`: `rounded` (the theme radius, default) or `pill`.
+
+### Changed
+
+- A focused button shows a solid inverted fill instead of an outline ring, which could be clipped into a stray edge.
+
 ## [0.4.0] - 2026-12-13
 
 `@diatomic-app/rules` is now part of `@diatomic-app/design`, and `@diatomic-app/mcp` is now part of `@diatomic-app/cli` (`diatomic mcp`). Both old packages are deprecated.

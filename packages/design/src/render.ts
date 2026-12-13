@@ -111,11 +111,7 @@ export function resolveStyle(
           : state === "hover" || state === "active"
             ? f.hover
             : f.bg;
-      const color = disabled
-        ? c.onDisabled
-        : focused
-          ? readableOn(f.fg)
-          : f.fg;
+      const color = disabled ? c.onDisabled : focused ? readableOn(f.fg) : f.fg;
       const borderWidth = 1;
       const iconOnly = spec.icon === "only";
       const contentHeight = Math.max(lineHeight, spec.icon !== "none" ? ICON_SIZE[size] : 0);
