@@ -210,12 +210,27 @@ export function inlineStyle(spec: NormalizedSpec, s: ResolvedStyle, tokens: Toke
   return parts.join(";");
 }
 
-/** HTML for one instance, with its state forced, for the gallery and for screenshots. */
-export function renderInstance(spec: NormalizedSpec, instance: Instance, tokens: Tokens): string {
+/**
+ * HTML for one instance. By default its state is forced with inline styles, for the all-states
+ * view and screenshots. With live set, it carries the `.dt-<slug>` class and data attributes
+ * instead, so the CSS from exportComponentCss gives it real hover, focus and pressed states.
+ */
+export function renderInstance(
+  spec: NormalizedSpec,
+  instance: Instance,
+  tokens: Tokens,
+  options: { live?: boolean } = {},
+): string {
   const s = instance.style;
-  const style = inlineStyle(spec, s, tokens);
+  const live = options.live === true;
+  const style = live
+    ? `${s.width ? "justify-content:center;" : ""}--ph:${s.muted ?? "#6b7280"}`
+    : inlineStyle(spec, s, tokens);
+  const cls = live
+    ? ` dt-${spec.slug}" data-intent="${instance.intent}" data-size="${instance.size}`
+    : "";
   const label = escapeHtml(spec.label);
-  const disabled = instance.state === "disabled";
+  const disabled = !live && instance.state === "disabled";
   switch (spec.kind) {
     case "button": {
       const icon = ICON_SVG(ICON_SIZE[instance.size]);
@@ -228,18 +243,19 @@ export function renderInstance(spec: NormalizedSpec, instance: Instance, tokens:
               ? `<span>${label}</span>${icon}`
               : label;
       const aria = spec.icon === "only" ? ` aria-label="${label}"` : "";
-      return `<button type="button" class="dt-button" style="${style};display:inline-flex;align-items:center;gap:${tokens.space[2]}px;cursor:pointer"${aria}${disabled ? " disabled" : ""}>${inner}</button>`;
+      return `<button type="button" class="dt-button${cls}" style="${style};display:inline-flex;align-items:center;gap:${tokens.space[2]}px;cursor:pointer"${aria}${disabled ? " disabled" : ""}>${inner}</button>`;
     }
     case "input": {
       const id = `in-${spec.slug}-${instance.id.replaceAll("/", "-")}`;
-      const help = instance.state === "error" ? `${label} is required.` : (spec.description ?? "");
-      const helpColor = instance.state === "error" ? s.errorText : s.muted;
+      const error = !live && instance.state === "error";
+      const help = error ? `${label} is required.` : (spec.description ?? "");
+      const helpColor = error ? s.errorText : s.muted;
       const placeholder = spec.placeholder ? ` placeholder="${escapeHtml(spec.placeholder)}"` : "";
-      return `<div style="display:grid;gap:${tokens.space[1]}px;font-family:${tokens.theme.fontFamily};min-width:200px"><label for="${id}" style="font-size:${tokens.font[-1]}px;font-weight:600;color:${tokens.color.onSurface}">${label}</label><input id="${id}" class="dt-input" style="${style};--ph:${s.muted}"${placeholder}${disabled ? " disabled" : ""}${instance.state === "error" ? ' aria-invalid="true"' : ""}>${help ? `<span style="font-size:${tokens.font[-1]}px;color:${helpColor}">${escapeHtml(help)}</span>` : ""}</div>`;
+      return `<div style="display:grid;gap:${tokens.space[1]}px;font-family:${tokens.theme.fontFamily};min-width:200px"><label for="${id}" style="font-size:${tokens.font[-1]}px;font-weight:600;color:${tokens.color.onSurface}">${label}</label><input id="${id}" class="dt-input${cls}" style="${style};--ph:${s.muted}"${placeholder}${disabled ? " disabled" : ""}${!live && instance.state === "error" ? ' aria-invalid="true"' : ""}>${help ? `<span style="font-size:${tokens.font[-1]}px;color:${helpColor}">${escapeHtml(help)}</span>` : ""}</div>`;
     }
     case "card":
-      return `<article class="dt-card" tabindex="0" style="${style};display:grid;gap:${tokens.space[2]}px;max-width:280px"><h3 style="margin:0;font-size:${tokens.font[1]}px;line-height:1.25">${label}</h3>${spec.description ? `<p style="margin:0;color:${s.muted}">${escapeHtml(spec.description)}</p>` : ""}</article>`;
+      return `<article class="dt-card${cls}" tabindex="0" style="${style};display:grid;gap:${tokens.space[2]}px;max-width:280px"><h3 style="margin:0;font-size:${tokens.font[1]}px;line-height:1.25">${label}</h3>${spec.description ? `<p style="margin:0;color:${s.muted}">${escapeHtml(spec.description)}</p>` : ""}</article>`;
     case "badge":
-      return `<span class="dt-badge" style="${style};display:inline-block">${label}</span>`;
+      return `<span class="dt-badge${cls}" style="${style};display:inline-block">${label}</span>`;
   }
 }
