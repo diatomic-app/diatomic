@@ -63,7 +63,8 @@ const STYLE_EXT = new Set([".css", ".scss", ".sass", ".less", ".pcss"]);
 const COMPONENT_EXT = new Set([".tsx", ".jsx", ".vue", ".svelte"]);
 const MAX_FILE_BYTES = 512 * 1024;
 
-async function walk(root: string, maxFiles: number): Promise<string[]> {
+/** Every file under root, skipping dependency, build and hidden folders. */
+export async function walk(root: string, maxFiles: number): Promise<string[]> {
   const files: string[] = [];
   const queue = [root];
   while (queue.length > 0 && files.length < maxFiles) {

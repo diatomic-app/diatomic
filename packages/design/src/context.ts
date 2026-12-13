@@ -1,0 +1,133 @@
+/**
+ * What the agent should know about a project before it builds UI there: its pages (routes) and
+ * its docs. Pages show how components are composed for real; docs say how the team wants
+ * things done. Static: reads files, runs nothing.
+ */
+
+import { readFile, stat } from "node:fs/promises";
+import { basename, join, relative, sep } from "node:path";
+import { walk } from "./infer.js";
+
+export interface ProjectPage {
+  /** The URL path, e.g. "/settings/[id]". */
+  route: string;
+  /** Source file, relative to the project. */
+  file: string;
+  /** Which convention it was found by. */
+  router: "next-app" | "next-pages" | "routes";
+}
+
+export interface ProjectDoc {
+  file: string;
+  /** The first heading, or the file name. */
+  title: string;
+  bytes: number;
+  /** The start of the text, to judge whether to read it all. */
+  excerpt: string;
+}
+
+export interface ProjectContext {
+  pages: ProjectPage[];
+  docs: ProjectDoc[];
+}
+
+const PAGE_EXT = /\.(tsx|jsx|ts|js|mdx)$/;
+
+/** The page a file is, under Next's app or pages router or a routes/ folder, if any. */
+export function pageOf(file: string): ProjectPage | undefined {
+  const app = /^(?:src\/)?app\/(.*?)\/?page\.(tsx|jsx|ts|js|mdx)$/.exec(file);
+  if (app) {
+    // Route groups "(marketing)" and parallel routes "@modal" don't show in the URL.
+    const parts = (app[1] ?? "")
+      .split("/")
+      .filter((p) => p && !/^\(.*\)$/.test(p) && !p.startsWith("@"));
+    return { route: `/${parts.join("/")}`, file, router: "next-app" };
+  }
+  const pages = /^(?:src\/)?pages\/(.+)\.(tsx|jsx|ts|js|mdx)$/.exec(file);
+  if (pages) {
+    const path = pages[1] as string;
+    if (/^(_app|_document|_error|api\/|.*\/_)/.test(path)) return undefined;
+    const route = path.replace(/(^|\/)index$/, "");
+    return { route: `/${route}`, file, router: "next-pages" };
+  }
+  const routes = /^(?:src\/|app\/)?routes\/(.+)\.(tsx|jsx)$/.exec(file);
+  if (routes) {
+    if (/(^|\/)(__root|root)$/.test(routes[1] as string)) return undefined;
+    const path = (routes[1] as string)
+      .replace(/\./g, "/")
+      .replace(/(^|\/)(index|_index|route)$/, "")
+      .replace(/(^|\/)\$(\w+)/g, "$1[$2]")
+      .replace(/(^|\/)_[^/]*/g, "");
+    return { route: `/${path}`.replace(/\/+/g, "/"), file, router: "routes" };
+  }
+  return undefined;
+}
+
+const DOC_NAME =
+  /^(readme|contributing|design|style-?guide|brand|agents|claude|guidelines|architecture)(\.[\w-]+)?\.(md|mdx|txt)$/i;
+const MAX_DOC_FILES = 60;
+
+function isDoc(file: string): boolean {
+  if (
+    !/\.(md|mdx)$/i.test(file) ||
+    /(^|\/)(changelog|license|code_of_conduct|security)\.md$/i.test(file)
+  )
+    return false;
+  if (DOC_NAME.test(basename(file))) return true;
+  return (
+    /^(docs?|documentation|design|guidelines|\.storybook)\//i.test(file) || /\.mdx$/i.test(file)
+  );
+}
+
+function titleOf(text: string, file: string): string {
+  const heading = /^#\s+(.+)$/m.exec(text)?.[1] ?? /^title:\s*["']?(.+?)["']?$/m.exec(text)?.[1];
+  return (heading ?? basename(file)).trim().slice(0, 120);
+}
+
+/** Find the project's pages and docs. */
+export async function scanContext(root: string): Promise<ProjectContext> {
+  const files = (await walk(root, 20_000)).map((f) => relative(root, f).split(sep).join("/"));
+  const pages = files
+    .filter((f) => PAGE_EXT.test(f))
+    .flatMap((f) => {
+      const page = pageOf(f);
+      return page ? [page] : [];
+    })
+    .sort((a, b) => a.route.localeCompare(b.route));
+  const docs: ProjectDoc[] = [];
+  const candidates = files
+    .filter(isDoc)
+    // Top-level docs first, then by depth, so the README leads.
+    .sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))
+    .slice(0, MAX_DOC_FILES);
+  for (const file of candidates) {
+    const path = join(root, file);
+    const bytes = (await stat(path).catch(() => undefined))?.size ?? 0;
+    if (bytes > 2_000_000) continue;
+    const text = await readFile(path, "utf8").catch(() => "");
+    const body = text.replace(/^---[\s\S]*?---\s*/, "");
+    docs.push({
+      file,
+      title: titleOf(text, file),
+      bytes,
+      excerpt: body.replace(/\s+/g, " ").trim().slice(0, 280),
+    });
+  }
+  return { pages, docs };
+}
+
+/** The context as text for the agent. */
+export function describeContext(context: ProjectContext): string {
+  const lines: string[] = [];
+  if (context.pages.length) {
+    lines.push(`Pages (${context.pages.length}):`);
+    for (const p of context.pages.slice(0, 80)) lines.push(`  ${p.route}  ${p.file}`);
+    if (context.pages.length > 80) lines.push(`  and ${context.pages.length - 80} more`);
+  } else lines.push("Pages: none found (Next.js app/ or pages/, or a routes/ folder).");
+  if (context.docs.length) {
+    lines.push("", `Docs (${context.docs.length}):`);
+    for (const d of context.docs)
+      lines.push(`  ${d.file}: ${d.title}${d.excerpt ? ` | ${d.excerpt}` : ""}`);
+  } else lines.push("", "Docs: none found.");
+  return lines.join("\n");
+}

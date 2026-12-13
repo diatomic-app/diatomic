@@ -1,4 +1,12 @@
 export { checkComponent, type Finding, type Rule } from "./a11y.js";
+export {
+  describeContext,
+  type ProjectContext,
+  type ProjectDoc,
+  type ProjectPage,
+  pageOf,
+  scanContext,
+} from "./context.js";
 export { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 export { renderGallery } from "./gallery.js";
 export {

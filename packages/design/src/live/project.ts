@@ -6,6 +6,7 @@
 import { type FSWatcher, watch } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import { scanContext } from "../context.js";
 import { scanProject } from "../infer.js";
 import { buildLive, type LiveBuild } from "./build.js";
 
@@ -58,9 +59,9 @@ export function liveProject(
   let changed = new Set<string>();
 
   const run = async (): Promise<LiveBuild> => {
-    const scan = await scanProject(project);
+    const [scan, context] = await Promise.all([scanProject(project), scanContext(project)]);
     const taken = (await options.taken?.()) ?? new Set<string>();
-    return buildLive(scan, { taken });
+    return buildLive(scan, { taken, pages: context.pages });
   };
 
   const rewatch = async (build: LiveBuild) => {

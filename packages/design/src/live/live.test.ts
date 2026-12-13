@@ -39,6 +39,7 @@ export function Button(p: { children?: unknown }) { return <button className={bu
     'import { Button } from "./button";\nexport default { component: Button };\nexport const Solid = {};',
   "src/components/card.tsx": `export function Card() { return <div /> }
 export function CardTitle() { return <h3 /> }`,
+  "src/app/page.tsx": "export default function Home() { return <main /> }",
   "src/components/broken.tsx": `import { nope } from "not-installed";
 export function Broken() { return <div>{nope}</div> }`,
 };
@@ -46,8 +47,11 @@ export function Broken() { return <div>{nope}</div> }`,
 describe("live rendering", () => {
   it("picks the component each file is about, with its parts and stories", async () => {
     const scan = await scanProject(await project(APP));
-    const found = liveComponents(scan);
-    expect(found.map((c) => c.name)).toEqual(["Broken", "Button", "Card"]);
+    const found = liveComponents(scan, new Set(), [
+      { route: "/", file: "src/app/page.tsx", router: "next-app" },
+    ]);
+    expect(found.map((c) => c.name)).toEqual(["Broken", "Button", "Card", "/"]);
+    expect(found.find((c) => c.route === "/")?.slug).toBe("page-home");
     const card = found.find((c) => c.name === "Card");
     expect(card?.parts).toEqual(["CardTitle"]);
     const button = found.find((c) => c.name === "Button");
@@ -103,6 +107,7 @@ describe("live rendering", () => {
       // The starter specs already use "button", so the project's Button gets its own slug.
       expect(page.body).toContain('class="frame app" data-slug="button-app"');
       expect(page.body).toContain('sandbox="allow-scripts"');
+      expect(page.body).toContain('data-kind="page"');
       expect(page.body).toContain("not-installed");
       const frame = await fetch("/live/frame/button-app");
       expect(frame.status).toBe(200);

@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `project_context` tool: the project's pages (Next.js `app/` and `pages/` routes, or a `routes/` folder) and docs (README, `docs/`, design and contributing guides, MDX), so the agent reads the closest pages and the rules before it builds. The system prompt and MCP instructions tell the agent to start there.
+- The preview renders the project's pages too, whole and at desktop width, under **Pages** in the sidebar.
+
 - Frames light up in the agent's colour while the agent changes them, with an "Agent editing" marker in the header, and flash "Updated" when their source changes for any other reason (Claude Code, your editor).
 - The Library shows the project's own colors, with their names and source file.
 

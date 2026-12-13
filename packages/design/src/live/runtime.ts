@@ -25,6 +25,8 @@ export interface MountConfig {
   stories?: Record<string, unknown>;
   /** Shown as the example's text. */
   label: string;
+  /** A page: render the default export once, whole, at desktop width. */
+  page?: boolean;
 }
 
 interface Example {
@@ -139,8 +141,57 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
     }
   }
 
+  // After React and fonts settle: note examples that render nothing, check contrast, report.
+  function reportLater(): void {
+    const report = () => {
+      findings.length = 0;
+      for (const slot of Array.from(document.querySelectorAll<HTMLElement>(".dt-slot, .dt-page"))) {
+        const box = slot.getBoundingClientRect();
+        if (slot.childElementCount === 0 || box.height < 2)
+          findings.push(
+            "Renders nothing on its own. Add a story or an example to show it with content.",
+          );
+      }
+      findings.push(...contrastProblems(root));
+      const grid = (root.firstElementChild ?? root).getBoundingClientRect();
+      parent.postMessage(
+        {
+          type: "diatomic:frame",
+          // The content's own size: the page's would include the frame's current size.
+          height: Math.ceil(grid.height),
+          width: Math.ceil(grid.width),
+          findings: [...new Set(findings)],
+          errors,
+        },
+        "*",
+      );
+    };
+    let timer = 0;
+    const later = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(report, 60);
+    };
+    later();
+    window.addEventListener("load", later);
+    new ResizeObserver(later).observe(root);
+  }
+
   let examples: Example[] = [];
   let problem = "";
+  if (config.page) {
+    const Page = config.module?.default;
+    const content =
+      typeof Page === "function"
+        ? React.createElement(Boundary, {
+            example: { title: config.label, render: () => React.createElement(Page) },
+            title: config.label,
+            children: null,
+          })
+        : React.createElement("pre", { className: "dt-error" }, "This page has no default export");
+    ReactDOM.createRoot(root).render(React.createElement("div", { className: "dt-page" }, content));
+    reportLater();
+    return;
+  }
   if (config.stories) {
     examples = examplesFromStories(React, config.stories, config.label);
   } else {
@@ -180,37 +231,7 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
   );
   ReactDOM.createRoot(root).render(tree);
 
-  // After React and fonts settle: note examples that render nothing, check contrast, report.
-  const report = () => {
-    findings.length = 0;
-    for (const slot of Array.from(document.querySelectorAll<HTMLElement>(".dt-slot"))) {
-      const box = slot.getBoundingClientRect();
-      if (slot.childElementCount === 0 || box.height < 2)
-        findings.push(
-          "Renders nothing on its own. Add a story or an example to show it with content.",
-        );
-    }
-    findings.push(...contrastProblems(root));
-    parent.postMessage(
-      {
-        type: "diatomic:frame",
-        // The grid's own size: the page's would include the frame's current size.
-        height: Math.ceil((root.firstElementChild ?? root).getBoundingClientRect().height),
-        width: Math.ceil((root.firstElementChild ?? root).getBoundingClientRect().width),
-        findings: [...new Set(findings)],
-        errors,
-      },
-      "*",
-    );
-  };
-  let timer = 0;
-  const later = () => {
-    clearTimeout(timer);
-    timer = window.setTimeout(report, 60);
-  };
-  later();
-  window.addEventListener("load", later);
-  new ResizeObserver(later).observe(root);
+  reportLater();
 }
 
 // ---- Contrast -----------------------------------------------------------------------------
