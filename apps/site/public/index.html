@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Diatomic: a design harness for designers and developers</title>
+    <meta
+      name="description"
+      content="Diatomic is an open source design harness, CLI and MCP server. Describe a component, see every variant live in your browser, check it for accessibility, and export a design library."
+    />
+    <meta name="theme-color" content="#0a0a0f" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:title" content="Diatomic" />
+    <meta property="og:description" content="An open source design harness, CLI and MCP for designers and developers." />
+    <meta property="og:url" content="https://diatomic.app" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="life" aria-hidden="true"></div>
+    <main>
+      <header class="brand">
+        <span class="mark" aria-hidden="true"><i class="g"></i><i class="p"></i></span>
+        <span class="name">diatomic</span>
+      </header>
+
+      <h1>A design harness for designers and developers.</h1>
+      <p class="lede">
+        Describe a component and Diatomic builds it from your design system, shows every variant and
+        state live in your browser, checks it for accessibility, and exports the result as a design
+        library. It reads the tokens and components already in your project, so it designs in your
+        language, not a starter kit's.
+      </p>
+      <p class="lede">
+        Use it as a CLI in your terminal, or plug it into Claude, Codex or any MCP client. Free and
+        open source.
+      </p>
+
+      <section class="install" aria-label="Install">
+        <div class="cmd">
+          <span class="label">CLI</span>
+          <code>npm install -g @diatomic-app/cli</code>
+          <button type="button" data-copy="npm install -g @diatomic-app/cli">Copy</button>
+        </div>
+        <div class="cmd">
+          <span class="label">MCP</span>
+          <code>claude mcp add --scope user diatomic -- npx -y @diatomic-app/cli mcp</code>
+          <button
+            type="button"
+            data-copy="claude mcp add --scope user diatomic -- npx -y @diatomic-app/cli mcp"
+          >
+            Copy
+          </button>
+        </div>
+        <p class="note">Needs Node.js 22 or newer. Then run <code>diatomic</code> in any project.</p>
+      </section>
+
+      <p class="why">
+        <strong>Why “diatomic”?</strong> A diatomic molecule is a pair of atoms: you and the agent,
+        designing together. Atoms are also the smallest unit in atomic design, which is where every
+        Diatomic design starts.
+      </p>
+
+      <footer>
+        <a href="https://www.npmjs.com/package/@diatomic-app/cli">npm</a>
+        <span>MIT licensed</span>
+      </footer>
+    </main>
+    <script src="/vendor/p5.min.js" defer></script>
+    <script src="/life.js" defer></script>
+    <script src="/copy.js" defer></script>
+  </body>
+</html>

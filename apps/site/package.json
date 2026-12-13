@@ -1,0 +1,14 @@
+{
+  "name": "@diatomic-app/site",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The diatomic.app landing page, served from Cloudflare Workers static assets.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "deploy": "node build.mjs && wrangler deploy"
+  },
+  "dependencies": {
+    "p5": "2.4.0"
+  }
+}
