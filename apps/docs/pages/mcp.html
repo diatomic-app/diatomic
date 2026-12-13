@@ -1,0 +1,61 @@
+<h1>MCP setup</h1>
+<p class="lede">
+  <code>diatomic mcp</code> serves Diatomic's design tools over the Model Context Protocol, so Claude
+  Code, Codex and other MCP clients can design with them. It needs no Anthropic key: the client
+  brings its own model.
+</p>
+
+<h2>Claude Code</h2>
+<pre><code>claude mcp add --scope user diatomic -- npx -y @diatomic-app/cli mcp
+# then check it shows "Connected"
+claude mcp list</code></pre>
+<p><code>--scope user</code> makes it available in every project. Leave it out to add it to the current project only.</p>
+<p>Then ask Claude Code something like:</p>
+<pre><code>make a danger button with diatomic and check it for accessibility</code></pre>
+
+<h2>Codex</h2>
+<pre><code>codex mcp add diatomic -- npx -y @diatomic-app/cli mcp</code></pre>
+
+<h2>Other clients</h2>
+<p>Any client that runs stdio servers can use this command:</p>
+<pre><code>npx -y @diatomic-app/cli mcp</code></pre>
+<p>For a JSON config, such as Claude Desktop's or Cursor's:</p>
+<pre><code>{
+  "mcpServers": {
+    "diatomic": {
+      "command": "npx",
+      "args": ["-y", "@diatomic-app/cli", "mcp"]
+    }
+  }
+}</code></pre>
+
+<h2>What the client gets</h2>
+<p>
+  By default, the design tools: <code>design_scale</code>, <code>component_render</code>,
+  <code>component_check</code>, <code>design_export</code>, <code>project_scan</code>,
+  <code>project_context</code>, <code>project_import</code>, <code>component_list</code>,
+  <code>component_save</code>, <code>comments_list</code>, <code>comment_reply</code> and
+  <code>theme_set</code>. They work on the <code>diatomic/</code> folder of the directory the server
+  starts in, and open the <a href="/preview">live preview</a> when something is saved. See
+  <a href="/tools">Tools</a> for what each one does.
+</p>
+<p>
+  Add <code>--with-file-tools</code> to also serve <code>read</code>, <code>write</code>,
+  <code>edit</code> and <code>bash</code>. Claude Code and Codex don't need them, since they have
+  their own. <code>--no-preview</code> stops the preview from starting.
+</p>
+
+<h2>Over HTTP</h2>
+<p>For remote clients, serve the stateless design tools over MCP's Streamable HTTP transport:</p>
+<pre><code>diatomic mcp --http --port 3333</code></pre>
+<p>
+  The endpoint is <code>/mcp</code>, and <code>GET /healthz</code> answers health checks. Only
+  <code>design_scale</code>, <code>component_render</code>, <code>component_check</code> and
+  <code>design_export</code> are served over HTTP: never file, shell or workspace tools, because
+  anyone who can reach the URL can call them. It listens on <code>127.0.0.1</code> unless you pass
+  <code>--host</code>.
+</p>
+<p class="note">
+  Every tool carries the <code>title</code>, <code>readOnlyHint</code>, <code>destructiveHint</code>
+  and <code>openWorldHint</code> annotations, so clients can tell reads from writes.
+</p>

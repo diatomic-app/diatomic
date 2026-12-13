@@ -1,0 +1,55 @@
+<h1>Get started</h1>
+<p class="lede">
+  Diatomic is an open source design harness for designers and developers. Describe what you want,
+  and an agent builds it with your design system while your real components and pages render live
+  in your browser, checked for accessibility.
+</p>
+
+<p>You can use it two ways:</p>
+<ul>
+  <li><strong>As a CLI.</strong> <code>diatomic</code> is a chat with Claude in your terminal, working in your project folder.</li>
+  <li><strong>As an MCP server.</strong> Claude Code, Codex or any other MCP client calls Diatomic's design tools with its own model.</li>
+</ul>
+
+<h2>Install</h2>
+<p>You need <a href="https://nodejs.org">Node.js</a> 22 or newer.</p>
+<pre><code>npm install -g @diatomic-app/cli</code></pre>
+<p>Or run it once without installing:</p>
+<pre><code>npx @diatomic-app/cli</code></pre>
+<p>Check that it worked:</p>
+<pre><code>diatomic --version</code></pre>
+
+<h2>Chat in your project</h2>
+<pre><code>cd ~/my-app
+diatomic</code></pre>
+<p>
+  The first run walks you through creating an Anthropic API key and saves it so only your user
+  account can read it. An <code>ANTHROPIC_API_KEY</code> environment variable, or an
+  <code>ant auth login</code> profile, works too. Diatomic uses Claude Opus 5.5 at high effort by
+  default, billed to your Anthropic account, and prints the token count after every run.
+</p>
+<p>Then ask for something, for example:</p>
+<pre><code>make a danger button that matches our design system and check it for accessibility</code></pre>
+<p>
+  Before it builds, the agent reads your project's tokens, components, pages and docs, so new work
+  reuses what you have. Diatomic asks before it writes a file or runs a command.
+</p>
+
+<h2>Use it from Claude Code</h2>
+<p>Add Diatomic as an MCP server once, for every project:</p>
+<pre><code>claude mcp add --scope user diatomic -- npx -y @diatomic-app/cli mcp</code></pre>
+<p>This needs no Anthropic key, since Claude Code brings its own model. See <a href="/mcp">MCP setup</a> for Codex and remote clients.</p>
+
+<h2>See it in your browser</h2>
+<pre><code>diatomic preview</code></pre>
+<p>
+  This opens a design canvas at <code>http://127.0.0.1:4800</code> with your project's own React
+  components rendered from source, in every variant. See <a href="/preview">Live preview</a>.
+</p>
+
+<h2>Next</h2>
+<ul>
+  <li><a href="/cli">CLI reference</a>: every command and option</li>
+  <li><a href="/import">Your design system</a>: how Diatomic reads your tokens and components</li>
+  <li><a href="/tools">Tools</a>: what the agent and MCP clients can call</li>
+</ul>

@@ -1,0 +1,65 @@
+<h1>Your design system</h1>
+<p class="lede">
+  Diatomic designs in your project's language, not a starter kit's. It reads the tokens, components,
+  pages and docs you already have before it builds anything.
+</p>
+
+<h2>Tokens</h2>
+<pre><code>diatomic import</code></pre>
+<p>This reads design tokens from:</p>
+<ul>
+  <li>CSS variables, including Tailwind v4 <code>@theme</code> and shadcn/ui-style values like <code>--primary: 222 47% 11%</code></li>
+  <li>Colors in <code>tailwind.config.*</code></li>
+  <li>SCSS variables</li>
+  <li>DTCG <code>*.tokens.json</code> files</li>
+</ul>
+<p>
+  and saves them as the workspace theme in <code>diatomic/theme.json</code>. Components you design in
+  Diatomic use that theme, so they match your project. The agent does the same with the
+  <code>project_import</code> tool. The scan is static: it reads files and never runs your code.
+</p>
+
+<h2>Components</h2>
+<p>
+  <code>project_scan</code> finds your React, Vue and Svelte components and their variant props. They
+  aren't copied into Diatomic: the <a href="/preview">live preview</a> renders them from source.
+</p>
+
+<h2>Pages and docs</h2>
+<p>
+  Before it builds, the agent calls <code>project_context</code> to list your pages (Next.js
+  <code>app/</code> and <code>pages/</code> routes, or a <code>routes/</code> folder) and your docs
+  (README, <code>docs/</code>, design and contributing guides, MDX), and reads the closest ones.
+  New work then reuses your components and patterns and follows your rules.
+</p>
+
+<h2>No design system yet?</h2>
+<p>
+  In a folder with no components or tokens, you get a default theme and a few starter components.
+  Change the theme with words ("make the brand color teal, rounder corners") and the agent calls
+  <code>theme_set</code>; every component re-renders from it.
+</p>
+
+<h2>How Diatomic designs</h2>
+<p>
+  The model picks from a vocabulary and the engine guarantees the result. The model writes specs
+  ("primary button, medium, with icon"), never raw values like hex codes or pixel padding, and a
+  deterministic renderer turns specs into UI.
+</p>
+<ol>
+  <li><strong>Rules</strong> are generators, not values: seed color to color roles, base unit to spacing scale, ratio to type scale.</li>
+  <li><strong>Primitives</strong> (box, text, icon, surface) are limited to tokens.</li>
+  <li><strong>Components</strong> are described as anatomy: parts, variants, states, constraints and accessibility needs.</li>
+  <li><strong>Patterns</strong> (forms, cards, empty states, navigation) compose components.</li>
+</ol>
+
+<h2>The workspace folder</h2>
+<table>
+  <thead><tr><th>File</th><th>What's in it</th></tr></thead>
+  <tbody>
+    <tr><td><code>diatomic/theme.json</code></td><td>The theme: imported tokens, or the brand seed, spacing, type, radius and font.</td></tr>
+    <tr><td><code>diatomic/components/*.json</code></td><td>Components designed in Diatomic, as specs.</td></tr>
+    <tr><td><code>diatomic/layout.json</code></td><td>Where frames sit on the canvas.</td></tr>
+    <tr><td><code>diatomic/comments.json</code></td><td>Comments pinned in the preview, with replies.</td></tr>
+  </tbody>
+</table>

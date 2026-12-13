@@ -1,0 +1,77 @@
+<h1>Live preview</h1>
+<p class="lede">
+  A design canvas in your browser that renders your project's real components from source, with
+  your own CSS, and updates as you or the agent edit them.
+</p>
+<pre><code>cd ~/my-app
+diatomic preview</code></pre>
+<p>
+  It opens <code>http://127.0.0.1:4800</code>. When you chat with <code>diatomic</code> in a folder
+  that has a <code>diatomic/</code> workspace, the preview starts with it; otherwise it starts the
+  first time the agent saves a component. <code>--no-preview</code>, <code>--no-open</code> and
+  <code>--preview-port</code> change that.
+</p>
+
+<h2>What it renders</h2>
+<ul>
+  <li>
+    <strong>Your components.</strong> Diatomic finds each React component file and bundles it with
+    your project's React using esbuild. Each one gets a frame showing every variant, read from
+    <code>cva</code> variants and TypeScript unions. If a component has Storybook stories next to it
+    (<code>button.stories.tsx</code>), the frame shows those instead.
+  </li>
+  <li>
+    <strong>Your CSS.</strong> Your global stylesheet (for example <code>app/globals.css</code>) is
+    built with your project's own PostCSS setup, so Tailwind works as it does in your app.
+  </li>
+  <li>
+    <strong>Your pages.</strong> Next.js <code>app/</code> and <code>pages/</code> routes, or a
+    <code>routes/</code> folder, render whole at desktop width under <strong>Pages</strong>. Pages
+    that fetch data on the server or need a router show their error instead.
+  </li>
+  <li>
+    <strong>Components designed in Diatomic.</strong> JSON specs in
+    <code>diatomic/components/</code>, rendered from the workspace theme.
+  </li>
+</ul>
+<p>
+  A component that throws shows its error in its own frame, and nothing else breaks. Components that
+  need content to show anything, such as a Dialog, say so: give them a story.
+</p>
+<p class="note">
+  The preview runs your project's code: esbuild reads your source, your PostCSS plugins run in
+  Node, and your components run in the browser. Install the project's dependencies first. Live
+  rendering is React only for now; Vue and Svelte components are listed but not rendered.
+</p>
+
+<h2>Using the canvas</h2>
+<table>
+  <thead><tr><th>Do this</th><th>How</th></tr></thead>
+  <tbody>
+    <tr><td>Pan</td><td>Scroll</td></tr>
+    <tr><td>Zoom</td><td><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll</td></tr>
+    <tr><td>Move a frame</td><td>Drag it by its name. Positions save to <code>diatomic/layout.json</code>.</td></tr>
+    <tr><td>Inspect</td><td>Select a frame to see its source file, variants and checks.</td></tr>
+    <tr><td>Comment</td><td>Press <kbd>C</kbd> or pick the Comment tool, then click a frame. Comments save to <code>diatomic/comments.json</code>.</td></tr>
+    <tr><td>Export</td><td><strong>Export</strong> in the header downloads design tokens (DTCG JSON), CSS variables and component CSS.</td></tr>
+  </tbody>
+</table>
+<p>
+  The sidebar has <strong>Library</strong> (your colors and their token names),
+  <strong>Components</strong> (a layer list; click one to zoom to it), <strong>Comments</strong> and
+  <strong>Layout</strong>.
+</p>
+
+<h2>Working with the agent</h2>
+<ul>
+  <li>While the agent changes a component, its frame lights up in the agent's colour and the header says what it's editing.</li>
+  <li>A frame whose source changes for any other reason, such as your own edit, flashes "Updated".</li>
+  <li>The agent can read your comments with <code>comments_list</code>, act on them, then reply and resolve them with <code>comment_reply</code>.</li>
+</ul>
+
+<h2>Accessibility checks</h2>
+<p>
+  Frames run in a sandbox with your app's background, and each one checks its text contrast against
+  WCAG 2.2 AA after it renders. Components designed in Diatomic are also checked for UI contrast,
+  focus visibility, 24×24 target size and accessible names in every variant and state.
+</p>

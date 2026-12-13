@@ -1,0 +1,294 @@
+:root {
+  --bg: #0a0a0f;
+  --fg: #ecebf2;
+  --dim: #a3a1b3;
+  --green: #2bd67b;
+  --purple: #9b6bff;
+  --panel: #12121a;
+  --line: rgb(255 255 255 / 0.1);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    16px / 1.65 ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+p,
+ul,
+ol,
+table {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: var(--fg);
+  text-decoration-color: var(--purple);
+  text-underline-offset: 3px;
+}
+
+a:focus-visible,
+.copy:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -999px;
+}
+
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 2;
+  background: var(--panel);
+  padding: 0.5rem 0.75rem;
+}
+
+aside {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  padding: 2rem 1.25rem;
+  border-right: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 2rem;
+  text-decoration: none;
+}
+
+.mark {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.mark i {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+}
+
+.mark .g {
+  background: var(--green);
+}
+
+.mark .p {
+  background: var(--purple);
+}
+
+.name {
+  font-weight: 600;
+}
+
+.tag {
+  font-size: 0.75rem;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 0.35rem;
+}
+
+nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+nav a {
+  display: block;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  color: var(--dim);
+  text-decoration: none;
+}
+
+nav a:hover {
+  color: var(--fg);
+}
+
+nav a[aria-current="page"] {
+  color: var(--fg);
+  background: var(--panel);
+  box-shadow: inset 2px 0 0 var(--purple);
+}
+
+main {
+  max-width: 46rem;
+  padding: 3rem 2.5rem 5rem;
+}
+
+h1 {
+  font-size: 2.1rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin: 0 0 1rem;
+}
+
+h2 {
+  font-size: 1.3rem;
+  margin: 2.5rem 0 0.75rem;
+}
+
+h3 {
+  font-size: 1.05rem;
+  margin: 1.75rem 0 0.5rem;
+}
+
+li {
+  margin: 0.25rem 0;
+}
+
+.lede {
+  color: var(--dim);
+  font-size: 1.08rem;
+}
+
+code {
+  font:
+    0.88em / 1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.05em 0.3em;
+}
+
+pre {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  margin: 0 0 1.25rem;
+}
+
+.code {
+  position: relative;
+}
+
+.code pre {
+  padding-right: 4.75rem;
+}
+
+pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--green);
+  white-space: pre;
+}
+
+.copy {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.2rem 0.6rem;
+  cursor: pointer;
+}
+
+.copy:hover {
+  border-color: var(--purple);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.93rem;
+}
+
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  color: var(--dim);
+  font-weight: 600;
+}
+
+td:first-child {
+  white-space: nowrap;
+}
+
+.note {
+  border-left: 3px solid var(--purple);
+  background: var(--panel);
+  padding: 0.75rem 1rem;
+  border-radius: 0 6px 6px 0;
+}
+
+kbd {
+  font:
+    0.85em ui-monospace,
+    Menlo,
+    monospace;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 0.3em;
+}
+
+@media (max-width: 760px) {
+  body {
+    display: block;
+  }
+
+  aside {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 1.25rem;
+  }
+
+  .brand {
+    margin-bottom: 1rem;
+  }
+
+  nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  main {
+    padding: 2rem 1.25rem 4rem;
+  }
+}

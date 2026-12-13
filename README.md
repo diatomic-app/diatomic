@@ -103,7 +103,7 @@ This is a pnpm monorepo with three packages under `packages/`, published under t
 | `packages/agent` | Agent loop, the Anthropic provider and tools |
 | `packages/cli` | The `diatomic` command, including its MCP server. This is the one people install |
 
-`apps/site` is the diatomic.app landing page.
+`apps/site` is the diatomic.app landing page and `apps/docs` is the documentation at doc.diatomic.app. Each deploys to Cloudflare with `pnpm site:deploy` or `pnpm docs:deploy`, or from GitHub Actions when the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets are set.
 
 ### Releasing
 
