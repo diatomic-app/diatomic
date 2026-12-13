@@ -14,7 +14,18 @@ You may use AI tools. You are responsible for every line you submit: you must ha
 
 ## Development setup
 
-The toolchain is not set up yet. This section will cover install, build, test and lint once the first package lands.
+You need Node.js 22 or newer and [pnpm](https://pnpm.io) 10 (`corepack enable` installs the right version).
+
+```sh
+pnpm install      # install dependencies
+pnpm build        # build every package
+pnpm typecheck    # type-check every package
+pnpm test         # run the tests (Vitest)
+pnpm lint         # lint and format check (Biome)
+pnpm format       # apply formatting fixes
+```
+
+Packages live in `packages/`, each published under the `@diatomic-app` npm scope. Tests sit next to the code as `*.test.ts`. CI runs lint, typecheck, build, test and a secret scan on every pull request.
 
 ## Pull request checklist
 
