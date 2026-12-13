@@ -1,0 +1,112 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkComponent } from "./a11y.js";
+import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
+import { renderGallery } from "./gallery.js";
+import { startPreview } from "./preview.js";
+import { normalizeSpec } from "./spec.js";
+import { tokensFor } from "./theme.js";
+import { initWorkspace, loadWorkspace, saveComponent, saveTheme } from "./workspace.js";
+
+describe("normalizeSpec", () => {
+  it("fills defaults and a slug", () => {
+    const spec = normalizeSpec({ name: "Primary Button!", kind: "button", label: "Save" });
+    expect(spec.slug).toBe("primary-button");
+    expect(spec.states).toContain("disabled");
+  });
+
+  it("lists every problem at once", () => {
+    expect(() => normalizeSpec({ kind: "slider" })).toThrow(
+      /name is required.*kind must be one of/,
+    );
+    expect(() =>
+      normalizeSpec({ name: "B", kind: "badge", label: "x", states: ["hover"] }),
+    ).toThrow(/states for a badge can only use/);
+  });
+});
+
+describe("checkComponent", () => {
+  it("passes the starter button on the default theme", () => {
+    const spec = normalizeSpec({ name: "Button", kind: "button", label: "Save" });
+    expect(checkComponent(spec, tokensFor())).toEqual([]);
+  });
+
+  it("flags small targets and missing names", () => {
+    const spec = normalizeSpec({
+      name: "Icon",
+      kind: "button",
+      label: "",
+      icon: "only",
+      sizes: ["sm"],
+    });
+    const rules = checkComponent(spec, tokensFor({ spacingBase: 2 })).map((f) => f.rule);
+    expect(rules).toContain("target-size");
+    expect(rules).toContain("accessible-name");
+  });
+});
+
+describe("exports", () => {
+  it("writes DTCG tokens with dimension objects", () => {
+    const dtcg = exportDtcg(tokensFor()) as Record<string, Record<string, unknown>>;
+    expect(dtcg.color?.primary).toMatchObject({ $type: "color", $value: { hex: "#5b5bd6" } });
+    expect(dtcg.space?.["1"]).toEqual({ $type: "dimension", $value: { value: 4, unit: "px" } });
+  });
+
+  it("writes CSS variables and component rules", () => {
+    expect(exportCssVariables(tokensFor())).toContain("--dt-color-primary: #5b5bd6;");
+    const spec = normalizeSpec({ name: "Button", kind: "button", label: "Save" });
+    const css = exportComponentCss(spec, tokensFor());
+    expect(css).toContain(".dt-button");
+    expect(css).toContain(":focus-visible");
+  });
+});
+
+describe("workspace and gallery", () => {
+  it("saves, loads and renders findings and broken files", async () => {
+    const root = join(await mkdtemp(join(tmpdir(), "diatomic-ws-")), "diatomic");
+    expect(await initWorkspace(root)).toBe(true);
+    expect(await initWorkspace(root)).toBe(false);
+    await saveTheme(root, { spacingBase: 2 });
+    await writeFile(join(root, "components", "broken.json"), "{ nope", "utf8");
+    const ws = await loadWorkspace(root);
+    expect(ws.theme.spacingBase).toBe(2);
+    expect(ws.components.find((c) => c.file.endsWith("broken.json"))?.error).toBeDefined();
+    expect(ws.components.some((c) => c.findings.some((f) => f.rule === "target-size"))).toBe(true);
+    const html = renderGallery(ws);
+    expect(html).toContain("Icon button");
+    expect(html).toContain("broken.json");
+  });
+});
+
+describe("startPreview", () => {
+  it("serves the gallery and pushes a reload when a component changes", async () => {
+    const root = join(await mkdtemp(join(tmpdir(), "diatomic-pv-")), "diatomic");
+    const server = await startPreview({ root, port: 0 });
+    try {
+      expect(await (await fetch(new URL("/healthz", server.url))).text()).toBe("ok");
+      const events = await fetch(new URL("/events", server.url));
+      const reader = events.body?.getReader();
+      const decoder = new TextDecoder();
+      const reload = (async () => {
+        let text = "";
+        while (!text.includes("data: changed")) {
+          const chunk = await reader?.read();
+          if (!chunk || chunk.done) break;
+          text += decoder.decode(chunk.value);
+        }
+        return text;
+      })();
+      await new Promise((r) => setTimeout(r, 100));
+      await saveComponent(root, { name: "Tag", kind: "badge", label: "New" });
+      expect(await reload).toContain("data: changed");
+      await reader?.cancel();
+      expect(await (await fetch(server.url)).text()).toContain("Tag");
+      const tokens = await (await fetch(new URL("/export/tokens.json", server.url))).json();
+      expect(tokens).toHaveProperty("color");
+    } finally {
+      await server.close();
+    }
+  }, 10_000);
+});

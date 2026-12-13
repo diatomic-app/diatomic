@@ -28,3 +28,16 @@ export function typeScale(
   }
   return scale;
 }
+
+export {
+  type ColorRoles,
+  colorRoles,
+  contrastRatio,
+  ensureContrast,
+  luminance,
+  mix,
+  parseHex,
+  type Rgb,
+  readableOn,
+  toHex,
+} from "./color.js";

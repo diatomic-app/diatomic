@@ -10,6 +10,7 @@ You and the agent, a pair of atoms. Diatomic is a design harness for designers a
 npm install -g @diatomic-app/cli
 diatomic login    # paste an Anthropic API key, once
 diatomic          # chat in the current folder
+diatomic preview  # see your components, every variant and state, live in the browser
 ```
 
 Or run it without installing: `npx @diatomic-app/cli`.

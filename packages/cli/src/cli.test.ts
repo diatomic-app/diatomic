@@ -162,3 +162,20 @@ describe("config", () => {
     expect(looksLikeApiKey("hello")).toBe(false);
   });
 });
+
+describe("parseArgs preview", () => {
+  it("parses the preview command and flags", () => {
+    expect(parseArgs(["preview"], {})).toMatchObject({
+      command: "preview",
+      preview: true,
+      open: true,
+      previewPort: 4800,
+    });
+    expect(parseArgs(["--no-preview", "--no-open", "--preview-port", "5000"], {})).toMatchObject({
+      command: "chat",
+      preview: false,
+      open: false,
+      previewPort: 5000,
+    });
+  });
+});

@@ -1,0 +1,146 @@
+/**
+ * Accessibility checks, run on the same resolved styles the renderer draws. Thresholds follow
+ * WCAG 2.2: 4.5:1 text contrast (3:1 for large text), 3:1 for UI boundaries and focus
+ * indicators, 24×24 px minimum targets, a visible focus state, and an accessible name.
+ */
+
+import { contrastRatio } from "@diatomic-app/rules";
+import { type Instance, instancesOf } from "./render.js";
+import type { NormalizedSpec } from "./spec.js";
+import type { Tokens } from "./theme.js";
+
+export type Rule =
+  "text-contrast" | "ui-contrast" | "focus-visible" | "target-size" | "accessible-name";
+
+export interface Finding {
+  component: string;
+  /** Instance id such as "primary/sm/default", or "*" for the whole component. */
+  instance: string;
+  rule: Rule;
+  severity: "error" | "warning";
+  message: string;
+  actual?: number;
+  required?: number;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+function isLargeText(fontSize: number, weight: number): boolean {
+  return fontSize >= 24 || (fontSize >= 18.66 && weight >= 700);
+}
+
+export function checkComponent(spec: NormalizedSpec, tokens: Tokens): Finding[] {
+  const findings: Finding[] = [];
+  const add = (
+    instance: string,
+    rule: Rule,
+    message: string,
+    actual?: number,
+    required?: number,
+    severity: Finding["severity"] = "error",
+  ) =>
+    findings.push({
+      component: spec.slug,
+      instance,
+      rule,
+      severity,
+      message,
+      ...(actual === undefined ? {} : { actual: round(actual) }),
+      ...(required === undefined ? {} : { required }),
+    });
+
+  const interactive = spec.kind === "button" || spec.kind === "input";
+  if (interactive && !spec.label.trim()) {
+    add("*", "accessible-name", `A ${spec.kind} needs a label so screen readers can name it.`);
+  }
+  if ((interactive || spec.kind === "card") && !spec.states.includes("focus")) {
+    add(
+      "*",
+      "focus-visible",
+      "Show the focus state, so keyboard users can see where they are.",
+      undefined,
+      undefined,
+      "warning",
+    );
+  }
+
+  for (const inst of instancesOf(spec, tokens)) checkInstance(spec, inst, add);
+  return findings;
+}
+
+function checkInstance(
+  spec: NormalizedSpec,
+  inst: Instance,
+  add: (instance: string, rule: Rule, message: string, actual?: number, required?: number) => void,
+): void {
+  const s = inst.style;
+  // WCAG exempts disabled controls from contrast requirements.
+  if (inst.state !== "disabled") {
+    const needed = isLargeText(s.fontSize, s.fontWeight) ? 3 : 4.5;
+    const textOn = spec.kind === "card" ? s.background : s.background;
+    if (!(spec.kind === "button" && spec.icon === "only")) {
+      const ratio = contrastRatio(s.color, textOn);
+      if (ratio < needed)
+        add(
+          inst.id,
+          "text-contrast",
+          `Text contrast is ${round(ratio)}:1; it needs ${needed}:1.`,
+          ratio,
+          needed,
+        );
+    } else {
+      const ratio = contrastRatio(s.color, textOn);
+      if (ratio < 3)
+        add(inst.id, "ui-contrast", `Icon contrast is ${round(ratio)}:1; it needs 3:1.`, ratio, 3);
+    }
+    if (s.muted && (spec.placeholder || spec.description)) {
+      const ratio = contrastRatio(s.muted, s.background);
+      if (ratio < 4.5)
+        add(
+          inst.id,
+          "text-contrast",
+          `Secondary text contrast is ${round(ratio)}:1; it needs 4.5:1.`,
+          ratio,
+          4.5,
+        );
+    }
+    if (s.errorText) {
+      const ratio = contrastRatio(s.errorText, s.canvas);
+      if (ratio < 4.5)
+        add(
+          inst.id,
+          "text-contrast",
+          `Error text contrast is ${round(ratio)}:1; it needs 4.5:1.`,
+          ratio,
+          4.5,
+        );
+    }
+    if (spec.kind === "input" && s.border !== "transparent") {
+      const ratio = contrastRatio(s.border, s.canvas);
+      if (ratio < 3)
+        add(
+          inst.id,
+          "ui-contrast",
+          `Input border contrast is ${round(ratio)}:1; it needs 3:1.`,
+          ratio,
+          3,
+        );
+    }
+  }
+  if (inst.state === "focus" && s.ring) {
+    const ratio = contrastRatio(s.ring, s.canvas);
+    if (ratio < 3)
+      add(
+        inst.id,
+        "focus-visible",
+        `Focus ring contrast is ${round(ratio)}:1; it needs 3:1.`,
+        ratio,
+        3,
+      );
+  }
+  if (spec.kind === "button" || spec.kind === "input") {
+    const small = Math.min(s.height, s.width ?? Number.POSITIVE_INFINITY);
+    if (small < 24)
+      add(inst.id, "target-size", `Target is ${small}px; it needs at least 24×24px.`, small, 24);
+  }
+}
