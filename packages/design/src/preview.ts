@@ -5,11 +5,11 @@
 
 import { watch } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
-import { loadWorkspace } from "./workspace.js";
+import { addComment, loadWorkspace, saveLayout, updateComment } from "./workspace.js";
 
 export interface PreviewOptions {
   /** The workspace folder (…/diatomic). */
@@ -33,6 +33,45 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     try {
+      if (req.method === "POST") {
+        // Only the preview page itself may write: same origin and a JSON body, which a form on
+        // another site can't send without a CORS preflight this server never answers.
+        if (
+          !sameOrigin(req, host) ||
+          !/^application\/json\b/.test(req.headers["content-type"] ?? "")
+        ) {
+          return send(res, 403, "text/plain", "Forbidden");
+        }
+        const body = await readJson(req);
+        if (url.pathname === "/api/layout") {
+          return send(
+            res,
+            200,
+            "application/json",
+            JSON.stringify(await saveLayout(options.root, body)),
+          );
+        }
+        if (url.pathname === "/api/comments") {
+          const b = body as { slug?: unknown; x?: unknown; y?: unknown; text?: unknown };
+          const comment = await addComment(options.root, {
+            slug: b.slug,
+            x: b.x,
+            y: b.y,
+            text: b.text,
+          });
+          return send(res, 200, "application/json", JSON.stringify(comment));
+        }
+        const match = /^\/api\/comments\/([\w-]+)$/.exec(url.pathname);
+        if (match) {
+          const b = body as { reply?: unknown; resolved?: unknown };
+          const comment = await updateComment(options.root, match[1] as string, {
+            ...(b.reply !== undefined ? { reply: b.reply } : {}),
+            ...(b.resolved !== undefined ? { resolved: b.resolved } : {}),
+          });
+          return send(res, 200, "application/json", JSON.stringify(comment));
+        }
+        return send(res, 404, "text/plain", "Not found");
+      }
       switch (url.pathname) {
         case "/":
           return send(
@@ -87,7 +126,8 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           return send(res, 404, "text/plain", "Not found");
       }
     } catch (error) {
-      return send(res, 500, "text/plain", (error as Error).message);
+      const status = error instanceof BadRequest || req.method === "POST" ? 400 : 500;
+      return send(res, status, "text/plain", (error as Error).message);
     }
   });
 
@@ -134,6 +174,42 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
       await new Promise<void>((done) => server.close(() => done()));
     },
   };
+}
+
+class BadRequest extends Error {}
+
+/** Same origin, on a local or configured host name (which also stops DNS rebinding). */
+function sameOrigin(req: IncomingMessage, host: string): boolean {
+  let hostname: string;
+  try {
+    hostname = new URL(`http://${req.headers.host ?? ""}`).hostname;
+  } catch {
+    return false;
+  }
+  const allowed = new Set(["127.0.0.1", "localhost", "[::1]", host]);
+  if (!allowed.has(hostname)) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > 64 * 1024) throw new BadRequest("Body too large");
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new BadRequest("Body must be JSON");
+  }
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string): void {

@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import {
+  addComment,
   COMPONENT_SPEC_SCHEMA,
   checkComponent,
   describeScan,
@@ -17,6 +18,7 @@ import {
   THEME_SCHEMA,
   type Theme,
   tokensFor,
+  updateComment,
 } from "@diatomic-app/design";
 import type { AgentTool, ToolResult } from "../types.js";
 import { text } from "./paths.js";
@@ -272,6 +274,77 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             { saved: path, component: spec.slug, findings },
             previewLine(options, spec.slug),
           );
+        },
+      } as AgentTool<never>,
+      {
+        name: "comments_list",
+        label: "List comments",
+        description:
+          "List the comments people pinned to component frames in the preview, with replies. Open comments only unless includeResolved is true. Act on the feedback, then reply and resolve with comment_reply.",
+        annotations: READ_ONLY,
+        parameters: {
+          type: "object",
+          properties: {
+            includeResolved: { type: "boolean", description: "Also list resolved comments" },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { includeResolved?: boolean }) {
+          const ws = await loadWorkspace(root);
+          const comments = ws.comments
+            .filter((c) => args.includeResolved || !c.resolved)
+            .map((c) => ({
+              id: c.id,
+              component: c.slug,
+              text: c.text,
+              author: c.author,
+              resolved: c.resolved,
+              replies: c.replies,
+            }));
+          return json({ comments }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "comment_reply",
+        label: "Reply to comment",
+        description:
+          "Reply to a comment in the preview, resolve or reopen it, or start a new comment on a component (pass component instead of id). Say briefly what you changed.",
+        annotations: { ...WRITES, destructiveHint: false, idempotentHint: false },
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "The comment to reply to" },
+            component: { type: "string", description: "A component slug, to start a new comment" },
+            text: { type: "string", description: "Reply or comment text" },
+            resolved: { type: "boolean", description: "Resolve (true) or reopen (false)" },
+          },
+          additionalProperties: false,
+        },
+        async execute(
+          _id,
+          args: { id?: string; component?: string; text?: string; resolved?: boolean },
+        ) {
+          let comment: Awaited<ReturnType<typeof updateComment>>;
+          if (args.id) {
+            comment = await updateComment(root, args.id, {
+              author: "Diatomic",
+              ...(args.text ? { reply: args.text } : {}),
+              ...(args.resolved !== undefined ? { resolved: args.resolved } : {}),
+            });
+          } else if (args.component) {
+            comment = await addComment(root, {
+              slug: args.component,
+              x: 16,
+              y: 16,
+              text: args.text,
+              author: "Diatomic",
+            });
+          } else {
+            throw new Error("Pass id to reply to a comment, or component to start one");
+          }
+          await options.onWorkspaceChange?.();
+          return json({ comment }, previewLine(options, comment.slug));
         },
       } as AgentTool<never>,
       {
