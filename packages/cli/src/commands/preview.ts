@@ -10,17 +10,15 @@ export function summarizeImport(result: ImportResult, cwd: string, root: string)
   const sources = [...new Set(Object.values(scan.themeSources).map((s) => s.split(" in ").pop()))];
   const found = `Found ${scan.tokens.length} tokens and ${scan.components.length} components in ${scan.filesScanned} files.`;
   const theme = sources.length ? ` Theme from ${sources.join(", ")}.` : "";
-  const kept = result.kept.length ? ` Kept your own specs for ${result.kept.join(", ")}.` : "";
-  return `${found}${theme}\nSaved ${result.saved.length} components to ${relative(cwd, root) || "."}/.${kept}`;
+  const removed = result.removed.length
+    ? ` Removed ${result.removed.length} stand-ins from an older import.`
+    : "";
+  return `${found}${theme}\nSaved the theme to ${relative(cwd, root) || "."}/. The preview renders your components from source.${removed}`;
 }
 
-/** `diatomic import`: pull the project's tokens and components into diatomic/ again. */
-export async function importCommand(
-  options: CliOptions,
-  cwd: string,
-  root: string,
-): Promise<number> {
-  const result = await importProject(cwd, root, { overwrite: options.overwrite });
+/** `diatomic import`: pull the project's design tokens into diatomic/ again. */
+export async function importCommand(cwd: string, root: string): Promise<number> {
+  const result = await importProject(cwd, root);
   process.stdout.write(`${summarizeImport(result, cwd, root)}\n`);
   return 0;
 }

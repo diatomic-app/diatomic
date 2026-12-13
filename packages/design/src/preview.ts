@@ -7,8 +7,11 @@ import { watch } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { dirname } from "node:path";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
+import { liveFrameHtml } from "./live/build.js";
+import { type LiveProject, liveProject } from "./live/project.js";
 import type { Theme } from "./theme.js";
 import {
   addComment,
@@ -26,6 +29,11 @@ export interface PreviewOptions {
   host?: string;
   /** Try the next ports when the port is taken. Default: 10. */
   portAttempts?: number;
+  /**
+   * The project whose own components to render live from source (React for now). Default:
+   * the workspace's parent folder. Pass false to show only the workspace's specs.
+   */
+  project?: string | false;
 }
 
 export interface PreviewServer {
@@ -37,6 +45,22 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const host = options.host ?? "127.0.0.1";
   await mkdir(options.root, { recursive: true });
   const clients = new Set<ServerResponse>();
+  const notify = () => {
+    for (const client of clients) client.write("data: changed\n\n");
+  };
+  const projectRoot = options.project === undefined ? dirname(options.root) : options.project;
+  const live: LiveProject | undefined = projectRoot
+    ? liveProject(projectRoot, {
+        taken: async () =>
+          new Set(
+            (await loadWorkspace(options.root)).components.flatMap((c) =>
+              c.spec ? [c.spec.slug] : [],
+            ),
+          ),
+        onBuild: notify,
+      })
+    : undefined;
+  void live?.current();
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -88,13 +112,17 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         }
         return send(res, 404, "text/plain", "Not found");
       }
+      if (url.pathname.startsWith("/live/")) return serveLive(res, url.pathname.slice(6));
       switch (url.pathname) {
         case "/":
           return send(
             res,
             200,
             "text/html; charset=utf-8",
-            renderGallery(await loadWorkspace(options.root), { live: true }),
+            renderGallery(await loadWorkspace(options.root), {
+              live: true,
+              ...(live ? { project: await live.current() } : {}),
+            }),
           );
         case "/events":
           res.writeHead(200, {
@@ -147,13 +175,36 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     }
   });
 
+  /**
+   * The project's components, rendered in sandboxed frames: the frames have no origin of their
+   * own, so their files are served to any origin, and they can't call the preview's API.
+   */
+  async function serveLive(res: ServerResponse, path: string): Promise<void> {
+    const build = live ? await live.current() : undefined;
+    const headers = { "access-control-allow-origin": "*", "cache-control": "no-store" };
+    const frame = /^frame\/([a-z0-9-]+)$/.exec(path);
+    if (build && frame) {
+      const html = liveFrameHtml(build, frame[1] as string);
+      if (html) {
+        res.writeHead(200, { ...headers, "content-type": "text/html; charset=utf-8" }).end(html);
+        return;
+      }
+    }
+    const asset = build?.assets.get(path);
+    if (!asset) {
+      res.writeHead(404, { ...headers, "content-type": "text/plain" }).end("Not found");
+      return;
+    }
+    res
+      .writeHead(200, { ...headers, "content-type": `${asset.type}; charset=utf-8` })
+      .end(asset.body);
+  }
+
   // Reload every open page shortly after the workspace changes.
   let timer: NodeJS.Timeout | undefined;
   const watcher = watch(options.root, { recursive: true }, () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      for (const client of clients) client.write("data: changed\n\n");
-    }, 80);
+    timer = setTimeout(notify, 80);
   });
 
   const attempts = options.portAttempts ?? 10;
@@ -175,6 +226,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         port === 0
       ) {
         watcher.close();
+        live?.close();
         throw error;
       }
       port++;
@@ -186,6 +238,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     close: async () => {
       clearTimeout(timer);
       watcher.close();
+      live?.close();
       for (const client of clients) client.end();
       await new Promise<void>((done) => server.close(() => done()));
     },
