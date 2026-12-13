@@ -6,8 +6,10 @@ import {
   Agent,
   AnthropicProvider,
   createDefaultTools,
+  createDesignTools,
   defaultSystemPrompt,
 } from "@diatomic-app/agent";
+import { serveStdio } from "@diatomic-app/mcp";
 import { createApprover } from "./approval.js";
 import { HELP, parseArgs } from "./args.js";
 import { bold, cyan, dim, Renderer, red, summarizeArgs, usageLine } from "./render.js";
@@ -35,6 +37,18 @@ async function main(): Promise<number> {
   }
 
   const cwd = resolve(options.cwd);
+
+  // MCP server mode: stdout carries the protocol, so nothing else may print to it.
+  if (options.command === "mcp") {
+    await serveStdio({
+      version: version(),
+      tools: options.withFileTools
+        ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd })
+        : createDesignTools(),
+    });
+    return 0;
+  }
+
   const tools = createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd });
   const provider = new AnthropicProvider({ model: options.model, effort: options.effort });
   const describe = ({ tool, args }: { tool: { name: string }; args: unknown }) =>

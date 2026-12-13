@@ -26,6 +26,19 @@ describe("parseArgs", () => {
     expect(parseArgs([], {}).model).toBe("claude-opus-5-5");
   });
 
+  it("parses the mcp command", () => {
+    expect(parseArgs(["mcp", "--with-file-tools"], {})).toMatchObject({
+      command: "mcp",
+      withFileTools: true,
+    });
+    expect(parseArgs(["mcp"], {})).toMatchObject({ command: "mcp", withFileTools: false });
+    expect(() => parseArgs(["mcp", "hello"], {})).toThrow(/no prompt/);
+    expect(parseArgs(["explain", "mcp"], {})).toMatchObject({
+      command: "chat",
+      prompt: "explain mcp",
+    });
+  });
+
   it("rejects bad input", () => {
     expect(() => parseArgs(["--effort", "huge"], {})).toThrow(/--effort/);
     expect(() => parseArgs(["--nope"], {})).toThrow(/Unknown option/);

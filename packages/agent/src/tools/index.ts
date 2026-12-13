@@ -23,3 +23,8 @@ export function createDefaultTools(options: ToolOptions = {}): AgentTool[] {
     createDesignScaleTool(),
   ] as unknown as AgentTool[];
 }
+
+/** Diatomic's design tools only (no file or shell access): design_scale for now. */
+export function createDesignTools(): AgentTool[] {
+  return [createDesignScaleTool()] as unknown as AgentTool[];
+}

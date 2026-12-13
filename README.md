@@ -33,6 +33,17 @@ Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a`
 
 It uses Claude Opus 5.5 at high effort by default, which is billed to your Anthropic account. Every run prints its token count.
 
+### Use Diatomic's tools from Claude Code
+
+`diatomic mcp` serves Diatomic's tools over MCP (stdio), so Claude Code and other MCP clients can call them. It needs no Anthropic credentials, since the client brings its own model. After building:
+
+```sh
+claude mcp add diatomic -- node /path/to/diatomic/packages/cli/dist/main.js mcp
+claude mcp list               # diatomic should show "Connected"
+```
+
+Then ask Claude Code something like "use the diatomic design_scale tool for a 4px grid with 16px body text at a 1.25 ratio". By default only the design tools are served (`design_scale` for now). Add `--with-file-tools` to also serve `read`, `write`, `edit` and `bash`, which Claude Code doesn't need because it has its own.
+
 ## Core idea
 
 The model picks from a vocabulary, and the engine guarantees the result. The model writes specs ("primary button, medium, with icon"), never raw values like hex codes or pixel padding. A deterministic renderer turns specs into UI.
@@ -53,7 +64,7 @@ The model picks from a vocabulary, and the engine guarantees the result. The mod
 
 ## Repository layout
 
-This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. `rules`, `agent` and `cli` exist so far; the rest are planned:
+This is a pnpm monorepo. Packages live under `packages/` and publish under the `@diatomic-app` npm scope. `rules`, `agent`, `mcp` and `cli` exist so far; the rest are planned:
 
 | Package | Purpose |
 | --- | --- |
@@ -63,7 +74,7 @@ This is a pnpm monorepo. Packages live under `packages/` and publish under the `
 | `packages/validate` | Accessibility validator |
 | `packages/agent` | Agent loop, model providers and tools |
 | `packages/cli` | The `diatomic` command |
-| `packages/mcp` | MCP server |
+| `packages/mcp` | MCP server: Diatomic's tools for Claude Code and other MCP clients |
 | `packages/app` | Local app (Vite web app first) |
 
 ## Open source, and what isn't here

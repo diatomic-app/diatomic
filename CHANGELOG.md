@@ -10,4 +10,5 @@ All notable changes to this project are documented here. The format follows [Kee
 - pnpm monorepo toolchain: TypeScript, Vitest, Biome, and CI for lint, typecheck, build and test.
 - `@diatomic-app/rules`: `spacingScale` and `typeScale` generators.
 - `@diatomic-app/agent`: agent loop adapted from pi (MIT), an `Agent` class with steering, follow-ups and abort, the Anthropic provider (Claude Opus 5.5 by default, streaming, adaptive thinking, server-side refusal fallbacks), and `read`, `write`, `edit`, `bash` and `design_scale` tools.
-- `@diatomic-app/cli`: the `diatomic` command, for a chat in the terminal or a one-shot prompt with `-p`. Asks before it writes files or runs commands unless you pass `--yolo`.
+- `@diatomic-app/mcp`: Diatomic's tools as an MCP server over stdio.
+- `@diatomic-app/cli`: the `diatomic` command, with `diatomic mcp` for Claude Code (`claude mcp add diatomic -- diatomic mcp`), for a chat in the terminal or a one-shot prompt with `-p`. Asks before it writes files or runs commands unless you pass `--yolo`.
