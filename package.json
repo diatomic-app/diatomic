@@ -19,7 +19,8 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "release": "node scripts/versions.mjs check && pnpm lint && pnpm build && pnpm typecheck && pnpm test && pnpm -r --filter ./packages/* publish --access public",
-    "versions": "node scripts/versions.mjs check"
+    "versions": "node scripts/versions.mjs check",
+    "site:deploy": "pnpm --filter @diatomic-app/site run deploy"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
