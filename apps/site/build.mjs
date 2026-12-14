@@ -1,7 +1,16 @@
 // Builds dist/, the folder Workers static assets serves: public/ plus p5.js from the pinned npm
 // package (its integrity is checked by the lockfile), so the site is static files only and
 // browsers never contact a third party.
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,5 +29,12 @@ cpSync(join(p5, "lib", "p5.min.js"), join(out, "vendor", "p5.min.js"));
 for (const lang of readdirSync(join(p5, "translations"), { withFileTypes: true })) {
   const file = join(p5, "translations", lang.name, "extracted.json");
   if (lang.isDirectory() && existsSync(file)) cpSync(file, join(out, `${lang.name}.json`));
+}
+// Checksums for the installers, so people can check a script before they run it.
+for (const name of ["install.sh", "install.ps1"]) {
+  const hash = createHash("sha256")
+    .update(readFileSync(join(out, name)))
+    .digest("hex");
+  writeFileSync(join(out, `${name}.sha256`), `${hash}  ${name}\n`);
 }
 console.log("site built to", out);

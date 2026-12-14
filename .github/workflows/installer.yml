@@ -1,0 +1,47 @@
+name: Installer
+
+# Runs the no-Node installers on each platform when they change, and weekly, since they
+# download Node.js and the CLI from the internet.
+on:
+  pull_request:
+    paths:
+      - apps/site/public/install.sh
+      - apps/site/public/install.ps1
+      - .github/workflows/installer.yml
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with its own Node.js
+        run: DIATOMIC_OWN_NODE=1 DIATOMIC_HOME="$RUNNER_TEMP/diatomic" sh apps/site/public/install.sh
+      - name: Run it
+        run: |
+          "$RUNNER_TEMP/diatomic/bin/diatomic" --version
+          "$RUNNER_TEMP/diatomic/bin/diatomic" --help | head -n 3
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with its own Node.js
+        shell: pwsh
+        run: |
+          $env:DIATOMIC_OWN_NODE = "1"
+          $env:DIATOMIC_HOME = Join-Path $env:RUNNER_TEMP "diatomic"
+          ./apps/site/public/install.ps1
+      - name: Run it
+        shell: pwsh
+        run: |
+          & (Join-Path $env:RUNNER_TEMP "diatomic\bin\diatomic.cmd") --version
