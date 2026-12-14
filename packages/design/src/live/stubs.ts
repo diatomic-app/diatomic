@@ -36,19 +36,52 @@ export const useRouter = () => router;
 export default router;`,
 };
 
+const NUXT_IMPORTS = `export * from "vue";
+import { ref } from "vue";
+const route = { path: "/", fullPath: "/", params: {}, query: {}, hash: "", name: "index", meta: {} };
+export const useRoute = () => route;
+export const useRouter = () => ({ push: async () => {}, replace: async () => {}, back() {}, go() {}, currentRoute: ref(route) });
+export const navigateTo = async () => {};
+export const useHead = () => {};
+export const useSeoMeta = () => {};
+export const definePageMeta = () => {};
+const states = new Map();
+export const useState = (key, init) => {
+  if (!states.has(key)) states.set(key, ref(init ? init() : undefined));
+  return states.get(key);
+};
+export const useRuntimeConfig = () => ({ public: {}, app: {} });
+export const useNuxtApp = () => ({ $config: { public: {} }, provide() {}, hook() {} });
+const data = () => ({ data: ref(null), pending: ref(false), status: ref("idle"), error: ref(null), refresh: async () => {}, execute: async () => {} });
+export const useFetch = data;
+export const useAsyncData = data;
+export const useLazyFetch = data;
+export const useLazyAsyncData = data;
+export const useCookie = (name, options) => useState("cookie:" + name, () => options && options.default && options.default());
+export async function $fetch() { throw new Error("$fetch calls your server; the preview has none."); }`;
+
+const NUXT: Record<string, string> = { "#imports": NUXT_IMPORTS, "#app": NUXT_IMPORTS };
+
 const PREFIX = "\0diatomic-stub:";
+const key = (id: string) => id.replace(/[^a-zA-Z0-9]+/g, "_");
 
 /** Stub the router and server modules of the frameworks the project uses. */
-export function stubPlugin(frameworks: { next: boolean }): Plugin {
-  const stubs: Record<string, string> = frameworks.next ? NEXT : {};
+export function stubPlugin(deps: Set<string>): Plugin {
+  const stubs: Record<string, string> = {
+    ...(deps.has("next") ? NEXT : {}),
+    ...(deps.has("nuxt") ? NUXT : {}),
+  };
   return {
     name: "diatomic:stubs",
     enforce: "pre",
+    // The module id goes in a URL, where "#" would start a fragment: keep it to letters.
     resolveId(id) {
-      return id in stubs ? PREFIX + id : undefined;
+      return id in stubs ? PREFIX + key(id) : undefined;
     },
     load(id) {
-      return id.startsWith(PREFIX) ? stubs[id.slice(PREFIX.length)] : undefined;
+      if (!id.startsWith(PREFIX)) return undefined;
+      const name = Object.keys(stubs).find((s) => key(s) === id.slice(PREFIX.length));
+      return name ? stubs[name] : undefined;
     },
   };
 }

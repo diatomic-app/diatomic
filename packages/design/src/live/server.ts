@@ -22,7 +22,7 @@ import {
   type Plugin,
   type ViteDevServer,
 } from "vite";
-import { LIVE_ADAPTERS } from "./adapters.js";
+import { LIVE_ADAPTERS, type ProjectInfo } from "./adapters.js";
 import { hash, installed, type LiveBuild, type LiveComponent } from "./build.js";
 import { stubPlugin } from "./stubs.js";
 
@@ -60,10 +60,25 @@ const FRAME_STYLE = `html,body{margin:0}
 
 const ENTRY = "/@diatomic/entry/";
 
-function entryFor(project: string, c: LiveComponent, build: LiveBuild): string | undefined {
+/** A frame that only shows an error, for when the frame page itself can't be made. */
+function errorPage(message: string): string {
+  const text = message.replace(/[&<>]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  const report = JSON.stringify({
+    type: "diatomic:frame",
+    height: 120,
+    width: 440,
+    findings: [],
+    errors: [message.slice(0, 1200)],
+  }).replace(/</g, "\\u003c");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${FRAME_STYLE}</style></head><body><div id="root"><pre class="dt-error">${text}</pre></div><script>parent.postMessage(${report}, "*")</script></body></html>`;
+}
+
+function entryFor(info: ProjectInfo, c: LiveComponent, build: LiveBuild): string | undefined {
+  const project = info.root;
   const adapter = LIVE_ADAPTERS[c.framework];
   if (!adapter || c.error) return undefined;
   return adapter.entry({
+    project: info,
     module: (name) => frameModule(name),
     target: urlOf(project, c.stories ?? c.file),
     stories: Boolean(c.stories),
@@ -90,7 +105,7 @@ function errorLog(): { logger: Logger; recent(): string[] } {
 
 /** Serves the frame pages and their entry modules, from the latest index of the project. */
 function framesPlugin(
-  project: string,
+  info: ProjectInfo,
   index: () => Promise<LiveBuild>,
   errors: () => string[],
 ): Plugin {
@@ -105,8 +120,7 @@ function framesPlugin(
       const build = await index();
       const c = build.components.find((x) => x.slug === slug);
       return (
-        (c && entryFor(project, c, build)) ??
-        `throw new Error(${JSON.stringify(`No frame ${slug}`)});`
+        (c && entryFor(info, c, build)) ?? `throw new Error(${JSON.stringify(`No frame ${slug}`)});`
       );
     },
     configureServer(server) {
@@ -122,22 +136,30 @@ function framesPlugin(
           text = (error as Error).message;
         }
         res.setHeader("content-type", "text/plain; charset=utf-8");
-        res.end(text || errors().at(-1) || "");
+        res.end((text || errors().at(-1) || "").slice(0, 4000));
       });
       server.middlewares.use(async (req, res, next) => {
         const m = /^\/__diatomic\/frame\/([a-z0-9-]+)(?:\?.*)?$/.exec(req.url ?? "");
         if (!m) return next();
-        const build = await index();
-        const c = build.components.find((x) => x.slug === m[1]);
-        if (!c || c.error) {
-          res.statusCode = 404;
-          res.end("Not found");
-          return;
-        }
-        const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${FRAME_STYLE}</style></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}"></script></body></html>`;
         res.setHeader("content-type", "text/html; charset=utf-8");
         res.setHeader("cache-control", "no-store");
-        res.end(await server.transformIndexHtml(req.url ?? "/", html));
+        try {
+          const build = await index();
+          const c = build.components.find((x) => x.slug === m[1]);
+          if (!c || c.error) {
+            res.statusCode = 404;
+            res.end("Not found");
+            return;
+          }
+          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}"></script></body></html>`;
+          // The frame's own style goes in after Vite, so it never runs the project's PostCSS.
+          const out = await server.transformIndexHtml(req.url ?? "/", html);
+          res.end(out.replace("</head>", `<style>${FRAME_STYLE}</style></head>`));
+        } catch (error) {
+          // Never take the server down: show the error in the frame.
+          res.statusCode = 500;
+          res.end(errorPage((error as Error).message));
+        }
       });
     },
   };
@@ -183,15 +205,19 @@ export async function tsconfigAliases(project: string): Promise<Alias[]> {
   return [];
 }
 
-async function hasDependency(project: string, name: string): Promise<boolean> {
+/** Dependency names in the project's package.json. */
+async function dependencies(project: string): Promise<Set<string>> {
   try {
     const pkg = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as Record<
       string,
       Record<string, string> | undefined
     >;
-    return Boolean(pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]);
+    return new Set([
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.devDependencies ?? {}),
+    ]);
   } catch {
-    return false;
+    return new Set();
   }
 }
 
@@ -210,7 +236,11 @@ export async function startLiveServer(options: {
   const port = (http.address() as AddressInfo).port;
   const origin = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
 
-  const adapters = Object.values(LIVE_ADAPTERS);
+  const info: ProjectInfo = { root: project, deps: await dependencies(project) };
+  // Only the frameworks the project has: a framework's plugin may need its compiler installed.
+  const adapters = Object.values(LIVE_ADAPTERS).filter(
+    (a) => !a.needs || installed(project, a.needs),
+  );
   const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();
   // Each project gets its own cache, outside the project, so nothing is written there.
   const cacheDir = join(tmpdir(), "diatomic-vite", hash(project));
@@ -226,12 +256,13 @@ export async function startLiveServer(options: {
       customLogger: log.logger,
       clearScreen: false,
       cacheDir,
-      plugins: [
-        framesPlugin(project, options.index, log.recent),
-        stubPlugin({ next: await hasDependency(project, "next") }),
-        ...plugins,
-      ],
-      resolve: { alias: await tsconfigAliases(project) },
+      plugins: [framesPlugin(info, options.index, log.recent), stubPlugin(info.deps), ...plugins],
+      resolve: {
+        alias: [
+          ...adapters.flatMap((a) => a.aliases?.(info) ?? []),
+          ...(await tsconfigAliases(project)),
+        ],
+      },
       optimizeDeps: {
         // Pre-bundle the frameworks the project has, without crawling the whole project.
         entries: [],

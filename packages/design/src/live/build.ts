@@ -136,7 +136,7 @@ export async function findCssEntry(scan: ProjectScan): Promise<string | undefine
 }
 
 /** Package names a framework needs installed in the project before its components render. */
-const RUNTIME: Partial<Record<Framework, string>> = { react: "react-dom" };
+const RUNTIME: Partial<Record<Framework, string>> = { react: "react-dom", vue: "vue" };
 
 /** Whether a package is installed where the project can import it. */
 export function installed(project: string, name: string): boolean {

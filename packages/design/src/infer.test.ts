@@ -77,7 +77,7 @@ describe("scanProject", () => {
       "large",
     ]);
     expect(describeScan(scan)).toContain("Dialog (src/components/ui/dialog.tsx)");
-    expect(describeScan(scan)).toContain("Vue components (listed only");
+    expect(describeScan(scan)).toContain("TextInput (src/components/TextInput.vue)");
     expect(scan.frameworks).toEqual(["react", "vue"]);
   });
 

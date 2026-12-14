@@ -3,10 +3,21 @@
  * the entry module that mounts one. The framework-neutral part of a frame is frame-core.ts.
  */
 
-import type { Plugin } from "vite";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import type { Alias, Plugin } from "vite";
 import type { Framework } from "../frameworks.js";
 
+/** What adapters know about the project. */
+export interface ProjectInfo {
+  root: string;
+  /** Dependency names in the project's package.json. */
+  deps: Set<string>;
+}
+
 export interface EntryContext {
+  project: ProjectInfo;
   /** URL of a Diatomic module that runs in the frame, e.g. "runtime" or "frame-core". */
   module(name: string): string;
   /** URL of the component's file, or its stories file. */
@@ -20,8 +31,12 @@ export interface EntryContext {
 }
 
 export interface LiveAdapter {
+  /** The package its Vite plugin needs in the project; without it the plugin isn't loaded. */
+  needs?: string;
   /** Vite plugins that compile this framework's components. */
   plugins(): Promise<Plugin[]>;
+  /** Import aliases the framework's app would set up (Nuxt's "~"). */
+  aliases?(project: ProjectInfo): Alias[];
   /** Packages to pre-bundle, so CommonJS packages load as ES modules in the browser. */
   optimize: readonly string[];
   /** The frame's entry module. */
@@ -43,6 +58,49 @@ function loadAndMount(ctx: EntryContext, mount: string): string {
   ].join("\n");
 }
 
+/** Nuxt's names a component may use without importing them; set as globals in Nuxt frames. */
+export const NUXT_GLOBALS = [
+  "ref",
+  "reactive",
+  "computed",
+  "watch",
+  "watchEffect",
+  "readonly",
+  "shallowRef",
+  "toRef",
+  "toRefs",
+  "unref",
+  "isRef",
+  "nextTick",
+  "onMounted",
+  "onBeforeMount",
+  "onUnmounted",
+  "onBeforeUnmount",
+  "onUpdated",
+  "provide",
+  "inject",
+  "useSlots",
+  "useAttrs",
+  "markRaw",
+  "useTemplateRef",
+  "useId",
+  "useRoute",
+  "useRouter",
+  "navigateTo",
+  "useHead",
+  "useSeoMeta",
+  "definePageMeta",
+  "useState",
+  "useRuntimeConfig",
+  "useNuxtApp",
+  "useFetch",
+  "useAsyncData",
+  "useLazyFetch",
+  "useLazyAsyncData",
+  "useCookie",
+  "$fetch",
+] as const;
+
 export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
   react: {
     async plugins() {
@@ -56,6 +114,52 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
         'import * as ReactDOM from "react-dom/client";',
         `import { mount } from ${j(ctx.module("runtime"))};`,
         loadAndMount(ctx, "((config) => mount(React, ReactDOM, config))"),
+      ].join("\n");
+    },
+  },
+  vue: {
+    needs: "vue",
+    async plugins() {
+      const { default: vue } = await import("@vitejs/plugin-vue");
+      return [vue()];
+    },
+    optimize: ["vue"],
+    aliases(project) {
+      // The full build compiles story templates at runtime.
+      const aliases: Alias[] = [];
+      try {
+        const full = createRequire(join(project.root, "package.json")).resolve(
+          "vue/dist/vue.esm-bundler.js",
+        );
+        aliases.push({ find: /^vue$/, replacement: full });
+      } catch {
+        // An unusual Vue install: keep its default build.
+      }
+      if (project.deps.has("nuxt")) {
+        // Nuxt 4 keeps the app in app/; earlier versions at the root.
+        const src = existsSync(join(project.root, "app"))
+          ? join(project.root, "app")
+          : project.root;
+        aliases.push(
+          { find: /^(~~|@@)\//, replacement: `${project.root}/` },
+          { find: /^(~|@)\//, replacement: `${src}/` },
+        );
+      }
+      return aliases;
+    },
+    entry(ctx) {
+      const nuxt = ctx.project.deps.has("nuxt");
+      return [
+        'import * as Vue from "vue";',
+        `import { mountVue } from ${j(ctx.module("runtime-vue"))};`,
+        nuxt
+          ? [
+              'import * as nuxtImports from "#imports";',
+              `for (const name of ${j(NUXT_GLOBALS)}) globalThis[name] ??= nuxtImports[name];`,
+              'const components = import.meta.glob(["/components/**/*.vue", "/app/components/**/*.vue"]);',
+            ].join("\n")
+          : "const components = {};",
+        loadAndMount(ctx, `((config) => mountVue(Vue, { ...config, components, nuxt: ${nuxt} }))`),
       ].join("\n");
     },
   },

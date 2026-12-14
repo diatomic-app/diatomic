@@ -8,10 +8,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - The preview header names the project (from `package.json`, else the folder) and its git branch.
 - Framework detection: each component file is matched to React, Vue, Svelte, Solid or Preact from the nearest `package.json` files, so `.tsx` files in Solid and Preact projects aren't treated as React. `project_scan` and `project_context` name the frameworks, and the agent writes new components in them. `ProjectScan` and `ProjectContext` gain `frameworks`.
+- Vue 3 components render live, in their variants or their Storybook stories (template stories included). Nuxt pages (`pages/`, `app/pages/`) render whole; in Nuxt projects, auto-imports (`ref`, `useRoute`, `useFetch` …), auto-registered components, `NuxtLink`, `ClientOnly`, `NuxtImg` and the `~`/`@` aliases work, with Nuxt's server-side helpers stubbed.
 - Buttons take `shape`: `rounded` (the theme radius, default) or `pill`.
 
 ### Changed
 
+- A frame whose page can't be made (a broken PostCSS setup, say) shows the error instead of stopping the preview.
 - The live preview runs on Vite instead of esbuild: frames update in place and keep their state, a component that doesn't compile shows its own error (missing `sass` or `less` and unresolved imports are said plainly), path aliases come from `tsconfig.json`, and `next/link`, `next/image`, `next/head`, `next/navigation` and `next/router` are stubbed so components that use them render on their own. Frames load from their own local port, so they no longer need files served to any origin. Vite's cache lives in the temp folder.
 - Breaking (`@diatomic-app/design`): `buildLive` and `liveFrameHtml` are gone; `indexLive` returns what to render (`LiveBuild` loses `assets`, `cssError` and `builtAt`, and gains `version`). `esbuild` is no longer a dependency; `vite` and `@vitejs/plugin-react` are.
 

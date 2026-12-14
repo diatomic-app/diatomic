@@ -15,7 +15,7 @@ export interface ProjectPage {
   /** Source file, relative to the project. */
   file: string;
   /** Which convention it was found by. */
-  router: "next-app" | "next-pages" | "routes";
+  router: "next-app" | "next-pages" | "routes" | "nuxt";
 }
 
 export interface ProjectDoc {
@@ -34,7 +34,7 @@ export interface ProjectContext {
   docs: ProjectDoc[];
 }
 
-const PAGE_EXT = /\.(tsx|jsx|ts|js|mdx)$/;
+const PAGE_EXT = /\.(tsx|jsx|ts|js|mdx|vue)$/;
 
 /** The page a file is, under Next's app or pages router or a routes/ folder, if any. */
 export function pageOf(file: string): ProjectPage | undefined {
@@ -52,6 +52,12 @@ export function pageOf(file: string): ProjectPage | undefined {
     if (/^(_app|_document|_error|api\/|.*\/_)/.test(path)) return undefined;
     const route = path.replace(/(^|\/)index$/, "");
     return { route: `/${route}`, file, router: "next-pages" };
+  }
+  // Nuxt: pages/ (app/pages/ in Nuxt 4), [id] params as written.
+  const nuxt = /^(?:src\/|app\/)?pages\/(.+)\.vue$/.exec(file);
+  if (nuxt) {
+    const route = (nuxt[1] as string).replace(/(^|\/)index$/, "");
+    return { route: `/${route}`, file, router: "nuxt" };
   }
   const routes = /^(?:src\/|app\/)?routes\/(.+)\.(tsx|jsx)$/.exec(file);
   if (routes) {
@@ -137,7 +143,8 @@ export function describeContext(context: ProjectContext): string {
     lines.push(`Pages (${context.pages.length}):`);
     for (const p of context.pages.slice(0, 80)) lines.push(`  ${p.route}  ${p.file}`);
     if (context.pages.length > 80) lines.push(`  and ${context.pages.length - 80} more`);
-  } else lines.push("Pages: none found (Next.js app/ or pages/, or a routes/ folder).");
+  } else
+    lines.push("Pages: none found (Next.js app/ or pages/, Nuxt pages/, or a routes/ folder).");
   if (context.docs.length) {
     lines.push("", `Docs (${context.docs.length}):`);
     for (const d of context.docs)

@@ -192,6 +192,37 @@ describe("live rendering", () => {
 });
 
 describe("frame errors", () => {
+  it("keeps serving when the project's PostCSS setup is broken, and says why", async () => {
+    const root = await project({
+      ...APP,
+      "postcss.config.mjs": 'export default { plugins: { "not-a-postcss-plugin": {} } };',
+    });
+    await initWorkspace(join(root, "diatomic"));
+    const preview = await startPreview({ root: join(root, "diatomic"), port: 0 });
+    const text = (url: string) =>
+      new Promise<{ status: number; body: string }>((done) => {
+        get(url, (res) => {
+          let body = "";
+          res.on("data", (d) => {
+            body += d;
+          });
+          res.on("end", () => done({ status: res.statusCode ?? 0, body }));
+        });
+      });
+    try {
+      const page = await text(preview.url);
+      const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(page.body)?.[1];
+      expect((await text(`${origin}/__diatomic/frame/button-app`)).status).toBe(200);
+      const why = await text(
+        `${origin}/__diatomic/error?url=${encodeURIComponent("/src/app/globals.css")}`,
+      );
+      expect(why.body).toMatch(/PostCSS|not-a-postcss-plugin/);
+      expect((await text(preview.url)).status).toBe(200);
+    } finally {
+      await preview.close();
+    }
+  });
+
   it("says common build errors plainly", async () => {
     const { plainError } = await import("./frame-core.js");
     expect(

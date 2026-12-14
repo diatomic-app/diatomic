@@ -34,7 +34,7 @@ export const ADAPTERS: Record<Framework, FrameworkAdapter> = {
     extensions: JSX,
     live: true,
   },
-  vue: { name: "vue", label: "Vue", packages: ["vue", "nuxt"], extensions: [".vue"], live: false },
+  vue: { name: "vue", label: "Vue", packages: ["vue", "nuxt"], extensions: [".vue"], live: true },
   svelte: {
     name: "svelte",
     label: "Svelte",
