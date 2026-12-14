@@ -138,7 +138,8 @@ export async function findCssEntry(scan: ProjectScan): Promise<string | undefine
 /** Package names a framework needs installed in the project before its components render. */
 const RUNTIME: Partial<Record<Framework, string>> = { react: "react-dom" };
 
-function installed(project: string, name: string): boolean {
+/** Whether a package is installed where the project can import it. */
+export function installed(project: string, name: string): boolean {
   try {
     createRequire(join(project, "package.json")).resolve(`${name}/package.json`);
     return true;
@@ -183,8 +184,8 @@ export async function indexLive(
   return { components, colors, ...(cssEntry ? { cssEntry } : {}), version };
 }
 
-/** A short, stable hash (FNV-1a), for frame addresses. */
-function hash(text: string): string {
+/** A short, stable hash (FNV-1a), for frame addresses and cache folders. */
+export function hash(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);

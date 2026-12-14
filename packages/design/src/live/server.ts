@@ -23,7 +23,7 @@ import {
   type ViteDevServer,
 } from "vite";
 import { LIVE_ADAPTERS } from "./adapters.js";
-import type { LiveBuild, LiveComponent } from "./build.js";
+import { hash, installed, type LiveBuild, type LiveComponent } from "./build.js";
 import { stubPlugin } from "./stubs.js";
 
 export interface LiveServer {
@@ -183,12 +183,6 @@ export async function tsconfigAliases(project: string): Promise<Alias[]> {
   return [];
 }
 
-function installed(project: string, name: string): boolean {
-  return existsSync(
-    join(project, "node_modules", ...name.split("/").slice(0, name.startsWith("@") ? 2 : 1)),
-  );
-}
-
 async function hasDependency(project: string, name: string): Promise<boolean> {
   try {
     const pkg = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as Record<
@@ -219,11 +213,7 @@ export async function startLiveServer(options: {
   const adapters = Object.values(LIVE_ADAPTERS);
   const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();
   // Each project gets its own cache, outside the project, so nothing is written there.
-  const cacheDir = join(
-    tmpdir(),
-    "diatomic-vite",
-    project.replace(/[^a-zA-Z0-9]+/g, "-").slice(-80),
-  );
+  const cacheDir = join(tmpdir(), "diatomic-vite", hash(project));
 
   const log = errorLog();
   let vite: ViteDevServer;
@@ -245,7 +235,9 @@ export async function startLiveServer(options: {
       optimizeDeps: {
         // Pre-bundle the frameworks the project has, without crawling the whole project.
         entries: [],
-        include: adapters.flatMap((a) => a.optimize).filter((p) => installed(project, p)),
+        include: adapters
+          .flatMap((a) => a.optimize)
+          .filter((p) => installed(project, p.split("/")[0] as string)),
       },
       server: {
         middlewareMode: true,

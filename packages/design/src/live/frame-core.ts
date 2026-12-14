@@ -73,15 +73,21 @@ export async function failed(error: unknown, url: string): Promise<void> {
 
 // ---- Contrast -----------------------------------------------------------------------------
 
-const ctx = (() => {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  return canvas.getContext("2d", { willReadFrequently: true });
-})();
+let canvasContext: CanvasRenderingContext2D | null | undefined;
+/** A 1×1 canvas, made on first use, so this module loads outside a browser (tests). */
+function context(): CanvasRenderingContext2D | null {
+  if (canvasContext === undefined) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    canvasContext = canvas.getContext("2d", { willReadFrequently: true });
+  }
+  return canvasContext;
+}
 
 /** Any CSS color (oklch, color-mix, named …) as sRGB plus alpha, via a 1×1 canvas. */
 function rgba(color: string): [number, number, number, number] | undefined {
-  if (!ctx || !color || color === "transparent") return undefined;
+  const ctx = color && color !== "transparent" ? context() : null;
+  if (!ctx) return undefined;
   ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = "#000";
   ctx.fillStyle = color;

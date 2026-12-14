@@ -190,3 +190,18 @@ describe("live rendering", () => {
     }
   });
 });
+
+describe("frame errors", () => {
+  it("says common build errors plainly", async () => {
+    const { plainError } = await import("./frame-core.js");
+    expect(
+      plainError('[vite] Preprocessor dependency "sass-embedded" not found. Did you install it?'),
+    ).toBe(
+      "These styles need sass-embedded, which isn't installed. Install it in your project: npm install -D sass-embedded",
+    );
+    expect(plainError('Failed to resolve import "x" from "a.tsx"')).toMatch(
+      /^It imports "x", which/,
+    );
+    expect(plainError("Unexpected token")).toBe("Unexpected token");
+  });
+});
