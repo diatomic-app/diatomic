@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "diatomic-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // node:path and friends, used by a few shared helpers. No file system or network is used.
+  "compatibility_flags": ["nodejs_compat"],
+  // Workers Logs: request metadata only. The worker logs no tool arguments or results.
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // 60 requests a minute per IP address.
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "4801", "simple": { "limit": 60, "period": 60 } }
+  ],
+  // Serve at https://mcp.diatomic.app once deployed (Lukundu's call):
+  // "routes": [{ "pattern": "mcp.diatomic.app", "custom_domain": true }],
+  "vars": {
+    // OpenAI's domain verification token, set before submitting to ChatGPT. Empty: 404.
+    "OPENAI_APPS_CHALLENGE": ""
+  }
+}

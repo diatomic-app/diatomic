@@ -26,6 +26,22 @@ importers:
 
   apps/docs: {}
 
+  apps/mcp:
+    dependencies:
+      '@diatomic-app/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@diatomic-app/cli':
+        specifier: workspace:*
+        version: link:../../packages/cli
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.7)
+    devDependencies:
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   apps/site:
     devDependencies:
       p5:

@@ -1,75 +1,9 @@
 import { createServer, type Server as HttpServer, type IncomingMessage } from "node:http";
-import { type AgentTool, validateArguments } from "@diatomic-app/agent";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { createDiatomicMcpServer, type DiatomicMcpOptions } from "./mcp-core.js";
 
-export interface DiatomicMcpOptions {
-  tools: readonly AgentTool[];
-  version: string;
-  /** Called when a tool starts and ends, e.g. to light up the preview frames it changes. */
-  onToolCall?: (activity: { tool: string; args: unknown; done: boolean }) => void;
-}
-
-/**
- * An MCP server that offers Diatomic tools to any MCP client, such as Claude Code. Each tool's
- * JSON Schema is passed through as-is, and arguments are validated with the same checks the
- * agent loop uses before the tool runs.
- */
-export function createDiatomicMcpServer({
-  tools,
-  version,
-  onToolCall,
-}: DiatomicMcpOptions): Server {
-  const server = new Server(
-    { name: "diatomic", title: "Diatomic", version, websiteUrl: "https://diatomic.app" },
-    {
-      capabilities: { tools: {} },
-      instructions:
-        "Diatomic's design tools and live preview. Before building UI, call project_context and read the closest pages and the docs that set rules, so new work reuses the project's components and patterns. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.",
-    },
-  );
-
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: tools.map((tool) => ({
-      name: tool.name,
-      title: tool.label,
-      description: tool.description,
-      inputSchema: { ...tool.parameters, type: "object" as const },
-      annotations: { title: tool.label, ...tool.annotations },
-    })),
-  }));
-
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const tool = tools.find((t) => t.name === request.params.name);
-    if (!tool) {
-      return {
-        content: [{ type: "text", text: `Unknown tool ${request.params.name}` }],
-        isError: true,
-      };
-    }
-    try {
-      const args = validateArguments(tool.parameters, request.params.arguments ?? {}, tool.name);
-      onToolCall?.({ tool: tool.name, args, done: false });
-      const result = await tool
-        .execute(`mcp-${extra.requestId}`, args, extra.signal)
-        .finally(() => onToolCall?.({ tool: tool.name, args, done: true }));
-      return {
-        content: result.content,
-        ...(isRecord(result.details) ? { structuredContent: result.details } : {}),
-        isError: result.isError === true,
-      };
-    } catch (error) {
-      return {
-        content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-        isError: true,
-      };
-    }
-  });
-
-  return server;
-}
+export { createDiatomicMcpServer, type DiatomicMcpOptions } from "./mcp-core.js";
 
 /** Serve over stdin and stdout until the client disconnects. */
 export async function serveStdio(options: DiatomicMcpOptions): Promise<void> {
@@ -164,8 +98,4 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
     if (raw.length > MAX_BODY) throw new Error("Request body too large");
   }
   return JSON.parse(raw);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import worker from "./worker.js";
+
+const env = {};
+const post = (body: unknown, headers: Record<string, string> = {}) =>
+  worker.fetch(
+    new Request("https://mcp.diatomic.app/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    }),
+    env,
+  );
+
+describe("hosted MCP worker", () => {
+  it("lists only the stateless design tools, all read-only", async () => {
+    const res = await post({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+    expect(res.status).toBe(200);
+    const { result } = (await res.json()) as {
+      result: { tools: Array<{ name: string; annotations: Record<string, unknown> }> };
+    };
+    expect(result.tools.map((t) => t.name)).toEqual([
+      "design_scale",
+      "component_render",
+      "component_check",
+      "design_export",
+    ]);
+    for (const t of result.tools) {
+      expect(t.annotations).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    }
+  });
+
+  it("runs a tool", async () => {
+    const res = await post({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: {
+        name: "component_check",
+        arguments: { spec: { name: "Save", kind: "button", label: "Save" } },
+      },
+    });
+    const { result } = (await res.json()) as {
+      result: { isError: boolean; structuredContent: { passes: boolean } };
+    };
+    expect(result.isError).toBe(false);
+    expect(typeof result.structuredContent.passes).toBe("boolean");
+  });
+
+  it("serves health, the OpenAI challenge when set, and CORS", async () => {
+    expect((await worker.fetch(new Request("https://x/healthz"), env)).status).toBe(200);
+    expect(
+      (await worker.fetch(new Request("https://x/.well-known/openai-apps-challenge"), env)).status,
+    ).toBe(404);
+    const challenge = await worker.fetch(
+      new Request("https://x/.well-known/openai-apps-challenge"),
+      { OPENAI_APPS_CHALLENGE: "tok" },
+    );
+    expect(await challenge.text()).toBe("tok");
+    const pre = await worker.fetch(new Request("https://x/mcp", { method: "OPTIONS" }), env);
+    expect(pre.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
+  it("rate limits by IP", async () => {
+    const limited = await worker.fetch(
+      new Request("https://x/mcp", { method: "POST", body: "{}" }),
+      { LIMITER: { limit: async () => ({ success: false }) } },
+    );
+    expect(limited.status).toBe(429);
+  });
+});

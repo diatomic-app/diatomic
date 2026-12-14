@@ -5,10 +5,10 @@
  */
 
 import { type Instance, instancesOf } from "./render.js";
-import { type Thresholds, WCAG_AA } from "./rule-sets.js";
 import { contrastRatio } from "./rules/index.js";
 import type { NormalizedSpec } from "./spec.js";
 import type { Tokens } from "./theme.js";
+import { type Thresholds, WCAG_AA } from "./thresholds.js";
 
 export type Rule =
   "text-contrast" | "ui-contrast" | "focus-visible" | "target-size" | "accessible-name";

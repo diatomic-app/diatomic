@@ -1,6 +1,6 @@
-import { spacingScale, typeScale } from "@diatomic-app/design";
+import { spacingScale, typeScale } from "@diatomic-app/design/core";
 import type { AgentTool } from "../types.js";
-import { text } from "./paths.js";
+import { text } from "./text.js";
 
 /** Diatomic's first design tool: the rule engine's spacing and type scales. */
 export function createDesignScaleTool(): AgentTool<{
