@@ -106,6 +106,8 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     timer = window.setTimeout(report, 60);
   };
   later();
+  // Double-clicking a frame's content focuses the frame on the canvas, as on its title.
+  document.addEventListener("dblclick", () => parent.postMessage({ type: "diatomic:focus" }, "*"));
   window.addEventListener("load", later);
   new ResizeObserver(later).observe(root);
 }

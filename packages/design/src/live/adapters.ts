@@ -30,6 +30,8 @@ export interface EntryContext {
   css: string[];
   /** URL of the app layout to render a page in, when the frame asks for it. */
   shell?: string;
+  /** URL of the project's frame wrapper (its providers), when it has one. */
+  preview?: string;
   /** Where the stubbed routers say the frame is (the first example's route). */
   route?: Record<string, unknown>;
 }
@@ -41,6 +43,8 @@ export interface LiveAdapter {
   jsx?: boolean;
   /** Vite plugins that compile this framework's components. */
   plugins(): Promise<Plugin[]>;
+  /** Packages that must resolve to one copy for the whole frame. */
+  dedupe?: string[];
   /** Import aliases the framework's app would set up (Nuxt's "~"). */
   aliases?(project: ProjectInfo): Alias[];
   /** Packages to pre-bundle, so CommonJS packages load as ES modules in the browser. */
@@ -58,13 +62,17 @@ function loadAndMount(ctx: EntryContext, mount: string): string {
   const shell = ctx.shell
     ? `import(${j(ctx.shell)}).catch((e) => ({ __failed: String((e && e.message) || e) }))`
     : "Promise.resolve(undefined)";
+  // The wrapper loads before the target, so its providers and global CSS are in place.
+  const preview = ctx.preview
+    ? `import(${j(ctx.preview)}).catch((e) => ({ __failed: String((e && e.message) || e) }))`
+    : "Promise.resolve(undefined)";
   return [
     ...ctx.css.map((url) => `import ${j(url)};`),
     `import { failed } from ${j(ctx.module("frame-core"))};`,
     // Before the component loads: the stubbed routers read it.
     `globalThis.__diatomicRoute = ${j(ctx.route ?? {})};`,
-    `Promise.all([import(${j(ctx.target)}), ${shell}]).then(`,
-    `  ([target, shell]) => ${mount}({ ...${j(ctx.config)}, ${key}: target, ...(shell ? { shell } : {}) }),`,
+    `${preview}.then((preview) => Promise.all([import(${j(ctx.target)}), ${shell}, preview])).then(`,
+    `  ([target, shell, preview]) => ${mount}({ ...${j(ctx.config)}, ${key}: target, ...(shell ? { shell } : {}), ...(preview ? { preview } : {}) }),`,
     `  (error) => failed(error, ${j(ctx.target)}),`,
     ");",
   ].join("\n");
@@ -121,6 +129,7 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
       return react();
     },
     optimize: ["react", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"],
+    dedupe: ["react", "react-dom"],
     entry(ctx) {
       return [
         'import * as React from "react";',

@@ -583,9 +583,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let replaceTimer = 0;
   window.addEventListener("message", (e) => {
     const msg = e.data;
-    if (!msg || msg.type !== "diatomic:frame") return;
+    if (!msg || (msg.type !== "diatomic:frame" && msg.type !== "diatomic:focus")) return;
     const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
     if (!iframe) return;
+    if (msg.type === "diatomic:focus") { select(iframe.closest(".frame").dataset.slug, true); return; }
     iframe.style.height = Math.max(40, Math.min(4000, msg.height || 0)) + "px";
     iframe.style.width = Math.max(240, Math.min(2400, (msg.width || 0) + 2)) + "px";
     const frame = iframe.closest(".frame");
@@ -616,8 +617,25 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     let total = Number(st.dataset.specErrors || 0);
     for (const list of liveFindings.values()) total += list.length;
     const rest = Array.from(st.querySelectorAll(".err")).map((e) => " · " + e.outerHTML).join("");
-    st.innerHTML = (total ? "<b class=count>" + total + "</b> " + (total === 1 ? "problem" : "problems") : "✓ No problems found") + rest;
+    st.innerHTML = (total
+      ? "<button type=button class=problems data-next-problem title='Show the next frame with problems'><b class=count>" + total + "</b> " + (total === 1 ? "problem" : "problems") + "</button>"
+      : "✓ No problems found") + rest;
   }
+
+  // The problem count steps through the frames that have problems, one per click.
+  let problemIndex = -1;
+  function nextProblem() {
+    const withProblems = frames().filter((f) =>
+      (liveFindings.get(f.dataset.slug) || []).length > 0 ||
+      Number((f.querySelector("[data-live-count]") || {}).textContent || 0) > 0 ||
+      f.querySelector(".frame-title .count:not([hidden])"));
+    if (!withProblems.length) return;
+    problemIndex = (problemIndex + 1) % withProblems.length;
+    select(withProblems[problemIndex].dataset.slug, true);
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest("[data-next-problem]")) nextProblem();
+  });
 
   // ---- Live editing --------------------------------------------------------------------------
   // Frames the agent is changing, or whose files just changed, light up in the agent's colour.
@@ -700,7 +718,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
   canvas.addEventListener("dblclick", (e) => {
     const frame = e.target.closest(".frame");
-    if (frame && e.target.closest(".frame-title")) select(frame.dataset.slug, true);
+    if (frame) select(frame.dataset.slug, true);
   });
   $("#inspector").addEventListener("input", onInspectorInput);
   $("#inspector").addEventListener("change", (e) => { if (e.target.tagName === "SELECT" || e.target.type === "checkbox") onInspectorInput(e); });

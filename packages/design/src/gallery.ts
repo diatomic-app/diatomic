@@ -293,7 +293,7 @@ export function renderGallery(
   const componentCss = ws.components
     .flatMap((comp) => (comp.spec ? [exportComponentCss(comp.spec, t)] : []))
     .join("\n");
-  const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${[...ws.fileErrors, ...(options.frameError ? [options.frameError] : [])].map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
+  const status = `${total ? `<button type="button" class="problems" data-next-problem title="Show the next frame with problems"><b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}</button>` : "✓ No accessibility problems"}${[...ws.fileErrors, ...(options.frameError ? [options.frameError] : [])].map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
   // Layout and comments as data for the script. resolveTheme keeps fontFamily free of markup, so
   // it goes into the CSS as is. "<" is escaped so the JSON can't close its tag.
   const specs = Object.fromEntries(
@@ -400,6 +400,9 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .menu{position:fixed;z-index:5;min-width:190px;background:#1e1f22;color:#fff;border-radius:8px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
 #toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
 .count[hidden]{display:none}
+.problems{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-radius:12px;color:inherit}
+.problems:hover{background:rgba(0,0,0,.06)}
+.problems:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .agent-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;border-radius:999px;background:#9b6bff1f;color:#6d3fe0;font-weight:600;font-size:12px}.agent-pill[hidden]{display:none}
 .agent-pill i{width:7px;height:7px;border-radius:50%;background:#9b6bff;animation:dt-pulse 1s ease-in-out infinite}
 @keyframes dt-pulse{50%{opacity:.35;transform:scale(.8)}}

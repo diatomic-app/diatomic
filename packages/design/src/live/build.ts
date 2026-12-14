@@ -24,6 +24,11 @@ export interface LiveBuild {
    * written as "src/App.vue?vue&type=style&index=0&lang.scss".
    */
   styles: string[];
+  /**
+   * The file that wraps every frame in the app's providers, relative to the project:
+   * diatomic/preview.tsx (Diatomic's own), else .storybook/preview.tsx (Storybook's). React only.
+   */
+  preview?: string;
   /** The project's own color tokens, as written, for the Library panel. */
   colors: { name: string; value: string; hex: string; file: string }[];
   /**
@@ -273,20 +278,32 @@ export function shellFor(
   return undefined;
 }
 
+/**
+ * The package.json of a package the project can import, found the way Node looks: in
+ * node_modules folders from the project up. Not through require, which also looks in NODE_PATH
+ * (set by pnpm for its scripts) and fails for packages that don't export package.json.
+ */
+function packageJsonOf(project: string, name: string): string | undefined {
+  let dir = project;
+  for (;;) {
+    const file = join(dir, "node_modules", name, "package.json");
+    if (existsSync(file)) return file;
+    const up = dirname(dir);
+    if (up === dir) return undefined;
+    dir = up;
+  }
+}
+
 /** Whether a package is installed where the project can import it. */
 export function installed(project: string, name: string): boolean {
-  try {
-    createRequire(join(project, "package.json")).resolve(`${name}/package.json`);
-    return true;
-  } catch {
-    return existsSync(join(project, "node_modules", name));
-  }
+  return packageJsonOf(project, name) !== undefined;
 }
 
 /** The major version of an installed package, if it can be read. */
 export function installedMajor(project: string, name: string): number | undefined {
   try {
-    const file = createRequire(join(project, "package.json")).resolve(`${name}/package.json`);
+    const file = packageJsonOf(project, name);
+    if (!file) return undefined;
     const version = (JSON.parse(readFileSync(file, "utf8")) as { version?: string }).version;
     const major = Number.parseInt(version ?? "", 10);
     return Number.isNaN(major) ? undefined : major;
@@ -350,13 +367,32 @@ export async function indexLive(
   }
   const cssEntry = await findCssEntry(scan);
   const styles = await globalStyles(project, cssEntry);
+  const preview = jsx === "react" ? previewFile(project) : undefined;
   const version = hash(
     JSON.stringify([
       components.map((c) => [c.slug, c.file, c.stories, c.props, c.error, c.shell, c.examples]),
       styles,
+      preview,
     ]),
   );
-  return { components, colors, ...(cssEntry ? { cssEntry } : {}), styles, version };
+  return {
+    components,
+    colors,
+    ...(cssEntry ? { cssEntry } : {}),
+    styles,
+    ...(preview ? { preview } : {}),
+    version,
+  };
+}
+
+/** Where a project's frame wrapper can live, in the order they're looked for. */
+export const PREVIEW_FILES = ["diatomic", ".storybook"].flatMap((dir) =>
+  ["tsx", "jsx", "ts", "js"].map((ext) => `${dir}/preview.${ext}`),
+);
+
+/** The project's frame wrapper, if it has one (see LiveBuild.preview). */
+export function previewFile(project: string): string | undefined {
+  return PREVIEW_FILES.find((f) => existsSync(join(project, f)));
 }
 
 /** A short, stable hash (FNV-1a), for frame addresses and cache folders. */

@@ -40,6 +40,71 @@ export interface MountConfig {
   router?: string;
   /** Saved example data: rendered instead of the guessed variants (or the page's props). */
   examples?: FrameExample[];
+  /**
+   * The project's frame wrapper: diatomic/preview.tsx or .storybook/preview.tsx. Its default
+   * export (a component taking children) and its Storybook-style `decorators` wrap the frame,
+   * so components that need the app's providers (theme, router, data) render on their own.
+   */
+  preview?: PreviewModule;
+}
+
+export interface PreviewModule {
+  default?: unknown;
+  decorators?: unknown;
+  /** Set when the wrapper itself failed to load. */
+  __failed?: string;
+}
+
+/** Storybook's decorator shape, loosely: (Story, context) => element. */
+type Decorator = (story: AnyComponent, context: Record<string, unknown>) => unknown;
+
+/**
+ * Wrap a frame's content in the project's providers. Decorators apply as in Storybook: the
+ * first in the list sits closest to the content. Then the default export wraps all of them.
+ */
+export function wrapInPreview(
+  React: AnyReact,
+  content: () => unknown,
+  preview: PreviewModule | undefined,
+  context: Record<string, unknown>,
+): () => unknown {
+  if (!preview || preview.__failed) return content;
+  const decorators = Array.isArray(preview.decorators)
+    ? (preview.decorators.filter((d) => typeof d === "function") as Decorator[])
+    : typeof preview.decorators === "function"
+      ? [preview.decorators as Decorator]
+      : [];
+  let render = content;
+  for (const decorator of decorators) {
+    const inner = render;
+    const Story = () => inner();
+    render = () => decorator(Story, { args: {}, globals: {}, parameters: {}, ...context });
+  }
+  const Wrapper = preview.default;
+  if (typeof Wrapper === "function" || (Wrapper && typeof Wrapper === "object")) {
+    const inner = render;
+    render = () => React.createElement(Wrapper, null, inner());
+  }
+  // As a component, so decorators that use hooks follow React's rules.
+  const Framed = () => render();
+  return () => React.createElement(Framed);
+}
+
+/** Errors that mean a component needs one of the app's providers around it. */
+const NEEDS_PROVIDER =
+  /provider|must be (used )?(inside|within)|outside (of )?(a|the)?\s*<?\w*(router|provider)|reading 'use|No QueryClient|in the context of a <Router>|useNavigate\(\) may be used only/i;
+
+/** What to do when a component needs the app's providers. */
+export function providerHint(message: string, hasPreview: boolean): string | undefined {
+  if (!NEEDS_PROVIDER.test(message)) return undefined;
+  return hasPreview
+    ? "This component needs a provider that diatomic/preview.tsx doesn't add yet. Add it there."
+    : "This component needs one of your app's providers. Add diatomic/preview.tsx that wraps children in them (theme, router, data), or ask your agent to write it.";
+}
+
+/** Why the wrapper didn't load, said as a note on every frame. */
+export function previewFailed(reason: string): string {
+  return `The frame wrapper didn't load (${reason}), so frames render without the app's providers.`;
 }
 
 interface Example {
@@ -143,7 +208,11 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
       if (!self.state.bare) {
         self.setState({ error: null, bare: true });
         if (self.props.shell) notes.push(shellFallback(error.message));
-      } else errors.push(`${self.props.title}: ${error.message}`);
+      } else {
+        errors.push(`${self.props.title}: ${error.message}`);
+        const hint = providerHint(error.message, Boolean(config.preview));
+        if (hint && !notes.includes(hint)) notes.push(hint);
+      }
     }
     render() {
       // biome-ignore lint/suspicious/noExplicitAny: React class component.
@@ -181,7 +250,9 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
             children: Shell ? true : null,
           })
         : React.createElement("pre", { className: "dt-error" }, "This page has no default export");
-    ReactDOM.createRoot(root).render(React.createElement("div", { className: "dt-page" }, content));
+    if (config.preview?.__failed) notes.push(previewFailed(config.preview.__failed));
+    const page = wrapInPreview(React, () => content, config.preview, { title: config.label });
+    ReactDOM.createRoot(root).render(React.createElement("div", { className: "dt-page" }, page()));
     startReporting(root, errors, notes);
     return;
   }
@@ -233,7 +304,9 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
           ),
         ),
   );
-  ReactDOM.createRoot(root).render(tree);
+  if (config.preview?.__failed) notes.push(previewFailed(config.preview.__failed));
+  const framed = wrapInPreview(React, () => tree, config.preview, { title: config.label });
+  ReactDOM.createRoot(root).render(framed());
 
-  startReporting(root, errors);
+  startReporting(root, errors, notes);
 }

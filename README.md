@@ -50,6 +50,28 @@ While the agent changes a component, its frame lights up in the agent's colour a
 
 Frames run in a sandbox with your app's background, and each one checks its text contrast against WCAG 2.2 AA after it renders. Components that need content to show anything (a Dialog, a Card with no parts) say so; give them a story.
 
+Components that need your app's providers (a theme, a router, a data client) get them from `diatomic/preview.tsx`, a component that wraps every frame:
+
+```tsx
+// diatomic/preview.tsx
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { ThemeProvider } from "@/lib/theme";
+
+const client = new QueryClient();
+export default function Preview({ children }: { children: React.ReactNode }) {
+  return (
+    <QueryClientProvider client={client}>
+      <ThemeProvider>
+        <MemoryRouter>{children}</MemoryRouter>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+```
+
+A frame that fails for want of a provider says so, and your agent can write this file from your app's entry. Without one, a Storybook setup's `.storybook/preview` decorators are used. React only for now. The CSS plugins in your `vite.config` (such as Tailwind's `@tailwindcss/vite`) and its aliases are used too.
+
 This means the preview runs your project's code: Vite compiles your source, your PostCSS plugins run in Node, and your components run in the browser. Frames load from their own local port, apart from the preview page. Vite's cache goes in your temp folder, not your project. Install the project's dependencies first. Live rendering covers React (with Next.js pages), Vue 3 (with Nuxt pages), Svelte 5 (with SvelteKit pages), Solid 1 and Preact. A project renders one JSX framework: the one most of its components use.
 
 `diatomic import` reads design tokens from CSS variables (including Tailwind v4 `@theme` and shadcn/ui-style `--primary: 222 47% 11%`), `tailwind.config.*` colors, SCSS variables and DTCG `*.tokens.json` files, and saves them as the workspace theme in `diatomic/theme.json`. Components you design in Diatomic use it, so they match your project. In a folder with no components or tokens, you get a default theme and a few starter components to design from.
