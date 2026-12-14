@@ -15,19 +15,24 @@ diatomic preview</code></pre>
 <h2>What it renders</h2>
 <ul>
   <li>
-    <strong>Your components.</strong> Diatomic finds each React component file and bundles it with
-    your project's React using esbuild. Each one gets a frame showing every variant, read from
-    <code>cva</code> variants and TypeScript unions. If a component has Storybook stories next to it
-    (<code>button.stories.tsx</code>), the frame shows those instead.
+    <strong>Your components.</strong> Diatomic finds each React, Vue, Svelte, Solid or Preact
+    component file and serves it with Vite, using your project's own framework. Each one gets a
+    frame showing every variant, read from <code>cva</code> variants, TypeScript unions and Vue
+    prop validators. If a component has Storybook stories next to it
+    (<code>button.stories.tsx</code>), the frame shows those instead. Frames update in place, keeping
+    their state, as the source changes.
   </li>
   <li>
     <strong>Your CSS.</strong> Your global stylesheet (for example <code>app/globals.css</code>) is
-    built with your project's own PostCSS setup, so Tailwind works as it does in your app.
+    built with your project's own PostCSS setup, so Tailwind works as it does in your app. Path
+    aliases come from <code>tsconfig.json</code>.
   </li>
   <li>
-    <strong>Your pages.</strong> Next.js <code>app/</code> and <code>pages/</code> routes, or a
-    <code>routes/</code> folder, render whole at desktop width under <strong>Pages</strong>. Pages
-    that fetch data on the server or need a router show their error instead.
+    <strong>Your pages.</strong> Next.js <code>app/</code> and <code>pages/</code> routes, Nuxt
+    <code>pages/</code>, SvelteKit <code>src/routes/</code>, or a <code>routes/</code> folder,
+    render whole at desktop width under <strong>Pages</strong>. Router and app modules
+    (<code>next/navigation</code>, Nuxt's auto-imports, <code>$app/stores</code>) are stubbed so
+    pages render on their own; pages that fetch data on the server show their error instead.
   </li>
   <li>
     <strong>Components designed in Diatomic.</strong> JSON specs in
@@ -35,13 +40,17 @@ diatomic preview</code></pre>
   </li>
 </ul>
 <p>
-  A component that throws shows its error in its own frame, and nothing else breaks. Components that
+  A component that throws or doesn't compile shows its error in its own frame, and nothing else
+  breaks. Missing style tools (<code>sass</code>, <code>less</code>) and missing imports are said
+  plainly. Components that
   need content to show anything, such as a Dialog, say so: give them a story.
 </p>
 <p class="note">
-  The preview runs your project's code: esbuild reads your source, your PostCSS plugins run in
-  Node, and your components run in the browser. Install the project's dependencies first. Live
-  rendering is React only for now; Vue and Svelte components are listed but not rendered.
+  The preview runs your project's code: Vite compiles your source, your PostCSS plugins run in
+  Node, and your components run in the browser. Frames load from their own local port, apart from
+  the canvas, and Vite's cache goes in your temp folder. Install the project's dependencies first.
+  Supported: React, Vue 3, Svelte 5, Solid 1 and Preact 10+. A project renders one JSX framework,
+  the one most of its components use. Angular is planned.
 </p>
 
 <h2>Using the canvas</h2>

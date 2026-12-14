@@ -49,7 +49,7 @@ export interface LiveComponent {
 const STORY_EXT = [".stories.tsx", ".stories.jsx", ".stories.ts", ".stories.js"];
 
 /**
- * The component each React file is about (the export named like the file, else the first),
+ * The component each file is about (the export named like the file, else the first),
  * and the project's pages, each rendered whole from its default export.
  */
 export function liveComponents(

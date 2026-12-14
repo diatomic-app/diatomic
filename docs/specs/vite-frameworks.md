@@ -50,6 +50,20 @@ Move live rendering from esbuild to Vite, behind one framework adapter per frame
 | 5 | Solid and Preact | 2 |
 | 6 | Docs and changelog | 0, 3, 4, 5 |
 
+## Decisions made while building
+
+- Frames are served by Vite on their own local port, not inside the preview server: Vite keeps its default CORS and host checks, so other websites can't read the project's source, and frames can't reach the canvas's write API.
+- Svelte 5 only: Vite 8's Svelte plugin needs Svelte 5.46 or newer. Svelte 4 syntax still works on Svelte 5; a project on Svelte 4 is told so.
+- Solid 1 only, until Solid 2's Vite plugin leaves prerelease.
+- One JSX framework per project (React, Solid or Preact, the one most components use): their compilers all claim `.tsx`. Components of another JSX framework say so.
+- Preact runs through `preact/compat`, with the React frame runtime.
+- Nuxt's auto-imports are set as globals in Nuxt frames, and its auto-registered components are registered from `components/`.
+- The frame's own error endpoint (`/__diatomic/error`) gives a module's compile error, since Vite doesn't answer a failed module with its error in middleware mode.
+
+## Status
+
+All tickets shipped: 0 `f21ebaf`, focus fix `e571edb`, 1 `b3a4b88`, 2 `73fb6bd`, 3 `1480c59`, 4 `6f334dc`, 5 `3892f85`, 6 (this commit).
+
 ## Out of Scope
 
 - Angular (a later release).

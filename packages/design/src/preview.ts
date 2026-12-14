@@ -33,7 +33,7 @@ export interface PreviewOptions {
   /** Try the next ports when the port is taken. Default: 10. */
   portAttempts?: number;
   /**
-   * The project whose own components to render live from source (React for now). Default:
+   * The project whose own components to render live from source. Default:
    * the workspace's parent folder. Pass false to show only the workspace's specs.
    */
   project?: string | false;
