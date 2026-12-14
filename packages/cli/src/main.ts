@@ -4,8 +4,10 @@ import { resolve } from "node:path";
 import { workspaceRoot } from "@diatomic-app/design";
 import { HELP, HELP_ALL, parseArgs } from "./args.js";
 import { chat } from "./commands/chat.js";
+import { doctor } from "./commands/doctor.js";
 import { mcp } from "./commands/mcp.js";
 import { importCommand, preview } from "./commands/preview.js";
+import { setup } from "./commands/setup.js";
 import { clearApiKey, configPath } from "./config.js";
 import { loginFlow } from "./login.js";
 
@@ -49,6 +51,10 @@ async function main(): Promise<number> {
       return mcp(options, cwd, root, version());
     case "import":
       return importCommand(cwd, root);
+    case "setup":
+      return setup(cwd, options.agent, root);
+    case "doctor":
+      return doctor(cwd, { port: options.previewPort, host: options.host });
     case "preview":
       return preview(options, cwd, root);
     default:

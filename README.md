@@ -2,39 +2,44 @@
 
 [diatomic.app](https://diatomic.app)
 
-**A design harness.** Describe a UI idea, by text or (later) voice, and Diatomic renders it from a rule-based design system, checks it for accessibility problems, pins those problems to the canvas, and exports the result as a design library.
+**Prototype and check UI with your own agent, on your real components.** Diatomic renders your project's own components and pages from source, live in your browser, without building or running the whole app. You and your coding agent (Claude Code, Codex, OpenCode or any MCP client) explore, tweak and check them while you're still deciding, instead of waiting for the app to build or redrawing it in a design tool. Diatomic flags accessibility problems on the canvas and exports tokens when you want to hand off.
 
 Diatomic is to design what a coding agent harness is to code.
 
 **Why "Diatomic"?** A diatomic molecule is a pair of atoms. Here that pair is you and the agent, designing together. Atoms are also the smallest unit in atomic design, and that's where every Diatomic design starts.
 
-> **Status: pre-alpha.** Nothing is published yet. APIs will change. See [CHANGELOG.md](CHANGELOG.md).
+> **Status: alpha.** On npm as `@diatomic-app/cli`. APIs will change. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Try it
 
-Diatomic is a terminal chat with Claude that can design components, check them for accessibility, and show every variant and state live in your browser. It can also read, write and edit files and run commands.
+You need Node.js 22 or newer and an app whose dependencies are installed. In your app's folder:
 
-You need Node.js 22 or newer, pnpm 10 (`corepack enable`), and Anthropic credentials.
+```sh
+npx @diatomic-app/cli setup     # connects Diatomic to Claude Code, Codex or OpenCode here
+npx @diatomic-app/cli doctor    # checks this project can render, and says how to fix what can't
+npx @diatomic-app/cli preview   # opens the live preview on the component you changed last
+```
+
+`setup` finds the agents on your PATH (or name one: `setup claude`, `setup codex`, `setup opencode`, `setup all`) and adds Diatomic to that agent's project config: `.mcp.json` and a `.claude/skills/diatomic/SKILL.md` skill for Claude Code, `.codex/config.toml` for Codex (trusted projects only), `opencode.json` for OpenCode. It merges into files that are already there, and the skill is yours to change. Then start your agent in the same folder and ask, for example, "make the primary button feel more premium and show me in Diatomic". Your agent brings its own model, so Diatomic needs no API key.
+
+To install it instead of using npx: `npm install -g @diatomic-app/cli`, then `diatomic setup`.
+
+### Diatomic's own chat (optional)
+
+`diatomic` on its own is a terminal chat with Claude that has the same tools, plus reading, writing and editing files and running commands. It needs Anthropic credentials: on first run it walks you through creating an API key and saves it so only your user account can read it (`diatomic logout` removes it). An `ANTHROPIC_API_KEY` in the environment, or an `ant auth login` profile, works too. It uses Claude Opus 5.5 at high effort by default, billed to your Anthropic account, and every run prints its token count.
+
+Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a` to allow that tool for the rest of the session. `--yolo` skips the questions. File tools stay inside the folder you start in unless you pass `--allow-outside-cwd`. While the agent works, type to steer it; Ctrl+C stops the current step. `diatomic --help` shows the basics, and `diatomic --help-all` every option, including `--model` and `--effort`.
+
+### From a clone
 
 ```sh
 git clone https://github.com/diatomic-app/diatomic.git
 cd diatomic
 pnpm install && pnpm build
-
 alias diatomic="node $PWD/packages/cli/dist/main.js"
-
-cd ~/some/project
-diatomic                      # first run asks for an Anthropic API key, then chats here
-diatomic "what does this project do?"     # one prompt, then exit
 ```
 
-Once it's on npm, installing will be one command: `npm install -g @diatomic-app/cli`, or `npx @diatomic-app/cli` without installing.
-
-On first run Diatomic walks you through creating an Anthropic API key and saves it so only your user account can read it (`diatomic logout` removes it). An `ANTHROPIC_API_KEY` in the environment, or an `ant auth login` profile, works too.
-
-Diatomic asks before it writes a file or runs a command; answer `y`, `n`, or `a` to allow that tool for the rest of the session. `--yolo` skips the questions. File tools stay inside the folder you start in unless you pass `--allow-outside-cwd`. While the agent works, type to steer it; Ctrl+C stops the current step. `diatomic --help` shows the basics, and `diatomic --help-all` every option, including `--model` and `--effort`.
-
-It uses Claude Opus 5.5 at high effort by default, which is billed to your Anthropic account. Every run prints its token count.
+`diatomic setup` run from a clone points your agent at the clone's build instead of npm.
 
 ### See your components in the browser
 
@@ -84,20 +89,13 @@ Components designed in Diatomic itself are JSON specs in `diatomic/components/`,
 
 When you chat with `diatomic` in a folder that has a `diatomic/` workspace, the preview starts with it; otherwise it starts the first time the agent saves a component. `--no-preview`, `--no-open` and `--preview-port` change that.
 
-### Use Diatomic's tools from Claude Code
+### Use Diatomic's tools from any MCP client
 
-`diatomic mcp` serves Diatomic's tools over MCP (stdio), so Claude Code and other MCP clients can call them. It needs no Anthropic credentials, since the client brings its own model. After building:
-
-```sh
-claude mcp add diatomic -- node /path/to/diatomic/packages/cli/dist/main.js mcp
-claude mcp list               # diatomic should show "Connected"
-```
-
-Codex works the same way: `codex mcp add diatomic -- node /path/to/diatomic/packages/cli/dist/main.js mcp`.
+`diatomic setup` covers Claude Code, Codex and OpenCode. For another client, run `diatomic mcp` (or `npx -y @diatomic-app/cli mcp`) as a stdio MCP server in your project's folder. It needs no Anthropic credentials, since the client brings its own model. By hand, that's `claude mcp add diatomic -- npx -y @diatomic-app/cli mcp` or `codex mcp add diatomic -- npx -y @diatomic-app/cli mcp`.
 
 For remote clients, `diatomic mcp --http` serves the design tools over MCP's Streamable HTTP transport at `/mcp` (default port 3333, `GET /healthz` for health checks). File and shell tools are never served over HTTP. Every tool carries the `title`, `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations that Claude's and OpenAI's app directories require.
 
-Then ask Claude Code something like "make a danger button with diatomic and check it for accessibility". By default only the design tools are served: `design_scale`, `component_render`, `component_check` and `design_export`, plus `project_scan`, `project_context`, `project_import`, `component_list`, `component_save`, `comments_list`, `comment_reply` and `theme_set`, which work on the `diatomic/` folder of the directory you started in and open the live preview when something is saved (`--no-preview` turns that off). Over HTTP, only the first four are served. Add `--with-file-tools` to also serve `read`, `write`, `edit` and `bash`, which Claude Code doesn't need because it has its own.
+By default only the design tools are served: `design_scale`, `component_render`, `component_check` and `design_export`, plus `project_scan`, `project_context`, `project_import`, `component_list`, `component_save`, `comments_list`, `comment_reply` and `theme_set`, which work on the `diatomic/` folder of the directory you started in and open the live preview when something is saved (`--no-preview` turns that off). Over HTTP, only the first four are served. Add `--with-file-tools` to also serve `read`, `write`, `edit` and `bash`, which Claude Code doesn't need because it has its own.
 
 ## Core idea
 

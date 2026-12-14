@@ -34,6 +34,8 @@ export {
   scanProject,
   type TokenKind,
 } from "./infer.js";
+export { installed, PREVIEW_FILES, previewFile, unsupported } from "./live/build.js";
+export { projectViteExtras } from "./live/project-config.js";
 export { type PreviewOptions, type PreviewServer, startPreview } from "./preview.js";
 export {
   escapeHtml,

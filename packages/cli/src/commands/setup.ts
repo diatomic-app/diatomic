@@ -1,0 +1,202 @@
+/**
+ * `diatomic setup`: connect Diatomic to the coding agent you already use, in this project.
+ * Writes each agent's project config (merging, never replacing what's there) so the agent starts
+ * Diatomic's MCP server, plus a Claude Code skill that says how to use it. The files are plain
+ * and meant to be read and changed.
+ */
+
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
+import { setupWorkspace } from "@diatomic-app/design";
+import { summarizeImport } from "./preview.js";
+
+export const AGENTS = ["claude", "codex", "opencode"] as const;
+export type AgentName = (typeof AGENTS)[number];
+
+/** How an agent starts the server: npx, so nothing has to be installed globally. */
+export const SERVER_COMMAND = ["npx", "-y", "@diatomic-app/cli", "mcp"] as const;
+
+/**
+ * The command for this copy of Diatomic: npx when it came from npm, else this build (run from a
+ * clone), so a development build is what the agent starts.
+ */
+export function serverCommand(script = process.argv[1] ?? ""): string[] {
+  if (!script || /[\\/]node_modules[\\/]|[\\/]_npx[\\/]/.test(script)) return [...SERVER_COMMAND];
+  return ["node", script, "mcp"];
+}
+
+export interface SetupChange {
+  agent: AgentName;
+  file: string;
+  status: "added" | "already";
+}
+
+export const SKILL = `---
+name: diatomic
+description: Prototype, check and tweak UI components and pages with Diatomic's live preview. Use when designing or changing components, pages, theming, spacing, radius, shadows or motion in this project.
+---
+
+# Designing with Diatomic
+
+Diatomic renders this project's real components and pages from source in a live preview, so you
+and the person can see every change as you make it.
+
+1. Call \`project_context\` first. Read the pages closest to what you're building and the docs that
+   set rules, and reuse the project's components and tokens.
+2. Edit the component's source file. Its frame in the preview opens and updates by itself.
+3. If a frame says a component needs a provider (theme, router, data client), write
+   \`diatomic/preview.tsx\`: a default-export component that wraps \`children\` in the providers the
+   app's entry sets up, with an in-memory router and sample data instead of network calls.
+4. For components that need data, save examples with \`component_examples_save\`.
+5. Take spacing and type sizes from \`design_scale\` instead of inventing pixel values.
+6. Check \`comments_list\` for feedback left on the canvas, and answer with \`comment_reply\`.
+7. Fix the accessibility problems the preview reports (contrast, labels, target size).
+
+Change this file to fit how your team works.
+`;
+
+/** Which agents' commands are on the PATH. */
+export function detectAgents(): AgentName[] {
+  const which = process.platform === "win32" ? "where" : "which";
+  return AGENTS.filter((name) => {
+    try {
+      execFileSync(which, [name], { stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function readJson(file: string): Promise<Record<string, unknown>> {
+  if (!existsSync(file)) return {};
+  const text = await readFile(file, "utf8");
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error(`${file} isn't valid JSON, so it was left alone. Fix it and run setup again.`);
+  }
+}
+
+async function writeText(file: string, text: string): Promise<void> {
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, text, "utf8");
+}
+
+async function mergeJson(
+  file: string,
+  key: string,
+  entry: Record<string, unknown>,
+): Promise<"added" | "already"> {
+  const json = await readJson(file);
+  const servers = (json[key] ?? {}) as Record<string, unknown>;
+  if (servers.diatomic) return "already";
+  json[key] = { ...servers, diatomic: entry };
+  await writeText(file, `${JSON.stringify(json, null, 2)}\n`);
+  return "added";
+}
+
+/** Add Diatomic to one agent's project config. */
+export async function setupAgent(
+  project: string,
+  agent: AgentName,
+  server: string[] = [...SERVER_COMMAND],
+): Promise<SetupChange[]> {
+  const [command, ...args] = server;
+  const changes: SetupChange[] = [];
+  if (agent === "claude") {
+    const file = join(project, ".mcp.json");
+    changes.push({
+      agent,
+      file,
+      status: await mergeJson(file, "mcpServers", { command, args }),
+    });
+    const skill = join(project, ".claude", "skills", "diatomic", "SKILL.md");
+    if (existsSync(skill)) changes.push({ agent, file: skill, status: "already" });
+    else {
+      await writeText(skill, SKILL);
+      changes.push({ agent, file: skill, status: "added" });
+    }
+  } else if (agent === "opencode") {
+    const file = join(project, "opencode.json");
+    const status = await mergeJson(file, "mcp", {
+      type: "local",
+      command: server,
+      enabled: true,
+    });
+    if (status === "added") {
+      const json = await readJson(file);
+      if (!json.$schema) {
+        await writeText(
+          file,
+          `${JSON.stringify({ $schema: "https://opencode.ai/config.json", ...json }, null, 2)}\n`,
+        );
+      }
+    }
+    changes.push({ agent, file, status });
+  } else {
+    const file = join(project, ".codex", "config.toml");
+    const text = existsSync(file) ? await readFile(file, "utf8") : "";
+    if (/^\[mcp_servers\.diatomic\]/m.test(text)) changes.push({ agent, file, status: "already" });
+    else {
+      const block = `[mcp_servers.diatomic]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`;
+      await writeText(
+        file,
+        `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "\n" : ""}${block}`,
+      );
+      changes.push({ agent, file, status: "added" });
+    }
+  }
+  return changes;
+}
+
+const LABEL: Record<AgentName, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+};
+
+/** `diatomic setup [claude|codex|opencode|all]`. `root` is the diatomic/ workspace to create. */
+export async function setup(
+  project: string,
+  which: string | undefined,
+  root?: string,
+): Promise<number> {
+  const out = (line = "") => process.stdout.write(`${line}\n`);
+  let agents: AgentName[];
+  if (!which) {
+    agents = detectAgents();
+    if (!agents.length) {
+      out("No Claude Code, Codex or OpenCode found on your PATH.");
+      out("Name one to set it up anyway: diatomic setup claude (or codex, opencode, all).");
+      return 1;
+    }
+  } else if (which === "all") agents = [...AGENTS];
+  else if ((AGENTS as readonly string[]).includes(which)) agents = [which as AgentName];
+  else {
+    process.stderr.write(`Unknown agent ${which}. Use claude, codex, opencode or all.\n`);
+    return 2;
+  }
+  for (const agent of agents) {
+    const changes = await setupAgent(project, agent, serverCommand());
+    for (const c of changes)
+      out(
+        `${c.status === "added" ? "✓ Added Diatomic to" : "· Already set up in"} ${relative(project, c.file)} (${LABEL[agent]})`,
+      );
+  }
+  // The workspace, so the preview starts as soon as the agent starts Diatomic.
+  if (root) {
+    const ws = await setupWorkspace(project, root);
+    if (ws.imported) out(summarizeImport(ws.imported, project, root));
+  }
+  out();
+  out("Start your agent in this folder and ask it to design something, for example:");
+  out('  "Make the primary button feel more premium, and show me in Diatomic"');
+  out("The live preview opens at http://127.0.0.1:4800 when your agent starts Diatomic.");
+  if (agents.includes("codex"))
+    out("Codex only reads .codex/config.toml in projects you've marked as trusted.");
+  out("Run diatomic doctor if a component doesn't render.");
+  return 0;
+}

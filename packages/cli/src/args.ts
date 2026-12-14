@@ -20,6 +20,8 @@ export interface CliOptions {
   prompt?: string;
   /** diatomic preview <file or name>: the frame to show first. */
   focus?: string;
+  /** diatomic setup <agent>: claude, codex, opencode or all. */
+  agent?: string;
   model: string;
   effort: Effort;
   cwd: string;
@@ -31,8 +33,17 @@ export interface CliOptions {
   version: boolean;
 }
 
-export type Command = "chat" | "mcp" | "preview" | "import" | "login" | "logout";
-const COMMANDS: readonly Command[] = ["mcp", "preview", "import", "login", "logout"];
+export type Command =
+  "chat" | "mcp" | "preview" | "import" | "setup" | "doctor" | "login" | "logout";
+const COMMANDS: readonly Command[] = [
+  "mcp",
+  "preview",
+  "import",
+  "setup",
+  "doctor",
+  "login",
+  "logout",
+];
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 /** What `diatomic --help` shows: the few things most people need. */
@@ -41,6 +52,8 @@ export const HELP = `diatomic: design with an agent, previewed live in your brow
   diatomic              Chat with the agent in this folder
   diatomic "<prompt>"   Run one prompt and exit
   diatomic preview [file]  Open the live preview, on that component or page
+  diatomic setup        Use Diatomic from Claude Code, Codex or OpenCode in this project
+  diatomic doctor       Check this project can render in the preview
   diatomic mcp          Serve Diatomic to Claude Code, Codex or another MCP client
   diatomic login        Save your Anthropic API key
 
@@ -183,6 +196,9 @@ export function parseArgs(
   }
   if (options.command === "preview" && rest.length === 1 && options.prompt === undefined) {
     options.focus = rest.pop() as string;
+  }
+  if (options.command === "setup" && rest.length === 1 && options.prompt === undefined) {
+    options.agent = rest.pop() as string;
   }
   if (options.command !== "chat" && (rest.length > 0 || options.prompt !== undefined)) {
     throw new Error(`diatomic ${options.command} takes no prompt`);
