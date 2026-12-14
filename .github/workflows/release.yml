@@ -1,19 +1,30 @@
 name: Release
 
-# Publishes every package to npm when a version tag (v0.4.0) is pushed. Pushing the tag is the
-# go-ahead: nothing publishes from a branch or a merge. Needs an NPM_TOKEN repository secret.
+# 1. On main, when changesets are pending, opens (or updates) a "Version packages" pull request
+#    that applies them: new versions and changelogs. Merge it when you want a release.
+# 2. Publishing to npm only happens by hand: Actions > Release > Run workflow, with "publish"
+#    ticked, on main. It uses npm trusted publishing (OIDC), so no npm token is stored anywhere.
+#    Set it up once per package on npmjs.com: Settings > Trusted publishing > GitHub Actions,
+#    repository diatomic-app/diatomic, workflow release.yml.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the current versions to npm"
+        type: boolean
+        default: false
 
-permissions:
-  contents: read
-  id-token: write # npm provenance
+concurrency: release-${{ github.ref }}
 
 jobs:
-  publish:
+  version:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    environment: npm
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -21,10 +32,46 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Opens the pull request only; publishing is the manual job below.
+      - uses: changesets/action@v1
+        with:
+          version: pnpm version-packages
+          title: "chore(release): version packages"
+          commit: "chore(release): version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Trusted publishing needs npm 11.5 or newer.
+          node-version: 24
+          cache: pnpm
           registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@latest
       - run: pnpm install --frozen-lockfile
       - run: pnpm versions
       - run: pnpm lint && pnpm build && pnpm typecheck && pnpm test
-      - run: pnpm -r --filter "./packages/*" publish --access public --no-git-checks --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Refuse to publish with changesets still pending
+        run: |
+          if ls .changeset/*.md 2>/dev/null | grep -v README.md; then
+            echo "Merge the 'Version packages' pull request first."
+            exit 1
+          fi
+      - name: Publish
+        # Provenance needs a public repository.
+        run: pnpm -r --filter "./packages/*" publish --access public --no-git-checks ${{ github.event.repository.private == false && '--provenance' || '' }}
+      - name: Tag the release
+        run: |
+          version=$(node -p "require('./packages/cli/package.json').version")
+          git tag "v$version"
+          git push origin "v$version"
