@@ -8,7 +8,7 @@
  * runtime share one copy. Reporting to the canvas is shared with every framework (frame-core).
  */
 
-import { startReporting } from "./frame-core.js";
+import { type ShellModule, shellFallback, startReporting } from "./frame-core.js";
 
 // The few React shapes the runtime uses, kept loose so any React 17+ works.
 // biome-ignore lint/suspicious/noExplicitAny: React comes from the project, untyped here.
@@ -29,6 +29,10 @@ export interface MountConfig {
   label: string;
   /** A page: render the default export once, whole, at desktop width. */
   page?: boolean;
+  /** The app's layout to render the page in (Next.js app/layout or pages/_app). */
+  shell?: ShellModule;
+  /** Which router the page belongs to: pages/_app takes the page as `Component`. */
+  router?: string;
 }
 
 interface Example {
@@ -113,6 +117,7 @@ function examplesFromProps(
 export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig): void {
   const root = document.getElementById("root") as HTMLElement;
   const errors: string[] = [];
+  const notes: string[] = [];
 
   // One error boundary per example: a component that throws shows its error and nothing else
   // breaks. If it threw with children, it gets one more try without (inputs and the like).
@@ -128,8 +133,10 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
     componentDidCatch(error: Error) {
       // biome-ignore lint/suspicious/noExplicitAny: React class component state.
       const self = this as any;
-      if (!self.state.bare) self.setState({ error: null, bare: true });
-      else errors.push(`${self.props.title}: ${error.message}`);
+      if (!self.state.bare) {
+        self.setState({ error: null, bare: true });
+        if (self.props.shell) notes.push(shellFallback(error.message));
+      } else errors.push(`${self.props.title}: ${error.message}`);
     }
     render() {
       // biome-ignore lint/suspicious/noExplicitAny: React class component.
@@ -146,16 +153,28 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
   let problem = "";
   if (config.page) {
     const Page = config.module?.default;
+    const Shell = config.shell && !config.shell.__failed ? config.shell.default : undefined;
+    if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
+    // In its layout first; the Boundary retries the page alone if the layout throws.
+    const inShell = () =>
+      config.router === "next-pages"
+        ? React.createElement(Shell, { Component: Page, pageProps: {} })
+        : React.createElement(Shell, null, React.createElement(Page));
     const content =
       typeof Page === "function"
         ? React.createElement(Boundary, {
-            example: { title: config.label, render: () => React.createElement(Page) },
+            example: {
+              title: config.label,
+              render: (withShell: boolean) =>
+                withShell && Shell ? inShell() : React.createElement(Page),
+            },
             title: config.label,
-            children: null,
+            shell: Boolean(Shell),
+            children: Shell ? true : null,
           })
         : React.createElement("pre", { className: "dt-error" }, "This page has no default export");
     ReactDOM.createRoot(root).render(React.createElement("div", { className: "dt-page" }, content));
-    startReporting(root, errors);
+    startReporting(root, errors, notes);
     return;
   }
   if (config.stories) {

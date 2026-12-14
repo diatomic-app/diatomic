@@ -4,7 +4,7 @@
  * and reports to the canvas (frame-core).
  */
 
-import { startReporting } from "./frame-core.js";
+import { type ShellModule, shellFallback, startReporting } from "./frame-core.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: Svelte comes from the project, untyped here.
 type AnySvelte = any;
@@ -16,6 +16,8 @@ export interface SvelteMountConfig {
   stories?: Record<string, unknown>;
   label: string;
   page?: boolean;
+  /** The app's root +layout.svelte to render the page in. */
+  shell?: ShellModule;
 }
 
 interface Example {
@@ -58,9 +60,28 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
     const page = el("div", "dt-page");
     root.replaceChildren(page);
     const Page = config.module?.default;
-    if (Page) render(page, config.label, Page, { data: {}, form: null, params: {} });
-    else page.append(el("pre", "dt-error", "This page has no default export"));
-    startReporting(root, errors);
+    const props = { data: {}, form: null, params: {} };
+    const notes: string[] = [];
+    const Layout = config.shell && !config.shell.__failed ? config.shell.default : undefined;
+    if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
+    if (!Page) page.append(el("pre", "dt-error", "This page has no default export"));
+    else if (Layout) {
+      // The layout renders the page where it renders {@render children()}.
+      const children = Svelte.createRawSnippet(() => ({
+        render: () => "<div></div>",
+        setup: (node: HTMLElement) => {
+          render(node, config.label, Page, props);
+        },
+      }));
+      try {
+        Svelte.mount(Layout, { target: page, props: { ...props, children } });
+      } catch (error) {
+        page.replaceChildren();
+        notes.push(shellFallback((error as Error).message));
+        render(page, config.label, Page, props);
+      }
+    } else render(page, config.label, Page, props);
+    startReporting(root, errors, notes);
     return;
   }
 

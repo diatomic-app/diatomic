@@ -28,6 +28,8 @@ export interface EntryContext {
   config: Record<string, unknown>;
   /** URLs of the project's global stylesheets, in order. */
   css: string[];
+  /** URL of the app layout to render a page in, when the frame asks for it. */
+  shell?: string;
 }
 
 export interface LiveAdapter {
@@ -50,11 +52,15 @@ const j = JSON.stringify;
 /** Load the target and mount it, or show why it can't load. Shared by every adapter. */
 function loadAndMount(ctx: EntryContext, mount: string): string {
   const key = ctx.stories ? "stories" : "module";
+  // A layout that doesn't load isn't fatal: the page shows alone, with a note.
+  const shell = ctx.shell
+    ? `import(${j(ctx.shell)}).catch((e) => ({ __failed: String((e && e.message) || e) }))`
+    : "Promise.resolve(undefined)";
   return [
     ...ctx.css.map((url) => `import ${j(url)};`),
     `import { failed } from ${j(ctx.module("frame-core"))};`,
-    `import(${j(ctx.target)}).then(`,
-    `  (target) => ${mount}({ ...${j(ctx.config)}, ${key}: target }),`,
+    `Promise.all([import(${j(ctx.target)}), ${shell}]).then(`,
+    `  ([target, shell]) => ${mount}({ ...${j(ctx.config)}, ${key}: target, ...(shell ? { shell } : {}) }),`,
     `  (error) => failed(error, ${j(ctx.target)}),`,
     ");",
   ].join("\n");

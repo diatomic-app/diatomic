@@ -15,6 +15,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let layout = data.layout;
   let comments = data.comments;
   if (!layout.expanded) layout.expanded = [];
+  if (!layout.shells) layout.shells = [];
   let commenting = false;
   let draft = null;
   let openThread = "";
@@ -365,9 +366,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   function frameMenu(slug, clientX, clientY, point) {
     const expanded = layout.expanded.indexOf(slug) >= 0;
+    const frame = frames().find((f) => f.dataset.slug === slug);
     select(slug);
-    openMenu([
-      { label: expanded ? "Show live components" : "Show all states", run: () => toggleExpanded(slug) },
+    const items = [];
+    // A page with an app layout can show inside it; a spec component can show all its states.
+    if (frame && frame.dataset.shell) {
+      const inShell = layout.shells.indexOf(slug) >= 0;
+      items.push({ label: inShell ? "Show page alone" : "Show in app layout", run: () => toggleShell(slug) });
+    } else if (!frame || !frame.classList.contains("app")) {
+      items.push({ label: expanded ? "Show live components" : "Show all states", run: () => toggleExpanded(slug) });
+    }
+    openMenu(items.concat([
       { label: "Zoom to frame", run: () => select(slug, true) },
       { label: "Comment here", run: () => {
         if (!point) return;
@@ -384,7 +393,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
           if (navigator.clipboard) navigator.clipboard.writeText(part);
         });
       } },
-    ], clientX, clientY);
+    ]), clientX, clientY);
+  }
+
+  function toggleShell(slug) {
+    const i = layout.shells.indexOf(slug);
+    if (i >= 0) layout.shells.splice(i, 1); else layout.shells.push(slug);
+    save();
   }
 
   function toggleExpanded(slug) {

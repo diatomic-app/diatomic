@@ -138,7 +138,9 @@ function liveFrame(
   build: LiveBuild,
   comments: Comment[],
   frames: { origin?: string; error?: string },
+  inShell = false,
 ): string {
+  const shell = inShell && Boolean(c.shell);
   const pins = comments
     .filter((x) => !x.resolved)
     .map(
@@ -151,8 +153,8 @@ function liveFrame(
   // The frame's own origin (another port) keeps it apart from this page and its write API.
   const body = error
     ? `<pre class="err">${escapeHtml(error)}</pre>`
-    : `<iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}`)}"></iframe><ol class="findings" data-live-findings></ol>`;
-  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span><b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
+    : `<iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe><ol class="findings" data-live-findings></ol>`;
+  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
 /**
@@ -273,6 +275,7 @@ export function renderGallery(
               ...(options.frameOrigin ? { origin: options.frameOrigin } : {}),
               ...(options.frameError ? { error: options.frameError } : {}),
             },
+            ws.layout.shells.includes(comp.slug),
           ),
         )
         .join("")
@@ -403,6 +406,7 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .frame.editing .frame-body{outline:2px solid #9b6bff;outline-offset:0;box-shadow:0 0 0 calc(6px * var(--inv,1)) #9b6bff2e;transition:box-shadow .2s}
 .frame.editing .frame-title{color:#6d3fe0}.frame.editing .frame-title::after{order:1;content:attr(data-edit-label);margin-left:6px;padding:1px 6px;border-radius:999px;background:#9b6bff;color:#fff;font-size:10px;font-weight:600}
 @media (prefers-reduced-motion:reduce){.agent-pill i{animation:none}}.frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;width:320px;height:120px;background:transparent}
+.frame[data-kind=page] .live-frame{width:1282px;height:800px}
 .frame.app .findings:empty{display:none}.frame.app pre.err{margin:12px;white-space:pre-wrap;max-width:480px;font:12px/1.4 ui-monospace,monospace}
 .menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px}.menu button:hover{background:#0d99ff}
 </style><style>

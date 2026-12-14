@@ -238,6 +238,23 @@ describe("frame errors", () => {
   });
 });
 
+describe("frame sizing", () => {
+  it("stops a component frame whose content is sized by the window", async () => {
+    const { BROWSER, resetStableHeight, stableHeight } = await import("./frame-core.js");
+    expect(BROWSER).toEqual({ width: 1280, height: 800 });
+    resetStableHeight();
+    // 100vh plus a 40px bar: each time the frame grows, the content grows as much.
+    expect(stableHeight(160, 120)).toBe(160);
+    expect(stableHeight(200, 160)).toBe(480);
+    expect(stableHeight(520, 480)).toBe(480);
+    resetStableHeight();
+    // Ordinary content keeps its own height as the frame fits it.
+    expect(stableHeight(300, 120)).toBe(300);
+    expect(stableHeight(300, 300)).toBe(300);
+    expect(stableHeight(320, 300)).toBe(320);
+  });
+});
+
 describe("global styles", () => {
   it("loads the styles the app shell and entry load, in order", async () => {
     const root = await project({
@@ -257,5 +274,63 @@ describe("global styles", () => {
       "src/App.vue?vue&type=style&index=0&lang.scss",
       "src/app.css",
     ]);
+  });
+});
+
+describe("pages in their app layout", () => {
+  it("finds each router's layout, and the canvas asks for it only when switched on", async () => {
+    const { shellFor } = await import("./build.js");
+    const root = await project({
+      "src/App.vue": "<template><RouterView /></template>",
+      "app/layout.tsx": "export default function L({ children }) { return children }",
+      "pages/_app.tsx": "export default function A({ Component }) { return <Component /> }",
+      "src/routes/+layout.svelte": "{@render children()}",
+    });
+    expect(shellFor(root, "vue", "nuxt")).toBe("src/App.vue");
+    expect(shellFor(root, "react", "next-app")).toBe("app/layout.tsx");
+    expect(shellFor(root, "react", "next-pages")).toBe("pages/_app.tsx");
+    expect(shellFor(root, "svelte", "sveltekit")).toBe("src/routes/+layout.svelte");
+    expect(shellFor(root, "react", "routes")).toBeUndefined();
+
+    const app = await project({
+      ...APP,
+      "src/app/layout.tsx": "export default function L({ children }) { return children }",
+    });
+    await initWorkspace(join(app, "diatomic"));
+    const preview = await startPreview({ root: join(app, "diatomic"), port: 0 });
+    const text = (url: string) =>
+      new Promise<string>((done) => {
+        get(url, (res) => {
+          let body = "";
+          res.on("data", (d) => {
+            body += d;
+          });
+          res.on("end", () => done(body));
+        });
+      });
+    try {
+      const before = await text(preview.url);
+      expect(before).toContain('data-shell="src/app/layout.tsx"');
+      expect(before).not.toMatch(/[?&;]shell=1/);
+      const { saveLayout } = await import("../workspace.js");
+      await saveLayout(join(app, "diatomic"), {
+        arrange: "grid",
+        frames: {},
+        expanded: [],
+        shells: ["page-home"],
+      });
+      const after = await text(preview.url);
+      expect(after).toMatch(/page-home\?v=\w+(&#38;|&amp;)shell=1/);
+      expect(after).toContain('<span class="tag">In layout</span>');
+      const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(after)?.[1];
+      expect(await text(`${origin}/__diatomic/frame/page-home?shell=1`)).toContain(
+        "/@diatomic/entry/page-home?shell",
+      );
+      const entry = await text(`${origin}/@diatomic/entry/page-home?shell`);
+      expect(entry).toContain("/src/app/layout.tsx");
+      expect(entry).toContain('"router":"next-app"');
+    } finally {
+      await preview.close();
+    }
   });
 });

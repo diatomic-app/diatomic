@@ -4,10 +4,45 @@
  * frame's size, findings and errors. Every framework's mount code calls startReporting.
  */
 
-/** Report now and whenever the frame's content changes size. `errors` may grow later. */
-export function startReporting(root: HTMLElement, errors: string[]): void {
+/**
+ * Report now and whenever the frame's content changes size. `errors` and `notes` (findings that
+ * aren't about the component, such as a layout that fell back) may grow later.
+ */
+/** The browser window a page frame shows, by default: a common desktop size. */
+export const BROWSER = { width: 1280, height: 800 };
+/** The height a component frame stops at when its content is sized by the window. */
+const COMPONENT_VIEWPORT = 480;
+
+let previous: { viewport: number; height: number } | undefined;
+let frozen: number | undefined;
+
+/**
+ * The height to give a component frame. Content sized by the window (height: 100vh) grows with
+ * the frame, so fitting the frame to it grows it again, without end: when the content grows by
+ * exactly as much as the frame did, stop at a fixed height.
+ */
+export function stableHeight(height: number, viewport = window.innerHeight): number {
+  if (frozen !== undefined) return frozen;
+  const loop =
+    previous !== undefined &&
+    viewport > previous.viewport &&
+    height > viewport - 2 &&
+    Math.abs(height - viewport - (previous.height - previous.viewport)) <= 1;
+  previous = { viewport, height };
+  if (!loop) return height;
+  frozen = Math.max(viewport, COMPONENT_VIEWPORT);
+  return frozen;
+}
+
+/** Forget the loop state (tests). */
+export function resetStableHeight(): void {
+  previous = undefined;
+  frozen = undefined;
+}
+
+export function startReporting(root: HTMLElement, errors: string[], notes: string[] = []): void {
   const report = () => {
-    const findings: string[] = [];
+    const findings: string[] = [...notes];
     for (const slot of Array.from(document.querySelectorAll<HTMLElement>(".dt-slot, .dt-page"))) {
       const box = slot.getBoundingClientRect();
       if (slot.childElementCount === 0 || box.height < 2)
@@ -17,12 +52,15 @@ export function startReporting(root: HTMLElement, errors: string[]): void {
     }
     findings.push(...contrastProblems(root));
     const grid = (root.firstElementChild ?? root).getBoundingClientRect();
+    // A page shows in a browser-sized window and scrolls inside it; a component frame fits its
+    // content.
+    const page = Boolean(root.querySelector(".dt-page"));
     parent.postMessage(
       {
         type: "diatomic:frame",
         // The content's own size: the page's would include the frame's current size.
-        height: Math.ceil(grid.height),
-        width: Math.ceil(grid.width),
+        height: page ? BROWSER.height : stableHeight(Math.ceil(grid.height)),
+        width: page ? BROWSER.width : Math.ceil(grid.width),
         findings: [...new Set(findings)],
         errors,
       },
@@ -37,6 +75,14 @@ export function startReporting(root: HTMLElement, errors: string[]): void {
   later();
   window.addEventListener("load", later);
   new ResizeObserver(later).observe(root);
+}
+
+/** A page's app layout, as the frame got it: its module, or why it didn't load. */
+export type ShellModule = Record<string, unknown> & { __failed?: string };
+
+/** The note a page shows when its layout couldn't be used. */
+export function shellFallback(reason: string): string {
+  return `The app layout didn't render (${reason}), so the page shows alone.`;
 }
 
 /** A build error, said plainly when it's a common one. */

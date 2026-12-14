@@ -80,8 +80,14 @@ describe("layout and comments on disk", () => {
       normalizeLayout({
         arrange: "spiral",
         frames: { ok: { x: 1.6, y: 2 }, "../x": { x: 1, y: 1 }, bad: { x: "1", y: 2 } },
+        shells: ["page-home", "../x", 3],
       }),
-    ).toEqual({ arrange: "grid", frames: { ok: { x: 2, y: 2 } }, expanded: [] });
+    ).toEqual({
+      arrange: "grid",
+      frames: { ok: { x: 2, y: 2 } },
+      expanded: [],
+      shells: ["page-home"],
+    });
   });
 
   it("adds, replies to and resolves comments", async () => {
@@ -148,6 +154,7 @@ describe("preview API", () => {
         arrange: "row",
         frames: { card: { x: 100, y: 50 } },
         expanded: [],
+        shells: [],
       });
 
       const made = await post(server.url, "/api/comments", {

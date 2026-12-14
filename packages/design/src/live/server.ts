@@ -63,7 +63,7 @@ const FRAME_STYLE = `html,body{margin:0}
 .dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
 .dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
 .dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
-.dt-page{width:1280px;min-height:200px}
+.dt-page{width:1280px;min-height:800px}
 .dt-error{margin:0;padding:12px;color:#b42318;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-width:440px}`;
 
 const ENTRY = "/@diatomic/entry/";
@@ -81,7 +81,12 @@ function errorPage(message: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${FRAME_STYLE}</style></head><body><div id="root"><pre class="dt-error">${text}</pre></div><script>parent.postMessage(${report}, "*")</script></body></html>`;
 }
 
-function entryFor(info: ProjectInfo, c: LiveComponent, build: LiveBuild): string | undefined {
+function entryFor(
+  info: ProjectInfo,
+  c: LiveComponent,
+  build: LiveBuild,
+  inShell = false,
+): string | undefined {
   const project = info.root;
   const adapter = LIVE_ADAPTERS[c.framework];
   if (!adapter || c.error) return undefined;
@@ -90,8 +95,9 @@ function entryFor(info: ProjectInfo, c: LiveComponent, build: LiveBuild): string
     module: (name) => frameModule(name),
     target: urlOf(project, c.stories ?? c.file),
     stories: Boolean(c.stories),
+    ...(inShell && c.shell ? { shell: urlOf(project, c.shell) } : {}),
     config: c.route
-      ? { name: "default", props: {}, label: c.route, page: true }
+      ? { name: "default", props: {}, label: c.route, page: true, router: c.router }
       : { name: c.name, props: c.props, label: humanize(c.name) },
     css: build.styles.map((s) => {
       const [file, query] = s.split("?");
@@ -127,11 +133,12 @@ function framesPlugin(
     },
     async load(id) {
       if (!id.startsWith(`\0${ENTRY}`)) return undefined;
-      const slug = id.slice(ENTRY.length + 1);
+      const [slug, query] = id.slice(ENTRY.length + 1).split("?");
       const build = await index();
       const c = build.components.find((x) => x.slug === slug);
       return (
-        (c && entryFor(info, c, build)) ?? `throw new Error(${JSON.stringify(`No frame ${slug}`)});`
+        (c && entryFor(info, c, build, query === "shell")) ??
+        `throw new Error(${JSON.stringify(`No frame ${slug}`)});`
       );
     },
     configureServer(server) {
@@ -162,7 +169,9 @@ function framesPlugin(
             res.end("Not found");
             return;
           }
-          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}"></script></body></html>`;
+          // ?shell=1: render the page inside the app's layout (the canvas's "Show in app layout").
+          const shell = /[?&]shell=1\b/.test(req.url ?? "") && c.shell ? "?shell" : "";
+          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}${shell}"></script></body></html>`;
           // The frame's own style goes in after Vite, so it never runs the project's PostCSS.
           const out = await server.transformIndexHtml(req.url ?? "/", html);
           res.end(out.replace("</head>", `<style>${FRAME_STYLE}</style></head>`));

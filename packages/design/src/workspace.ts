@@ -175,6 +175,8 @@ export interface Layout {
   frames: Record<string, { x: number; y: number }>;
   /** Components whose frame shows every state instead of live, clickable components. */
   expanded: string[];
+  /** Pages shown inside the app's layout or shell instead of alone. */
+  shells: string[];
 }
 
 export const ARRANGEMENTS = ["grid", "row", "column"] as const;
@@ -202,10 +204,11 @@ export function normalizeLayout(input: unknown): Layout {
       }
     }
   }
-  const expanded = Array.isArray(raw.expanded)
-    ? [...new Set(raw.expanded.filter((x) => typeof x === "string" && /^[a-z0-9-]{1,60}$/.test(x)))]
-    : [];
-  return { arrange, frames, expanded };
+  const slugs = (list: unknown) =>
+    Array.isArray(list)
+      ? [...new Set(list.filter((x) => typeof x === "string" && /^[a-z0-9-]{1,60}$/.test(x)))]
+      : [];
+  return { arrange, frames, expanded: slugs(raw.expanded), shells: slugs(raw.shells) };
 }
 
 /** The canvas layout. Throws if layout.json exists but is broken, rather than losing it. */

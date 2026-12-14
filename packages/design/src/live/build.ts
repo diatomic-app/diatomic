@@ -46,6 +46,10 @@ export interface LiveComponent {
   parts: string[];
   /** Set for a page: its route, e.g. "/settings". Pages render whole, at desktop width. */
   route?: string;
+  /** For a page: the router convention it was found by. */
+  router?: ProjectPage["router"];
+  /** For a page: the app layout or shell it can render inside, relative to the project. */
+  shell?: string;
   /** The framework that renders it. */
   framework: Framework;
   /** Why it can't be rendered, if it can't. */
@@ -115,6 +119,7 @@ export function liveComponents(
       props: {},
       parts: [],
       route: page.route,
+      router: page.router,
     });
   }
   return out;
@@ -235,6 +240,36 @@ export function jsxFrameworkOf(components: readonly { framework: Framework }[]):
   return JSX_FRAMEWORKS.reduce((best, f) => (count(f) > count(best) ? f : best), "react");
 }
 
+/** The app shell a page renders inside, by framework and router. */
+const SHELL_FILES: { when: (f: Framework, router?: string) => boolean; files: string[] }[] = [
+  { when: (_f, r) => r === "nuxt", files: ["app.vue", "app/app.vue"] },
+  // File-based Vue pages without Nuxt (unplugin-vue-router) render in src/App.vue.
+  { when: (f) => f === "vue", files: ["src/App.vue"] },
+  {
+    when: (_f, r) => r === "next-app",
+    files: ["app/layout.tsx", "app/layout.jsx", "src/app/layout.tsx", "src/app/layout.jsx"],
+  },
+  {
+    when: (_f, r) => r === "next-pages",
+    files: ["pages/_app.tsx", "pages/_app.jsx", "src/pages/_app.tsx", "src/pages/_app.jsx"],
+  },
+  { when: (_f, r) => r === "sveltekit", files: ["src/routes/+layout.svelte"] },
+];
+
+/** The app layout or shell a page can render inside, if the project has one. */
+export function shellFor(
+  project: string,
+  framework: Framework,
+  router?: string,
+): string | undefined {
+  for (const rule of SHELL_FILES)
+    if (rule.when(framework, router)) {
+      const file = rule.files.find((f) => existsSync(join(project, f)));
+      if (file) return file;
+    }
+  return undefined;
+}
+
 /** Whether a package is installed where the project can import it. */
 export function installed(project: string, name: string): boolean {
   try {
@@ -286,6 +321,10 @@ export async function indexLive(
     if (framework && ADAPTERS[framework].live) pages.push({ ...page, framework });
   }
   const components = liveComponents(scan, new Set(options.taken), pages);
+  for (const c of components) {
+    const shell = c.route ? shellFor(project, c.framework, c.router) : undefined;
+    if (shell) c.shell = shell;
+  }
   const jsx = jsxFrameworkOf(components);
   for (const c of components) {
     const why =
@@ -305,7 +344,10 @@ export async function indexLive(
   const cssEntry = await findCssEntry(scan);
   const styles = await globalStyles(project, cssEntry);
   const version = hash(
-    JSON.stringify([components.map((c) => [c.slug, c.file, c.stories, c.props, c.error]), styles]),
+    JSON.stringify([
+      components.map((c) => [c.slug, c.file, c.stories, c.props, c.error, c.shell]),
+      styles,
+    ]),
   );
   return { components, colors, ...(cssEntry ? { cssEntry } : {}), styles, version };
 }
