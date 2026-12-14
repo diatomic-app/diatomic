@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy policy · Diatomic</title>
+    <meta name="description" content="What Diatomic collects, how it is used and stored, and your choices." />
+    <meta name="theme-color" content="#0a0a0f" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="doc">
+      <a href="/" class="brand">
+        <span class="mark" aria-hidden="true"><i class="g"></i><i class="p"></i></span>
+        <span class="name">diatomic</span>
+      </a>
+      <h1>Privacy policy</h1>
+      <p class="updated">Last updated 14 December 2026</p>
+
+      <p>
+        Diatomic is free, open source software for designing with your own components. This policy
+        covers the Diatomic CLI and MCP server, the hosted Diatomic MCP server at
+        <code>mcp.diatomic.app</code>, and the websites <code>diatomic.app</code> and
+        <code>doc.diatomic.app</code>. The short version: Diatomic doesn't collect your code, your
+        designs or your prompts, and doesn't track you.
+      </p>
+
+      <h2>The CLI and the local MCP server</h2>
+      <ul>
+        <li>They run on your computer. Your project's files, the <code>diatomic/</code> workspace, the live preview and its comments stay there. Diatomic has no telemetry and sends nothing to us.</li>
+        <li>When you chat with Diatomic's own agent, your messages and the files it reads are sent to the model provider you configure (Anthropic by default), with your own API key, under that provider's terms and privacy policy. We never see them.</li>
+        <li>An API key you save with <code>diatomic login</code> is stored on your computer, readable only by your user account. <code>diatomic logout</code> deletes it.</li>
+        <li>When you use Diatomic through another agent (Claude, Codex, ChatGPT, OpenCode and others), that agent's provider handles your conversation under its own policy. Diatomic only answers the tool calls the agent makes.</li>
+        <li>Installing with npm contacts the npm registry, under npm's terms.</li>
+      </ul>
+
+      <h2>The hosted MCP server</h2>
+      <p>
+        The hosted server offers Diatomic's design tools, which compute results from the arguments
+        sent to them (a component spec, a theme, a color). It has no accounts and doesn't read
+        your files.
+      </p>
+      <ul>
+        <li><strong>What it receives:</strong> the tool name and arguments your agent sends, and standard request data such as the IP address and time.</li>
+        <li><strong>How it's used:</strong> only to answer that request. Tool arguments and results are not stored or logged.</li>
+        <li><strong>Logs:</strong> the time, tool name, response status and duration of each request, and a short-lived counter per IP address for rate limiting. Logs are kept for at most 30 days, then deleted.</li>
+        <li><strong>No cookies, profiles or advertising.</strong></li>
+      </ul>
+
+      <h2>The websites</h2>
+      <p>
+        <code>diatomic.app</code> and <code>doc.diatomic.app</code> are static pages. They set no
+        cookies, use no analytics and load nothing from third parties. Our host keeps standard
+        request logs, as described below.
+      </p>
+
+      <h2>Who we share data with</h2>
+      <p>
+        We don't sell or rent data, and we don't share it for advertising. The hosted server and
+        the websites run on Cloudflare, which processes requests on our behalf under its own
+        privacy policy. We'll disclose data only if the law requires it.
+      </p>
+
+      <h2>Your choices</h2>
+      <ul>
+        <li>Everything the CLI keeps is in your project's <code>diatomic/</code> folder and in Diatomic's config folder. Delete them to remove it.</li>
+        <li>You can use Diatomic entirely offline from us: run the MCP server locally instead of the hosted one.</li>
+        <li>To ask about, or ask us to delete, any log tied to you, email us at the address below.</li>
+      </ul>
+
+      <h2>Children</h2>
+      <p>Diatomic is a tool for designers and developers and isn't aimed at children under 13.</p>
+
+      <h2>Changes</h2>
+      <p>
+        If this policy changes, we'll update this page and its date. Material changes will also be
+        noted in the changelog.
+      </p>
+
+      <h2>Contact</h2>
+      <p>Questions about privacy: <a href="mailto:support@diatomic.app">support@diatomic.app</a>.</p>
+
+      <footer>
+        <a href="/">Home</a>
+        <a href="https://doc.diatomic.app">Docs</a>
+        <a href="/support">Support</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+      </footer>
+    </main>
+  </body>
+</html>
