@@ -26,8 +26,8 @@ export interface EntryContext {
   stories: boolean;
   /** What the mount code needs: export name, variant props, label, page. */
   config: Record<string, unknown>;
-  /** URL of the project's global stylesheet, if it has one. */
-  css?: string;
+  /** URLs of the project's global stylesheets, in order. */
+  css: string[];
 }
 
 export interface LiveAdapter {
@@ -51,7 +51,7 @@ const j = JSON.stringify;
 function loadAndMount(ctx: EntryContext, mount: string): string {
   const key = ctx.stories ? "stories" : "module";
   return [
-    ctx.css ? `import ${j(ctx.css)};` : "",
+    ...ctx.css.map((url) => `import ${j(url)};`),
     `import { failed } from ${j(ctx.module("frame-core"))};`,
     `import(${j(ctx.target)}).then(`,
     `  (target) => ${mount}({ ...${j(ctx.config)}, ${key}: target }),`,

@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join, relative, sep } from "node:path";
 import type { ProjectPage } from "../context.js";
 import { ADAPTERS, type Framework, frameworkDetector } from "../frameworks.js";
 import type { FoundComponent, ProjectScan } from "../infer.js";
@@ -17,6 +17,12 @@ export interface LiveBuild {
   components: LiveComponent[];
   /** The project's global CSS file, relative to the project, if one was found. */
   cssEntry?: string;
+  /**
+   * Every global stylesheet a frame loads, relative to the project, in order: the app shell's
+   * and entry file's style imports, then cssEntry. A Vue shell's own unscoped style block is
+   * written as "src/App.vue?vue&type=style&index=0&lang.scss".
+   */
+  styles: string[];
   /** The project's own color tokens, as written, for the Library panel. */
   colors: { name: string; value: string; hex: string; file: string }[];
   /**
@@ -116,6 +122,74 @@ export function liveComponents(
 
 const CSS_NAMES = ["globals.css", "global.css", "index.css", "app.css", "main.css", "styles.css"];
 const CSS_DIRS = ["", "src", "app", "src/app", "styles", "src/styles", "app/styles"];
+
+/** Files that load an app's global styles: its entry, root layout or shell component. */
+const SHELLS = [
+  "src/main.ts",
+  "src/main.js",
+  "src/main.tsx",
+  "src/main.jsx",
+  "src/index.ts",
+  "src/index.js",
+  "src/index.tsx",
+  "src/index.jsx",
+  "src/App.vue",
+  "app.vue",
+  "app/app.vue",
+  "src/App.svelte",
+  "src/routes/+layout.svelte",
+  "app/layout.tsx",
+  "app/layout.jsx",
+  "src/app/layout.tsx",
+  "src/app/layout.jsx",
+  "pages/_app.tsx",
+  "pages/_app.jsx",
+  "src/pages/_app.tsx",
+  "app/root.tsx",
+  "src/root.tsx",
+];
+const STYLE_FILE = /\.(css|scss|sass|less|pcss|styl)$/;
+
+/**
+ * The stylesheets the app itself loads globally: style imports in its entry, root layout and
+ * shell, and a Vue shell's unscoped <style> blocks, then the conventional cssEntry. Reads
+ * source only.
+ */
+export async function globalStyles(project: string, cssEntry?: string): Promise<string[]> {
+  const out: string[] = [];
+  const add = (file: string) => {
+    if (!out.includes(file)) out.push(file);
+  };
+  for (const shell of SHELLS) {
+    const text = await readFile(join(project, shell), "utf8").catch(() => undefined);
+    if (text === undefined) continue;
+    for (const m of text.matchAll(/^\s*import\s+(?:[\w*{}\s,]+\s+from\s+)?["']([^"']+)["']/gm)) {
+      const spec = m[1] as string;
+      if (!STYLE_FILE.test(spec.split("?")[0] as string)) continue;
+      // Relative and root-relative imports only; package styles come in with their components.
+      if (spec.startsWith("."))
+        add(
+          relative(project, join(project, dirname(shell), spec))
+            .split(sep)
+            .join("/"),
+        );
+      else if (spec.startsWith("/")) add(spec.slice(1));
+    }
+    if (shell.endsWith(".vue")) {
+      let index = 0;
+      for (const m of text.matchAll(/<style\b([^>]*)>/g)) {
+        const attrs = m[1] ?? "";
+        if (!/\bscoped\b|\bmodule\b/.test(attrs)) {
+          const lang = /\blang=["'](\w+)["']/.exec(attrs)?.[1] ?? "css";
+          add(`${shell}?vue&type=style&index=${index}&lang.${lang}`);
+        }
+        index++;
+      }
+    }
+  }
+  if (cssEntry) add(cssEntry);
+  return out;
+}
 
 /** The project's global stylesheet: the one that loads Tailwind, else a conventional name. */
 export async function findCssEntry(scan: ProjectScan): Promise<string | undefined> {
@@ -229,13 +303,11 @@ export async function indexLive(
     colors.push({ name: t.name, value: t.value, hex: t.resolved, file: t.file });
   }
   const cssEntry = await findCssEntry(scan);
+  const styles = await globalStyles(project, cssEntry);
   const version = hash(
-    JSON.stringify([
-      components.map((c) => [c.slug, c.file, c.stories, c.props, c.error]),
-      cssEntry,
-    ]),
+    JSON.stringify([components.map((c) => [c.slug, c.file, c.stories, c.props, c.error]), styles]),
   );
-  return { components, colors, ...(cssEntry ? { cssEntry } : {}), version };
+  return { components, colors, ...(cssEntry ? { cssEntry } : {}), styles, version };
 }
 
 /** A short, stable hash (FNV-1a), for frame addresses and cache folders. */

@@ -237,3 +237,25 @@ describe("frame errors", () => {
     expect(plainError("Unexpected token")).toBe("Unexpected token");
   });
 });
+
+describe("global styles", () => {
+  it("loads the styles the app shell and entry load, in order", async () => {
+    const root = await project({
+      "src/main.ts":
+        'import "./assets/reset.css";\nimport { createApp } from "vue";\nimport "/src/theme.scss";',
+      "src/App.vue":
+        '<template><RouterView /></template>\n<style lang="scss">@use "scss/style.scss";</style>\n<style scoped>.x{}</style>',
+      "src/routes/+layout.svelte": '<script>import "../app.css";</script><slot />',
+      "src/assets/reset.css": "",
+      "src/theme.scss": "",
+      "src/app.css": "",
+    });
+    const { globalStyles } = await import("./build.js");
+    expect(await globalStyles(root, "src/app.css")).toEqual([
+      "src/assets/reset.css",
+      "src/theme.scss",
+      "src/App.vue?vue&type=style&index=0&lang.scss",
+      "src/app.css",
+    ]);
+  });
+});

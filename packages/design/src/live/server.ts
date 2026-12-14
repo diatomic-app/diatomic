@@ -93,7 +93,10 @@ function entryFor(info: ProjectInfo, c: LiveComponent, build: LiveBuild): string
     config: c.route
       ? { name: "default", props: {}, label: c.route, page: true }
       : { name: c.name, props: c.props, label: humanize(c.name) },
-    ...(build.cssEntry ? { css: urlOf(project, build.cssEntry) } : {}),
+    css: build.styles.map((s) => {
+      const [file, query] = s.split("?");
+      return urlOf(project, file as string) + (query ? `?${query}` : "");
+    }),
   });
 }
 
