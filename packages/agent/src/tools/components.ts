@@ -31,6 +31,7 @@ import {
 } from "@diatomic-app/design";
 import type { AgentTool, ToolResult } from "../types.js";
 import { text } from "./paths.js";
+import { createSpecTools } from "./spec-tools.js";
 
 export interface DesignToolOptions {
   /** Workspace folder (…/diatomic). Without it, only the stateless tools are offered. */
@@ -102,99 +103,24 @@ async function savedSpec(options: DesignToolOptions, name: string) {
 }
 
 export function createComponentTools(options: DesignToolOptions = {}): AgentTool[] {
-  const specOrName = {
-    spec: { ...COMPONENT_SPEC_SCHEMA, description: "The component spec, inline" },
-    name: {
-      type: "string" as const,
-      description: "Name of a saved component, instead of an inline spec",
-    },
-    theme: { ...THEME_SCHEMA, description: "Theme to use instead of the workspace theme" },
-  };
-  const resolveSpec = async (args: { spec?: unknown; name?: string }) => {
-    if (args.spec) return normalizeSpec(args.spec);
-    if (args.name) return savedSpec(options, args.name);
-    throw new Error("Pass spec or name");
-  };
-
-  const tools: AgentTool<never>[] = [
-    {
-      name: "component_render",
-      label: "Render component",
-      description:
-        "Render a component spec in every variant and state with the theme. Returns HTML for each instance, the component's CSS, and any accessibility findings. Use it to check a design before saving it.",
-      annotations: READ_ONLY,
-      parameters: { type: "object", properties: specOrName, additionalProperties: false },
-      async execute(_id, args: { spec?: unknown; name?: string; theme?: Partial<Theme> }) {
-        const spec = await resolveSpec(args);
-        const tokens = tokensFor(await themeFor(options, args.theme));
-        const instances = instancesOf(spec, tokens).map((i) => ({
-          id: i.id,
-          html: renderInstance(spec, i, tokens),
-        }));
-        const result = {
-          component: spec.slug,
-          findings: checkComponent(spec, tokens, await rulesFor(options)),
-          css: exportComponentCss(spec, tokens),
-          instances,
-        };
-        return json(result, previewLine(options, spec.slug));
-      },
-    } as AgentTool<never>,
-    {
-      name: "component_check",
-      label: "Check accessibility",
-      description:
-        "Check a component for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2 AA, or stricter where the team's rule sets in diatomic/rules/ say so). Returns a list of findings, empty when it passes.",
-      annotations: READ_ONLY,
-      parameters: { type: "object", properties: specOrName, additionalProperties: false },
-      async execute(_id, args: { spec?: unknown; name?: string; theme?: Partial<Theme> }) {
-        const spec = await resolveSpec(args);
-        const findings = checkComponent(
-          spec,
-          tokensFor(await themeFor(options, args.theme)),
-          await rulesFor(options),
-        );
-        return json({
-          component: spec.slug,
-          passes: findings.every((f) => f.severity !== "error"),
-          findings,
-        });
-      },
-    } as AgentTool<never>,
-    {
-      name: "design_export",
-      label: "Export tokens",
-      description:
-        "Export the design tokens as DTCG JSON (tokens.json) and CSS custom properties (tokens.css), plus CSS for every saved component when there is a workspace.",
-      annotations: READ_ONLY,
-      parameters: {
-        type: "object",
-        properties: { theme: specOrName.theme },
-        additionalProperties: false,
-      },
-      async execute(_id, args: { theme?: Partial<Theme> }) {
-        const tokens = tokensFor(await themeFor(options, args.theme));
-        const files: Record<string, string> = {
-          "tokens.json": JSON.stringify(exportDtcg(tokens), null, 2),
-          "tokens.css": exportCssVariables(tokens),
-        };
-        if (options.workspace) {
-          const ws = await loadWorkspace(options.workspace);
-          files["components.css"] = ws.components
-            .flatMap((c) => (c.spec ? [exportComponentCss(c.spec, tokens)] : []))
-            .join("\n\n");
+  const tools: AgentTool<never>[] = createSpecTools({
+    theme: (inline) => themeFor(options, inline),
+    rules: () => rulesFor(options),
+    savedSpec: (name) => savedSpec(options, name),
+    previewLine: (slug) => previewLine(options, slug),
+    ...(options.workspace
+      ? {
+          extraFiles: async (tokens) => {
+            const ws = await loadWorkspace(options.workspace as string);
+            return {
+              "components.css": ws.components
+                .flatMap((c) => (c.spec ? [exportComponentCss(c.spec, tokens)] : []))
+                .join("\n\n"),
+            };
+          },
         }
-        return {
-          ...text(
-            Object.entries(files)
-              .map(([f, body]) => `--- ${f}\n${body}`)
-              .join("\n\n"),
-          ),
-          details: files,
-        };
-      },
-    } as AgentTool<never>,
-  ];
+      : {}),
+  }) as AgentTool<never>[];
 
   if (options.workspace) {
     const root = options.workspace;

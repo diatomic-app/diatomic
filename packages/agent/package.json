@@ -17,6 +17,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./design-tools": {
+      "types": "./dist/design-tools.d.ts",
+      "import": "./dist/design-tools.js"
     }
   },
   "files": [

@@ -1,0 +1,21 @@
+{
+  "name": "@diatomic-app/mcp-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The hosted Diatomic MCP server: the stateless design tools on Cloudflare Workers.",
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes wrangler@4 dev",
+    "check": "npx --yes wrangler@4 deploy --dry-run --outdir dist",
+    "deploy": "npx --yes wrangler@4 deploy",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@diatomic-app/agent": "workspace:*",
+    "@diatomic-app/cli": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

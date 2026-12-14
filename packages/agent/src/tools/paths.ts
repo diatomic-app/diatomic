@@ -23,6 +23,4 @@ export function resolvePath(path: string, options: ToolOptions = {}): string {
   return full;
 }
 
-export function text(value: string) {
-  return { content: [{ type: "text" as const, text: value }] };
-}
+export { text } from "./text.js";
