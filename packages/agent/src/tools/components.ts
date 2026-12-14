@@ -4,12 +4,14 @@ import {
   COMPONENT_SPEC_SCHEMA,
   checkComponent,
   describeContext,
+  describeDataNeeds,
   describeScan,
   type ExampleSet,
   exportComponentCss,
   exportCssVariables,
   exportDtcg,
   importProject,
+  inferDataNeeds,
   instancesOf,
   loadWorkspace,
   normalizeSpec,
@@ -284,10 +286,40 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         },
       } as AgentTool<never>,
       {
+        name: "component_data",
+        label: "Work out a component's data",
+        description:
+          "Before saving examples for a component or page, find the data it needs from the app's source: its props and their types, the route params and query values it reads, where it loads data from (fetch, query hooks, loaders, stores, data files, with a sample of each data file), and the props the app passes where it renders it. Returns a draft example to refine with real values and save with component_examples_save. Use it for every page and every component that shows app data, instead of guessing props. Reads files only; changes nothing.",
+        annotations: READ_ONLY,
+        parameters: {
+          type: "object",
+          properties: {
+            file: {
+              type: "string",
+              description:
+                "Component or page file, relative to the project root (e.g. src/components/Gallery.tsx).",
+            },
+            component: {
+              type: "string",
+              description: "Named export, if the component isn't the file's default export.",
+            },
+          },
+          required: ["file"],
+          additionalProperties: false,
+        },
+        async execute(_id, args: { file: string; component?: string }) {
+          const needs = await inferDataNeeds(project, args.file, {
+            ...(args.component ? { component: args.component } : {}),
+            workspace: root,
+          });
+          return { ...text(describeDataNeeds(needs)), details: needs };
+        },
+      } as AgentTool<never>,
+      {
         name: "component_examples_save",
         label: "Save component examples",
         description:
-          "Save mock props, children, and route for a component so the live preview can render it with real-looking data. Pass the component file (e.g. src/components/Card.vue), an optional named export, and a list of examples. Each example needs a name and optionally props (object), children (string), and route (path, params, query) for pages. An empty list removes saved examples. Saved to diatomic/examples/<component>.json and updates the preview.",
+          "Save mock props, children, and route for a component so the live preview can render it with real-looking data. Call component_data first to get the props, route and data shape from the app's source. Pass the component file (e.g. src/components/Card.vue), an optional named export, and a list of examples. Each example needs a name and optionally props (object), children (string), and route (path, params, query) for pages. An empty list removes saved examples. Saved to diatomic/examples/<component>.json and updates the preview.",
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
         executionMode: "sequential",
         parameters: {

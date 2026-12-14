@@ -8,6 +8,14 @@ export {
   scanContext,
 } from "./context.js";
 export {
+  type DataNeeds,
+  type DataSource,
+  describeDataNeeds,
+  inferDataNeeds,
+  type PropNeed,
+  type Usage,
+} from "./data-needs.js";
+export {
   type ComponentExample,
   type ExampleSet,
   loadExamples,
