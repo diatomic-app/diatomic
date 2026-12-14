@@ -32,6 +32,7 @@ import {
   type LiveComponent,
   unsupported,
 } from "./build.js";
+import { projectViteExtras } from "./project-config.js";
 import { stubPlugin } from "./stubs.js";
 
 export interface LiveServer {
@@ -59,7 +60,8 @@ function humanize(name: string): string {
   return words.map((w, i) => (i === 0 ? w : w.toLowerCase())).join(" ");
 }
 
-const FRAME_STYLE = `html,body{margin:0}
+// Pages keep the browser's default body margin, as in the app (unless the app's CSS resets it).
+const FRAME_STYLE = `html,body:not(.dt-page-body){margin:0}
 .dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
 .dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
 .dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
@@ -96,6 +98,7 @@ function entryFor(
     target: urlOf(project, c.stories ?? c.file),
     stories: Boolean(c.stories),
     ...(inShell && c.shell ? { shell: urlOf(project, c.shell) } : {}),
+    ...(build.preview && c.framework === "react" ? { preview: urlOf(project, build.preview) } : {}),
     ...(c.examples?.[0]?.route ? { route: { ...c.examples[0].route } } : {}),
     config: {
       ...(c.route
@@ -177,7 +180,8 @@ function framesPlugin(
           }
           // ?shell=1: render the page inside the app's layout (the canvas's "Show in app layout").
           const shell = /[?&]shell=1\b/.test(req.url ?? "") && c.shell ? "&shell" : "";
-          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}?v=${build.version}${shell}"></script></body></html>`;
+          const body = c.route ? ' class="dt-page-body"' : "";
+          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body${body}><div id="root"></div><script type="module" src="${ENTRY}${c.slug}?v=${build.version}${shell}"></script></body></html>`;
           // The frame's own style goes in after Vite, so it never runs the project's PostCSS.
           const out = await server.transformIndexHtml(req.url ?? "/", html);
           res.end(out.replace("</head>", `<style>${FRAME_STYLE}</style></head>`));
@@ -264,12 +268,15 @@ export async function startLiveServer(options: {
 
   const info: ProjectInfo = { root: project, deps: await dependencies(project) };
   // Only the frameworks the project has: a framework's plugin may need its compiler installed.
-  const jsx = jsxFrameworkOf((await options.index()).components);
+  const first = await options.index();
+  const jsx = jsxFrameworkOf(first.components);
   const adapters = (Object.entries(LIVE_ADAPTERS) as [Framework, LiveAdapter][])
     .filter(([framework, a]) => !a.jsx || framework === jsx)
     .filter(([framework, a]) => !a.needsFramework || !unsupported(project, framework))
     .map(([, a]) => a);
   const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();
+  // CSS and asset plugins and aliases from the project's own vite.config (Tailwind v4's plugin).
+  const extras = await projectViteExtras(project);
   // Each project gets its own cache, outside the project, so nothing is written there.
   const cacheDir = join(tmpdir(), "diatomic-vite", hash(project));
 
@@ -284,16 +291,28 @@ export async function startLiveServer(options: {
       customLogger: log.logger,
       clearScreen: false,
       cacheDir,
-      plugins: [framesPlugin(info, options.index, log.recent), stubPlugin(info.deps), ...plugins],
+      plugins: [
+        framesPlugin(info, options.index, log.recent),
+        stubPlugin(info.deps),
+        ...extras.plugins,
+        ...plugins,
+      ],
+      define: extras.define,
       resolve: {
+        // One copy of each framework, even when a library brings its own.
+        dedupe: adapters.flatMap((a) => a.dedupe ?? []),
         alias: [
           ...adapters.flatMap((a) => a.aliases?.(info) ?? []),
+          ...extras.aliases,
           ...(await tsconfigAliases(project)),
         ],
       },
       optimizeDeps: {
-        // Pre-bundle the frameworks the project has, without crawling the whole project.
-        entries: [],
+        // Crawl only the files the canvas shows (and their stories), so every library they
+        // import is pre-bundled before the first frame loads. A library found later makes Vite
+        // bundle again, and frames already open would keep the old copy of React next to a new
+        // one ("Cannot read properties of null (reading 'useContext')").
+        entries: first.components.flatMap((c) => [c.file, ...(c.stories ? [c.stories] : [])]),
         include: adapters
           .flatMap((a) => a.optimize)
           .filter((p) => installed(project, p.split("/")[0] as string)),
@@ -304,7 +323,15 @@ export async function startLiveServer(options: {
         hmr: { server: http, overlay: false },
         // Real paths too: Vite checks them (macOS's /var is /private/var).
         fs: { allow: [...new Set([project, HERE].flatMap((p) => [p, realpathSync(p)]))] },
-        watch: { ignored: ["**/diatomic/**", "**/.git/**", "**/node_modules/**"] },
+        // diatomic/ holds the workspace's own files, except the frame wrapper, which is code.
+        watch: {
+          ignored: [
+            (path: string) =>
+              /[\\/]diatomic[\\/]/.test(path) && !/[\\/]diatomic[\\/]preview\.[jt]sx?$/.test(path),
+            "**/.git/**",
+            "**/node_modules/**",
+          ],
+        },
       },
     });
   } catch (error) {
