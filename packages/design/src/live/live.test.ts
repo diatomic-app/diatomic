@@ -253,6 +253,23 @@ describe("frame sizing", () => {
     expect(stableHeight(300, 300)).toBe(300);
     expect(stableHeight(320, 300)).toBe(320);
   });
+
+  it("stops a frame whose content flips between two sizes as the frame resizes", async () => {
+    const { resetStableHeight, stableSize } = await import("./frame-core.js");
+    resetStableHeight();
+    const view = { width: 320, height: 120 };
+    const A = { width: 528, height: 740 };
+    const B = { width: 1100, height: 1067 };
+    expect(stableSize(A, view, 0)).toEqual(A);
+    expect(stableSize(B, { width: 530, height: 740 }, 66)).toEqual(B);
+    expect(stableSize(A, { width: 1102, height: 1067 }, 132)).toEqual(B);
+    expect(stableSize(A, { width: 1102, height: 1067 }, 198)).toEqual(B);
+    // Someone opening and closing something, seconds apart, isn't a loop.
+    resetStableHeight();
+    expect(stableSize(A, view, 0)).toEqual(A);
+    expect(stableSize(B, view, 2000)).toEqual(B);
+    expect(stableSize(A, view, 4000)).toEqual(A);
+  });
 });
 
 describe("global styles", () => {

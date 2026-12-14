@@ -13,30 +13,62 @@ export const BROWSER = { width: 1280, height: 800 };
 /** The height a component frame stops at when its content is sized by the window. */
 const COMPONENT_VIEWPORT = 480;
 
-let previous: { viewport: number; height: number } | undefined;
-let frozen: number | undefined;
+type Size = { width: number; height: number };
+let history: { size: Size; viewport: Size; at: number }[] = [];
+let frozen: Size | undefined;
 
 /**
- * The height to give a component frame. Content sized by the window (height: 100vh) grows with
- * the frame, so fitting the frame to it grows it again, without end: when the content grows by
- * exactly as much as the frame did, stop at a fixed height.
+ * The size to give a component frame. Fitting a frame to its content can feed back: content
+ * sized by the window (height: 100vh) grows each time the frame does, and content laid out by
+ * the window's width (media queries) can flip between two sizes. Either way the frame would
+ * change without end, so it stops: at a fixed height when the content grows by exactly as much
+ * as the frame did, or at the larger of the two sizes when it flips between them.
  */
+export function stableSize(
+  size: Size,
+  viewport: Size = { width: window.innerWidth, height: window.innerHeight },
+  at: number = performance.now(),
+): Size {
+  if (frozen) return frozen;
+  const last = history.at(-1);
+  const before = history.at(-2);
+  history = [...history.slice(-3), { size, viewport, at }];
+  const grows =
+    last !== undefined &&
+    viewport.height > last.viewport.height &&
+    size.height > viewport.height - 2 &&
+    Math.abs(size.height - viewport.height - (last.size.height - last.viewport.height)) <= 1;
+  if (grows) {
+    frozen = { width: size.width, height: Math.max(viewport.height, COMPONENT_VIEWPORT) };
+    return frozen;
+  }
+  const same = (a: Size, b: Size) =>
+    Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1;
+  // Flipping fast (a loop runs every ~66ms), not a person toggling something twice.
+  const flips =
+    last !== undefined &&
+    before !== undefined &&
+    at - before.at < 1000 &&
+    same(before.size, size) &&
+    !same(last.size, size);
+  if (flips) {
+    frozen = {
+      width: Math.max(size.width, last.size.width),
+      height: Math.max(size.height, last.size.height),
+    };
+    return frozen;
+  }
+  return size;
+}
+
+/** The height alone, for content that only changes height. */
 export function stableHeight(height: number, viewport = window.innerHeight): number {
-  if (frozen !== undefined) return frozen;
-  const loop =
-    previous !== undefined &&
-    viewport > previous.viewport &&
-    height > viewport - 2 &&
-    Math.abs(height - viewport - (previous.height - previous.viewport)) <= 1;
-  previous = { viewport, height };
-  if (!loop) return height;
-  frozen = Math.max(viewport, COMPONENT_VIEWPORT);
-  return frozen;
+  return stableSize({ width: 0, height }, { width: 0, height: viewport }).height;
 }
 
 /** Forget the loop state (tests). */
 export function resetStableHeight(): void {
-  previous = undefined;
+  history = [];
   frozen = undefined;
 }
 
@@ -59,8 +91,9 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
       {
         type: "diatomic:frame",
         // The content's own size: the page's would include the frame's current size.
-        height: page ? BROWSER.height : stableHeight(Math.ceil(grid.height)),
-        width: page ? BROWSER.width : Math.ceil(grid.width),
+        ...(page
+          ? BROWSER
+          : stableSize({ width: Math.ceil(grid.width), height: Math.ceil(grid.height) })),
         findings: [...new Set(findings)],
         errors,
       },
