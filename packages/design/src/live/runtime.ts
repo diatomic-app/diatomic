@@ -92,7 +92,7 @@ export function wrapInPreview(
 
 /** Errors that mean a component needs one of the app's providers around it. */
 const NEEDS_PROVIDER =
-  /provider|must be (used )?(inside|within)|outside (of )?(a|the)?\s*<?\w*(router|provider)|reading 'use|No QueryClient|in the context of a <Router>|useNavigate\(\) may be used only/i;
+  /provider|(must|has to) be (used )?(inside|within)|of null \(reading '|\(\.\.\.\)' as it is null|outside (of )?(a|the)?\s*<?\w*(router|provider)|No QueryClient|in the context of a <Router>|useNavigate\(\) may be used only/i;
 
 /** What to do when a component needs the app's providers. */
 export function providerHint(message: string, hasPreview: boolean): string | undefined {
@@ -228,7 +228,11 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
   let examples: Example[] = [];
   let problem = "";
   if (config.page) {
-    const Page = config.module?.default;
+    // A default export, or a TanStack Router file route's component.
+    const route = config.module?.Route as
+      | { options?: { component?: unknown }; component?: unknown }
+      | undefined;
+    const Page = config.module?.default ?? route?.options?.component ?? route?.component;
     const pageProps = config.examples?.[0]?.props ?? {};
     const Shell = config.shell && !config.shell.__failed ? config.shell.default : undefined;
     if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
@@ -249,7 +253,11 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
             shell: Boolean(Shell),
             children: Shell ? true : null,
           })
-        : React.createElement("pre", { className: "dt-error" }, "This page has no default export");
+        : React.createElement(
+            "pre",
+            { className: "dt-error" },
+            "This page has no default export or route component",
+          );
     if (config.preview?.__failed) notes.push(previewFailed(config.preview.__failed));
     const page = wrapInPreview(React, () => content, config.preview, { title: config.label });
     ReactDOM.createRoot(root).render(React.createElement("div", { className: "dt-page" }, page()));

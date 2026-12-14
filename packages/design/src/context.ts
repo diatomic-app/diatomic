@@ -67,8 +67,15 @@ export function pageOf(file: string): ProjectPage | undefined {
   }
   const routes = /^(?:src\/|app\/)?routes\/(.+)\.(tsx|jsx)$/.exec(file);
   if (routes) {
-    if (/(^|\/)(__root|root)$/.test(routes[1] as string)) return undefined;
-    const path = (routes[1] as string)
+    const name = (routes[1] as string).replace(/\.lazy$/, "");
+    if (/(^|\/)(__root|root)$/.test(name)) return undefined;
+    // TanStack Router: "-" files and folders are left out of the route tree.
+    if (/(^|\/)-/.test(name)) return undefined;
+    const path = name
+      .split("/")
+      // Route groups "(auth)" don't show in the URL.
+      .filter((p) => !/^\(.*\)$/.test(p))
+      .join("/")
       .replace(/\./g, "/")
       .replace(/(^|\/)(index|_index|route)$/, "")
       .replace(/(^|\/)\$(\w+)/g, "$1[$2]")
@@ -108,7 +115,16 @@ export async function scanContext(root: string): Promise<ProjectContext> {
       const page = pageOf(f);
       return page ? [page] : [];
     })
-    .sort((a, b) => a.route.localeCompare(b.route));
+    .sort((a, b) => a.route.localeCompare(b.route))
+    // Two files for one route in a routes/ folder: the index is the page, a route.tsx its layout.
+    .filter(
+      (p, i, all) =>
+        !(
+          p.router === "routes" &&
+          /(^|\/)route\.(tsx|jsx)$/.test(p.file) &&
+          all.some((q, j) => j !== i && q.route === p.route && q.router === "routes")
+        ),
+    );
   const docs: ProjectDoc[] = [];
   const candidates = files
     .filter(isDoc)

@@ -49,6 +49,9 @@ and the person can see every change as you make it.
 3. If a frame says a component needs a provider (theme, router, data client), write
    \`diatomic/preview.tsx\`: a default-export component that wraps \`children\` in the providers the
    app's entry sets up, with an in-memory router and sample data instead of network calls.
+   Leave out providers that add layout (a sidebar shell): they change how every frame looks.
+   With TanStack Router, render \`RouterProvider\` with \`createMemoryHistory()\` and a root route
+   whose component returns the frame's children.
 4. For components that need data, save examples with \`component_examples_save\`.
 5. Take spacing and type sizes from \`design_scale\` instead of inventing pixel values.
 6. Check \`comments_list\` for feedback left on the canvas, and answer with \`comment_reply\`.

@@ -18,6 +18,13 @@ describe("pageOf", () => {
     expect(pageOf("src/routes/__root.tsx")).toBeUndefined();
     expect(pageOf("src/components/button.tsx")).toBeUndefined();
   });
+
+  it("reads TanStack Router file routes", () => {
+    expect(pageOf("src/routes/(auth)/sign-in.tsx")?.route).toBe("/sign-in");
+    expect(pageOf("src/routes/_authenticated/settings/index.tsx")?.route).toBe("/settings");
+    expect(pageOf("src/routes/posts.lazy.tsx")?.route).toBe("/posts");
+    expect(pageOf("src/routes/-components/table.tsx")).toBeUndefined();
+  });
 });
 
 describe("scanContext", () => {
@@ -50,5 +57,17 @@ describe("scanContext", () => {
     const text = describeContext(context);
     expect(text).toContain("/settings  src/app/settings/page.tsx");
     expect(text).toContain("README.md: Acme app");
+  });
+});
+
+describe("scanContext routes", () => {
+  it("keeps a routes/ folder's index over its route.tsx layout", async () => {
+    const root = await mkdtemp(join(tmpdir(), "diatomic-context-"));
+    for (const f of ["src/routes/_app/route.tsx", "src/routes/_app/index.tsx"]) {
+      await mkdir(join(root, f, ".."), { recursive: true });
+      await writeFile(join(root, f), "export const Route = {}", "utf8");
+    }
+    const { pages } = await scanContext(root);
+    expect(pages.map((p) => p.file)).toEqual(["src/routes/_app/index.tsx"]);
   });
 });

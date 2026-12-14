@@ -59,7 +59,18 @@ describe("frame wrapper", () => {
     expect(providerHint("No QueryClient set, use QueryClientProvider to set one", true)).toMatch(
       /doesn't add yet/,
     );
+    expect(providerHint("Cannot read properties of null (reading 'isServer')", false)).toBeTruthy();
+    expect(
+      providerHint(
+        "Cannot destructure property 'history' of 'useRouter(...)' as it is null.",
+        true,
+      ),
+    ).toBeTruthy();
+    expect(providerHint("useTasks has to be used within <TasksContext>", true)).toBeTruthy();
     expect(providerHint("x is not a function", false)).toBeUndefined();
+    expect(providerHint("Cannot read properties of undefined (reading 'username')", false)).toBe(
+      undefined,
+    );
   });
 });
 
