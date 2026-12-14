@@ -239,6 +239,13 @@ describe("frame errors", () => {
 });
 
 describe("frame sizing", () => {
+  it("offers desktop, tablet and mobile window sizes for pages", async () => {
+    const { BROWSER, DEVICES } = await import("./frame-core.js");
+    expect(DEVICES.desktop).toEqual(BROWSER);
+    expect(DEVICES.tablet).toEqual({ width: 768, height: 1024 });
+    expect(DEVICES.mobile).toEqual({ width: 390, height: 844 });
+  });
+
   it("stops a component frame whose content is sized by the window", async () => {
     const { BROWSER, resetStableHeight, stableHeight } = await import("./frame-core.js");
     expect(BROWSER).toEqual({ width: 1280, height: 800 });
@@ -344,6 +351,13 @@ describe("pages in their app layout", () => {
       const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(after)?.[1];
       const frameHtml = await text(`${origin}/__diatomic/frame/page-home?shell=1`);
       expect(frameHtml).toMatch(/\/@diatomic\/entry\/page-home\?v=[^"]+&shell/);
+      // In its layout, a page isn't inset; shown alone, it is.
+      expect(frameHtml).toContain('<body class="dt-page-body">');
+      expect(await text(`${origin}/__diatomic/frame/page-home`)).toContain(
+        '<body class="dt-page-body dt-page-alone">',
+      );
+      // Pages get the device toggle.
+      expect(after).toContain('data-device="mobile"');
       const entry = await text(`${origin}/@diatomic/entry/page-home?shell`);
       expect(entry).toContain("/src/app/layout.tsx");
       expect(entry).toContain('"router":"next-app"');

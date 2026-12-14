@@ -13,6 +13,9 @@ import { KIND_RULES, type NormalizedSpec } from "./spec.js";
 import { EASINGS } from "./theme.js";
 import type { Comment, LoadedComponent, Workspace } from "./workspace.js";
 
+/** Switches page frames between window sizes; the sizes are frame-core's DEVICES. */
+const DEVICE_TOGGLE = `<div class="seg" role="group" aria-label="Page size"><button data-device="desktop" aria-pressed="true" title="Desktop, 1280 × 800">Desktop</button><button data-device="tablet" aria-pressed="false" title="Tablet, 768 × 1024">Tablet</button><button data-device="mobile" aria-pressed="false" title="Mobile, 390 × 844">Mobile</button></div>`;
+
 const STATE_LABEL: Record<string, string> = {
   default: "Default",
   hover: "Hover",
@@ -407,6 +410,7 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 #toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
 .count[hidden]{display:none}
 .frame[hidden]{display:none}
+.seg button:hover:not([aria-pressed=true]){background:#f1f1f3}.bar .seg{margin:0 4px 0 0}
 [data-select].closed span:first-of-type{opacity:.6}
 .problems{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-radius:12px;color:inherit}
 .problems:hover{background:rgba(0,0,0,.06)}
@@ -425,7 +429,7 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}">
 <header class="bar"><h1><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</h1>${projectBadge}<span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
-<button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
+${pageLayers ? DEVICE_TOGGLE : ""}<button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
 <button class="btn primary" data-action="export-menu" aria-haspopup="menu">Export ▾</button>
 <button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>
 <aside class="side" id="side">${side}</aside>

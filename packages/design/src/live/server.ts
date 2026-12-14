@@ -61,11 +61,14 @@ function humanize(name: string): string {
 }
 
 // Pages keep the browser's default body margin, as in the app (unless the app's CSS resets it).
+// A page shown alone, without the app layout that would space it, gets the same inset as a
+// component frame, so its content doesn't touch the frame's edge.
 const FRAME_STYLE = `html,body:not(.dt-page-body){margin:0}
+.dt-page-alone .dt-page{padding:24px;box-sizing:border-box}
 .dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
 .dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
 .dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
-.dt-page{width:1280px;min-height:800px}
+.dt-page{width:var(--dt-page-w,1280px);min-height:var(--dt-page-h,800px)}
 .dt-error{margin:0;padding:12px;color:#b42318;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-width:440px}`;
 
 const ENTRY = "/@diatomic/entry/";
@@ -180,7 +183,7 @@ function framesPlugin(
           }
           // ?shell=1: render the page inside the app's layout (the canvas's "Show in app layout").
           const shell = /[?&]shell=1\b/.test(req.url ?? "") && c.shell ? "&shell" : "";
-          const body = c.route ? ' class="dt-page-body"' : "";
+          const body = c.route ? ` class="dt-page-body${shell ? "" : " dt-page-alone"}"` : "";
           const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body${body}><div id="root"></div><script type="module" src="${ENTRY}${c.slug}?v=${build.version}${shell}"></script></body></html>`;
           // The frame's own style goes in after Vite, so it never runs the project's PostCSS.
           const out = await server.transformIndexHtml(req.url ?? "/", html);
