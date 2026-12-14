@@ -8,5 +8,6 @@
   "privatePackages": { "version": false, "tag": false },
   "updateInternalDependencies": "patch",
   "commit": false,
+  "format": false,
   "changelog": "@changesets/cli/changelog"
 }
