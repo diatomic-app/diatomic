@@ -14,6 +14,7 @@ import { EASINGS } from "./theme.js";
 import type { Comment, LoadedComponent, Workspace } from "./workspace.js";
 
 /** Switches page frames between window sizes; the sizes are frame-core's DEVICES. */
+const MODE_TOGGLE = `<div class="seg" role="group" aria-label="Frames in light or dark mode"><button data-mode="light" aria-pressed="true" title="Show frames in light mode">Light</button><button data-mode="dark" aria-pressed="false" title="Show frames in dark mode">Dark</button></div>`;
 const DEVICE_TOGGLE = `<div class="seg" role="group" aria-label="Page size"><button data-device="desktop" aria-pressed="true" title="Desktop, 1280 × 800">Desktop</button><button data-device="tablet" aria-pressed="false" title="Tablet, 768 × 1024">Tablet</button><button data-device="mobile" aria-pressed="false" title="Mobile, 390 × 844">Mobile</button></div>`;
 
 const STATE_LABEL: Record<string, string> = {
@@ -332,15 +333,18 @@ export function renderGallery(
     ? `<span class="proj-badge"><span class="proj-name">${escapeHtml(options.projectName)}</span>${options.branch ? `<span class="proj-branch">${escapeHtml(options.branch)}</span>` : ""}</span>`
     : "";
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><script>try{if(localStorage.getItem("dt-ui")==="dark")document.documentElement.dataset.ui="dark"}catch{}</script><style>
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;display:grid;grid-template-rows:48px 1fr;grid-template-columns:264px 1fr 296px;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e1f22;background:#fff;overflow:hidden}
 .bar{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;border-bottom:1px solid #e6e6e9;background:#fff;z-index:3}
 .bar h1{font-size:14px;margin:0 6px 0 0;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.logo{display:inline-flex;gap:3px}.logo i{width:7px;height:7px;border-radius:1.5px;background:#2bd67b}.logo i+i{background:#9b6bff}.bar .sep{flex:1}.bar .dim{color:#6b6e76}
 .proj-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:6px;background:#f4f4f6;border:1px solid #e6e6e9;font-size:12px;max-width:280px}.proj-name{font-weight:600;color:#1e1f22;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.proj-branch{font:11px ui-monospace,monospace;color:#6b6e76;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.proj-branch::before{content:"⎇ ";opacity:.7}
 .tool,.btn{font:inherit;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px;cursor:pointer;color:inherit}
+.tool,.btn,.seg button,.layers button,.citem,.problems,.kebab,.menu button{transition:background-color .15s ease,color .15s ease}
+@media (prefers-reduced-motion:reduce){.tool,.btn,.seg button,.layers button,.citem,.problems,.kebab,.menu button{transition:none}}
 .tool:hover,.btn:hover{background:#f1f1f3}.btn{border-color:#dcdde1}
-.tool[aria-pressed=true]{background:#0d99ff;color:#fff}
+.tool[aria-pressed=true]{background:#e5f4ff;color:#0b6fd6}
+.ui-theme{display:inline-flex;align-items:center;padding:6px}
 #zoom-level{min-width:48px;text-align:center}
 .side{overflow:auto;border-right:1px solid #e6e6e9;background:#fff}
 .panel{border-bottom:1px solid #eeeef0}.panel h2{margin:0;font-size:12px}
@@ -361,7 +365,7 @@ ul{list-style:none;margin:0;padding:0}.dim{color:#6b6e76}
 .citem{display:grid;gap:2px}.citem .who{font-size:11px;color:#6b6e76}.citem.resolved .what{text-decoration:line-through;color:#8a8d94}
 .hint{color:#6b6e76;font-size:12px;line-height:1.5;margin:8px 0}.empty{padding:6px 8px}
 kbd{font:11px ui-monospace,monospace;border:1px solid #dcdde1;border-bottom-width:2px;border-radius:4px;padding:0 4px}
-.seg{display:inline-flex;border:1px solid #dcdde1;border-radius:6px;overflow:hidden;margin:4px 0 8px}.seg button{font:inherit;border:0;background:none;padding:4px 10px;cursor:pointer}.seg button[aria-pressed=true]{background:#1e1f22;color:#fff}
+.seg{display:inline-flex;border:1px solid #dcdde1;border-radius:6px;overflow:hidden;margin:4px 0 8px}.seg button{font:inherit;border:0;background:none;padding:4px 10px;cursor:pointer}.seg button[aria-pressed=true]{background:#e5f4ff;color:#0b6fd6;font-weight:600}
 .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:${c.danger};color:${c.onDanger};font-size:11px;text-align:center;font-weight:700}
 .err{color:${c.danger}}
 .canvas{position:relative;overflow:hidden;background-color:#f0f0f2;background-image:radial-gradient(#c9cad0 1px,transparent 1px);touch-action:none;cursor:default}
@@ -410,6 +414,22 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 #toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
 .count[hidden]{display:none}
 .frame[hidden]{display:none}
+html[data-ui=dark] .frame-body{color:#1e1f22}body[data-mode=dark] .frame.app .frame-body{color:#e6e6e9}iframe.live-frame{color-scheme:light}body[data-mode=dark] iframe.live-frame{color-scheme:dark}body[data-mode=dark] .frame.app .frame-body{background:#0b0b0d}
+html[data-ui=dark] body{color:#e6e6e9;background:#1e1f22;color-scheme:dark}
+html[data-ui=dark] :is(.bar,.side,.inspector){background:#26272b;border-color:#38393e}
+html[data-ui=dark] :is(.panel,.inspector h3,.more){border-color:#34353a}
+html[data-ui=dark] :is(.dim,.bar .dim,.panel h3,.facts dt,.hint,.sw,.field>span,.src,.frame-title,.inspector h3,.citem .who,th,.panel-toggle::before,.proj-branch,.inspector .note,.more summary){color:#a0a3ab}
+html[data-ui=dark] .proj-badge{background:#303136;border-color:#3a3b40}html[data-ui=dark] :is(.proj-name,.src code){color:#e6e6e9}
+html[data-ui=dark] :is(.tool:hover,.btn:hover,.layers button:hover,.citem:hover,.seg button:hover:not([aria-pressed=true])){background:#35363b}
+html[data-ui=dark] :is(.btn,.seg,kbd,.field input[type=text],.field input[type=number],.field select,.pop textarea){border-color:#45464c}
+html[data-ui=dark] .seg button{color:inherit}html[data-ui=dark] .seg button[aria-pressed=true]{background:#0d99ff2e;color:#7cc6ff}
+html[data-ui=dark] .layers button[aria-current=true]{background:#0d99ff2e;color:#7cc6ff}
+html[data-ui=dark] .canvas{background-color:#18191b;background-image:radial-gradient(#34353a 1px,transparent 1px)}
+html[data-ui=dark] :is(.field input,.field select,.pop textarea){background:#1e1f22;color:inherit}
+html[data-ui=dark] .pop{background:#2a2b2f;color:#e6e6e9}html[data-ui=dark] .pop .msg b{color:#a0a3ab}
+html[data-ui=dark] .problems:hover{background:#ffffff14}html[data-ui=dark] .kebab:hover{background:#ffffff14;color:#e6e6e9}
+html[data-ui=dark] .links a{color:#7cc6ff}html[data-ui=dark] .agent-pill{color:#c3a8ff}html[data-ui=dark] .sw span{box-shadow:inset 0 0 0 1px #ffffff1f}
+html[data-ui=dark] .frame.selected .frame-title{color:#4db5ff}html[data-ui=dark] .tool[aria-pressed=true]{background:#0d99ff2e;color:#7cc6ff}
 .seg button:hover:not([aria-pressed=true]){background:#f1f1f3}.bar .seg{margin:0 4px 0 0}
 [data-select].closed span:first-of-type{opacity:.6}
 .problems{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-radius:12px;color:inherit}
@@ -429,9 +449,9 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}">
 <header class="bar"><h1><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</h1>${projectBadge}<span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
-${pageLayers ? DEVICE_TOGGLE : ""}<button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
+${pageLayers || appLayers ? MODE_TOGGLE : ""}${pageLayers ? DEVICE_TOGGLE : ""}<button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
 <button class="btn primary" data-action="export-menu" aria-haspopup="menu">Export ▾</button>
-<button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>
+<button class="tool ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg></button><button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>
 <aside class="side" id="side">${side}</aside>
 <main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${appFrames}${frames}</div>
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>

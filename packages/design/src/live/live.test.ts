@@ -358,6 +358,10 @@ describe("pages in their app layout", () => {
       );
       // Pages get the device toggle.
       expect(after).toContain('data-device="mobile"');
+      // Light / dark for frames, and a dark theme for Diatomic's own interface.
+      expect(after).toContain('data-mode="dark"');
+      expect(after).toContain('data-action="ui-theme"');
+      expect(after).toContain("html[data-ui=dark]");
       const entry = await text(`${origin}/@diatomic/entry/page-home?shell`);
       expect(entry).toContain("/src/app/layout.tsx");
       expect(entry).toContain('"router":"next-app"');

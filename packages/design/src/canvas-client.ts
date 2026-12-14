@@ -644,6 +644,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (msg.type === "diatomic:focus") { select(iframe.closest(".frame").dataset.slug, true); return; }
     // A page that loaded after the device toggle changed takes the chosen size.
     if (iframe.closest(".frame").dataset.kind === "page" && msg.width !== deviceSize().width) sendDevice(iframe);
+    if (msg.mode && msg.mode !== mode) sendMode(iframe);
     iframe.style.height = Math.max(40, Math.min(4000, msg.height || 0)) + "px";
     iframe.style.width = Math.max(240, Math.min(2400, (msg.width || 0) + 2)) + "px";
     const frame = iframe.closest(".frame");
@@ -686,6 +687,38 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     applyDevice();
   });
   for (const b of $$("[data-device]")) b.setAttribute("aria-pressed", b.dataset.device === device ? "true" : "false");
+
+  // ---- Light and dark ------------------------------------------------------------------------
+  // Frames show in light or dark mode, kept per project: the frame's color-scheme is what its
+  // page sees as prefers-color-scheme (frame-core adds the .dark class for class-based themes).
+  // Diatomic's own interface has its own dark theme, kept for every project.
+  const MODE_KEY = "dt-mode:" + (data.project || "");
+  let mode = localStorage.getItem(MODE_KEY) === "dark" ? "dark" : "light";
+  function sendMode(iframe) {
+    if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:mode", mode: mode }, "*");
+  }
+  function applyMode() {
+    document.body.dataset.mode = mode;
+    for (const f of $$("iframe.live-frame")) sendMode(f);
+    for (const b of $$("[data-mode]")) if (b.tagName === "BUTTON") b.setAttribute("aria-pressed", b.dataset.mode === mode ? "true" : "false");
+  }
+  function applyUiTheme() {
+    const dark = document.documentElement.dataset.ui === "dark";
+    const b = $("[data-action=ui-theme]");
+    if (b) { b.setAttribute("aria-pressed", dark ? "true" : "false"); b.title = dark ? "Light interface" : "Dark interface"; b.setAttribute("aria-label", b.title); }
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-mode]");
+    if (b) { mode = b.dataset.mode === "dark" ? "dark" : "light"; localStorage.setItem(MODE_KEY, mode); applyMode(); return; }
+    if (e.target.closest("[data-action=ui-theme]")) {
+      const dark = document.documentElement.dataset.ui !== "dark";
+      if (dark) document.documentElement.dataset.ui = "dark"; else delete document.documentElement.dataset.ui;
+      localStorage.setItem("dt-ui", dark ? "dark" : "light");
+      applyUiTheme();
+    }
+  });
+  applyMode();
+  applyUiTheme();
 
   function showLiveFindings(frame) {
     const list = liveFindings.get(frame.dataset.slug) || [];

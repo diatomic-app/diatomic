@@ -25,6 +25,96 @@ export function setDevice(size: Size): void {
   style.setProperty("--dt-page-w", `${device.width}px`);
   style.setProperty("--dt-page-h", `${device.height}px`);
 }
+/**
+ * Light or dark, as the canvas chose. Theme code that asks matchMedia for prefers-color-scheme
+ * (a "system" theme) is told the chosen mode, and for themes switched by a class (Tailwind's and
+ * shadcn's `.dark`) the root gets `dark`, and gets it back if the app's own theme code takes it
+ * away. The last mode is kept, so the next frame starts in it before the canvas says so.
+ */
+const MODE_KEY = "dt-frame-mode";
+let dark = false;
+const schemeListeners = new Set<(e: { matches: boolean; media: string }) => void>();
+let addedDark = false;
+
+function applyMode(): void {
+  const root = document.documentElement;
+  if (dark) {
+    root.style.colorScheme = "dark";
+    if (!root.classList.contains("dark")) {
+      root.classList.add("dark");
+      addedDark = true;
+    }
+    root.classList.remove("light");
+  } else if (addedDark) {
+    root.style.colorScheme = "";
+    root.classList.remove("dark");
+    addedDark = false;
+  }
+}
+
+/** Show the frame in dark or light mode: the canvas's Light / Dark toggle. */
+export function setMode(mode: "light" | "dark"): void {
+  if ((mode === "dark") === dark) return;
+  dark = mode === "dark";
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {}
+  applyMode();
+  for (const listener of schemeListeners)
+    listener({ matches: dark, media: "(prefers-color-scheme: dark)" });
+}
+
+function followMode(): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  try {
+    dark = localStorage.getItem(MODE_KEY) === "dark";
+  } catch {}
+  const original = window.matchMedia?.bind(window);
+  if (original)
+    window.matchMedia = (query: string) => {
+      const m = /prefers-color-scheme:\s*(dark|light)/.exec(query);
+      if (!m) return original(query);
+      const wantsDark = m[1] === "dark";
+      const list = {
+        media: query,
+        onchange: null as ((e: unknown) => void) | null,
+        get matches() {
+          return dark === wantsDark;
+        },
+        addEventListener: (_: string, fn: (e: unknown) => void) => schemeListeners.add(wrap(fn)),
+        removeEventListener: (_: string, fn: (e: unknown) => void) =>
+          schemeListeners.delete(wrapped.get(fn) ?? fn),
+        addListener: (fn: (e: unknown) => void) => schemeListeners.add(wrap(fn)),
+        removeListener: (fn: (e: unknown) => void) => schemeListeners.delete(wrapped.get(fn) ?? fn),
+        dispatchEvent: () => true,
+      };
+      const wrapped = new Map<
+        (e: unknown) => void,
+        (e: { matches: boolean; media: string }) => void
+      >();
+      function wrap(fn: (e: unknown) => void) {
+        const w = (e: { matches: boolean; media: string }) =>
+          fn({ ...e, matches: dark === wantsDark, media: query });
+        wrapped.set(fn, w);
+        return w;
+      }
+      schemeListeners.add((e) =>
+        list.onchange?.({ ...e, matches: dark === wantsDark, media: query }),
+      );
+      return list as unknown as MediaQueryList;
+    };
+  applyMode();
+  new MutationObserver(() => {
+    if (dark && !document.documentElement.classList.contains("dark")) applyMode();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+}
+followMode();
+
+/** The frame's current mode, as reported to the canvas. */
+export function currentMode(): "light" | "dark" {
+  return dark ? "dark" : "light";
+}
+
 /** The height a component frame stops at when its content is sized by the window. */
 const COMPONENT_VIEWPORT = 480;
 
@@ -111,6 +201,7 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
           : stableSize({ width: Math.ceil(grid.width), height: Math.ceil(grid.height) })),
         findings: [...new Set(findings)],
         errors,
+        mode: currentMode(),
       },
       "*",
     );
@@ -124,9 +215,16 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   // Double-clicking a frame's content focuses the frame on the canvas, as on its title.
   document.addEventListener("dblclick", () => parent.postMessage({ type: "diatomic:focus" }, "*"));
   window.addEventListener("load", later);
+  // Colours that animate (a mode switch, a hover) are checked once they settle.
+  document.addEventListener("transitionend", later);
   // The canvas's device toggle: pages take the new window size and report it.
   window.addEventListener("message", (e) => {
     const msg = e.data as { type?: string; width?: number; height?: number } | null;
+    if (msg?.type === "diatomic:mode") {
+      setMode((msg as { mode?: string }).mode === "dark" ? "dark" : "light");
+      later();
+      return;
+    }
     if (msg?.type !== "diatomic:device" || !msg.width || !msg.height) return;
     setDevice({ width: msg.width, height: msg.height });
     later();
@@ -216,12 +314,23 @@ function luminance([r, g, b]: [number, number, number, number]): number {
 }
 
 function backgroundOf(el: Element | null): [number, number, number, number] {
+  // See-through backgrounds (bg-input/30) are blended over what's behind them.
+  const layers: [number, number, number, number][] = [];
+  let base: [number, number, number, number] | undefined;
   for (let node = el; node; node = node.parentElement) {
     const bg = rgba(getComputedStyle(node).backgroundColor);
-    if (bg && bg[3] > 0.95) return bg;
+    if (!bg || bg[3] === 0) continue;
+    if (bg[3] > 0.95) {
+      base = bg;
+      break;
+    }
+    layers.push(bg);
   }
-  // Nothing opaque behind it: the frame shows on the canvas, which is white.
-  return [255, 255, 255, 1];
+  // Nothing opaque behind it: the frame shows on the canvas, white or, in dark mode, near black.
+  let out = base ?? (dark ? [11, 11, 13, 1] : [255, 255, 255, 1]);
+  for (const [r, g, b, a] of layers.reverse())
+    out = [r * a + out[0] * (1 - a), g * a + out[1] * (1 - a), b * a + out[2] * (1 - a), 1];
+  return out;
 }
 
 /** Text below WCAG 2.2 AA contrast: 4.5:1, or 3:1 for large text. */
