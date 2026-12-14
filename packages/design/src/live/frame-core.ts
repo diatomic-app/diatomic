@@ -10,6 +10,21 @@
  */
 /** The browser window a page frame shows, by default: a common desktop size. */
 export const BROWSER = { width: 1280, height: 800 };
+/** The device sizes the canvas can show pages at. */
+export const DEVICES = {
+  desktop: BROWSER,
+  tablet: { width: 768, height: 1024 },
+  mobile: { width: 390, height: 844 },
+} as const;
+let device: Size = BROWSER;
+
+/** Show pages at this window size: the canvas's device toggle. */
+export function setDevice(size: Size): void {
+  device = { width: size.width, height: size.height };
+  const style = document.documentElement.style;
+  style.setProperty("--dt-page-w", `${device.width}px`);
+  style.setProperty("--dt-page-h", `${device.height}px`);
+}
 /** The height a component frame stops at when its content is sized by the window. */
 const COMPONENT_VIEWPORT = 480;
 
@@ -92,7 +107,7 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
         type: "diatomic:frame",
         // The content's own size: the page's would include the frame's current size.
         ...(page
-          ? BROWSER
+          ? device
           : stableSize({ width: Math.ceil(grid.width), height: Math.ceil(grid.height) })),
         findings: [...new Set(findings)],
         errors,
@@ -109,6 +124,13 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   // Double-clicking a frame's content focuses the frame on the canvas, as on its title.
   document.addEventListener("dblclick", () => parent.postMessage({ type: "diatomic:focus" }, "*"));
   window.addEventListener("load", later);
+  // The canvas's device toggle: pages take the new window size and report it.
+  window.addEventListener("message", (e) => {
+    const msg = e.data as { type?: string; width?: number; height?: number } | null;
+    if (msg?.type !== "diatomic:device" || !msg.width || !msg.height) return;
+    setDevice({ width: msg.width, height: msg.height });
+    later();
+  });
   new ResizeObserver(later).observe(root);
 }
 

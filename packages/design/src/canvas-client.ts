@@ -642,6 +642,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
     if (!iframe) return;
     if (msg.type === "diatomic:focus") { select(iframe.closest(".frame").dataset.slug, true); return; }
+    // A page that loaded after the device toggle changed takes the chosen size.
+    if (iframe.closest(".frame").dataset.kind === "page" && msg.width !== deviceSize().width) sendDevice(iframe);
     iframe.style.height = Math.max(40, Math.min(4000, msg.height || 0)) + "px";
     iframe.style.width = Math.max(240, Math.min(2400, (msg.width || 0) + 2)) + "px";
     const frame = iframe.closest(".frame");
@@ -656,6 +658,34 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }, 60);
     if (frame.dataset.slug === selected) renderInspector();
   });
+
+  // ---- Device size ---------------------------------------------------------------------------
+  // Pages show in a desktop, tablet or mobile window, chosen in the header; kept per project in
+  // this browser. The frame resizes its page and reports the new size, so media queries apply.
+  const DEVICES = { desktop: { width: 1280, height: 800 }, tablet: { width: 768, height: 1024 }, mobile: { width: 390, height: 844 } };
+  const DEVICE_KEY = "dt-device:" + (data.project || "");
+  let device = DEVICES[localStorage.getItem(DEVICE_KEY)] ? localStorage.getItem(DEVICE_KEY) : "desktop";
+  function deviceSize() { return DEVICES[device]; }
+  function sendDevice(iframe) {
+    const size = deviceSize();
+    iframe.style.width = size.width + 2 + "px";
+    iframe.style.height = size.height + "px";
+    if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:device", width: size.width, height: size.height }, "*");
+  }
+  function applyDevice() {
+    for (const b of $$("[data-device]")) b.setAttribute("aria-pressed", b.dataset.device === device ? "true" : "false");
+    for (const f of $$(".frame[data-kind=page] iframe.live-frame")) sendDevice(f);
+    clearTimeout(replaceTimer);
+    replaceTimer = setTimeout(() => { place(); if (autoFit) fit(frames()); }, 60);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-device]");
+    if (!b || !DEVICES[b.dataset.device]) return;
+    device = b.dataset.device;
+    localStorage.setItem(DEVICE_KEY, device);
+    applyDevice();
+  });
+  for (const b of $$("[data-device]")) b.setAttribute("aria-pressed", b.dataset.device === device ? "true" : "false");
 
   function showLiveFindings(frame) {
     const list = liveFindings.get(frame.dataset.slug) || [];

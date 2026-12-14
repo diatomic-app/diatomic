@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - The preview opens on the most recently changed component or page, and on frames you or the agent edit. `diatomic preview <file>` (or `?open=<file|name>`) opens on that one. Which frames are shown is remembered per project; "Show all frames", "Only the selected" and "Hide frame" change it.
 - TanStack Router file routes render as pages (`Route.options.component`), with `(group)` folders, `.lazy` files and `-`-prefixed folders handled.
 - The problem count is a button that steps through frames with problems. Double-clicking a frame focuses it.
+- A Desktop / Tablet / Mobile toggle in the header shows pages at 1280 × 800, 768 × 1024 or 390 × 844, so their media queries apply. It is remembered per project.
+- A page shown alone, outside its app layout, is inset 24px like a component frame, so its content doesn't touch the frame's edge.
 
 - The preview header names the project (from `package.json`, else the folder) and its git branch.
 - Framework detection: each component file is matched to React, Vue, Svelte, Solid or Preact from the nearest `package.json` files, so `.tsx` files in Solid and Preact projects aren't treated as React. `project_scan` and `project_context` name the frameworks, and the agent writes new components in them. `ProjectScan` and `ProjectContext` gain `frameworks`.
