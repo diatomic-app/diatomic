@@ -139,11 +139,27 @@ export async function findCssEntry(scan: ProjectScan): Promise<string | undefine
  * The package a framework needs installed in the project before its components render, and the
  * oldest major version the preview supports.
  */
-export const RUNTIME: Partial<Record<Framework, { name: string; major?: number }>> = {
+export const RUNTIME: Partial<
+  Record<Framework, { name: string; major?: number; maxMajor?: number }>
+> = {
   react: { name: "react-dom" },
   vue: { name: "vue", major: 3 },
   svelte: { name: "svelte", major: 5 },
+  // Solid 2's Vite plugin is still a prerelease.
+  solid: { name: "solid-js", major: 1, maxMajor: 1 },
+  preact: { name: "preact", major: 10 },
 };
+
+const JSX_FRAMEWORKS: readonly Framework[] = ["react", "solid", "preact"];
+
+/**
+ * The one JSX framework a project's frames render with: the one most of its components use,
+ * React first on a tie. Their compilers all claim .tsx files, so only one runs.
+ */
+export function jsxFrameworkOf(components: readonly { framework: Framework }[]): Framework {
+  const count = (f: Framework) => components.filter((c) => c.framework === f).length;
+  return JSX_FRAMEWORKS.reduce((best, f) => (count(f) > count(best) ? f : best), "react");
+}
 
 /** Whether a package is installed where the project can import it. */
 export function installed(project: string, name: string): boolean {
@@ -177,6 +193,8 @@ export function unsupported(project: string, framework: Framework): string | und
   const major = need.major ? installedMajor(project, need.name) : undefined;
   if (need.major && major !== undefined && major < need.major)
     return `The preview needs ${label} ${need.major} or newer; this project has ${label} ${major}.`;
+  if (need.maxMajor && major !== undefined && major > need.maxMajor)
+    return `The preview supports ${label} ${need.maxMajor} for now; this project has ${label} ${major}.`;
   return undefined;
 }
 
@@ -194,8 +212,13 @@ export async function indexLive(
     if (framework && ADAPTERS[framework].live) pages.push({ ...page, framework });
   }
   const components = liveComponents(scan, new Set(options.taken), pages);
+  const jsx = jsxFrameworkOf(components);
   for (const c of components) {
-    const why = unsupported(project, c.framework);
+    const why =
+      unsupported(project, c.framework) ??
+      (JSX_FRAMEWORKS.includes(c.framework) && c.framework !== jsx
+        ? `The preview renders one JSX framework per project, ${ADAPTERS[jsx].label} here, so this ${ADAPTERS[c.framework].label} component isn't rendered.`
+        : undefined);
     if (why) c.error = why;
   }
   const seen = new Set<string>();

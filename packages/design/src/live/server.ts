@@ -24,7 +24,14 @@ import {
 } from "vite";
 import type { Framework } from "../frameworks.js";
 import { LIVE_ADAPTERS, type LiveAdapter, type ProjectInfo } from "./adapters.js";
-import { hash, installed, type LiveBuild, type LiveComponent, unsupported } from "./build.js";
+import {
+  hash,
+  installed,
+  jsxFrameworkOf,
+  type LiveBuild,
+  type LiveComponent,
+  unsupported,
+} from "./build.js";
 import { stubPlugin } from "./stubs.js";
 
 export interface LiveServer {
@@ -239,7 +246,9 @@ export async function startLiveServer(options: {
 
   const info: ProjectInfo = { root: project, deps: await dependencies(project) };
   // Only the frameworks the project has: a framework's plugin may need its compiler installed.
+  const jsx = jsxFrameworkOf((await options.index()).components);
   const adapters = (Object.entries(LIVE_ADAPTERS) as [Framework, LiveAdapter][])
+    .filter(([framework, a]) => !a.jsx || framework === jsx)
     .filter(([framework, a]) => !a.needsFramework || !unsupported(project, framework))
     .map(([, a]) => a);
   const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();

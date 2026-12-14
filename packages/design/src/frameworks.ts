@@ -47,14 +47,14 @@ export const ADAPTERS: Record<Framework, FrameworkAdapter> = {
     label: "Solid",
     packages: ["solid-js", "@solidjs/start"],
     extensions: JSX,
-    live: false,
+    live: true,
   },
   preact: {
     name: "preact",
     label: "Preact",
     packages: ["preact"],
     extensions: JSX,
-    live: false,
+    live: true,
   },
 };
 

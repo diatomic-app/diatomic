@@ -33,6 +33,8 @@ export interface EntryContext {
 export interface LiveAdapter {
   /** Its Vite plugin needs the framework installed, at a supported version, to load. */
   needsFramework?: boolean;
+  /** A JSX framework: only the project's one JSX framework loads its plugin. */
+  jsx?: boolean;
   /** Vite plugins that compile this framework's components. */
   plugins(): Promise<Plugin[]>;
   /** Import aliases the framework's app would set up (Nuxt's "~"). */
@@ -103,6 +105,7 @@ export const NUXT_GLOBALS = [
 
 export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
   react: {
+    jsx: true,
     async plugins() {
       const { default: react } = await import("@vitejs/plugin-react");
       return react();
@@ -182,6 +185,42 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
         'import * as Svelte from "svelte";',
         `import { mountSvelte } from ${j(ctx.module("runtime-svelte"))};`,
         loadAndMount(ctx, "((config) => mountSvelte(Svelte, config))"),
+      ].join("\n");
+    },
+  },
+  solid: {
+    jsx: true,
+    needsFramework: true,
+    async plugins() {
+      const { default: solid } = await import("vite-plugin-solid");
+      return [solid()];
+    },
+    // The Solid plugin sets up Solid's own pre-bundling.
+    optimize: [],
+    entry(ctx) {
+      return [
+        'import * as Solid from "solid-js";',
+        'import { render } from "solid-js/web";',
+        `import { mountSolid } from ${j(ctx.module("runtime-solid"))};`,
+        loadAndMount(ctx, "((config) => mountSolid(Solid, render, config))"),
+      ].join("\n");
+    },
+  },
+  preact: {
+    jsx: true,
+    needsFramework: true,
+    async plugins() {
+      const { default: preact } = await import("@preact/preset-vite");
+      return preact({ prerender: { enabled: false }, devToolsEnabled: false });
+    },
+    optimize: [],
+    entry(ctx) {
+      // Preact's React compatibility runs the React frame runtime as is.
+      return [
+        'import * as React from "preact/compat";',
+        'import * as ReactDOM from "preact/compat/client";',
+        `import { mount } from ${j(ctx.module("runtime"))};`,
+        loadAndMount(ctx, "((config) => mount(React, ReactDOM, config))"),
       ].join("\n");
     },
   },

@@ -103,7 +103,7 @@ describe("live rendering", () => {
     expect(build.components.every((c) => /React isn't installed/.test(c.error ?? ""))).toBe(true);
   });
 
-  it("leaves out pages and components of frameworks it doesn't render yet", async () => {
+  it("says a framework isn't installed, for its pages and components alike", async () => {
     const root = await project({
       "package.json": JSON.stringify({ dependencies: { "solid-js": "1" } }),
       "src/routes/index.tsx": "export default function Home() { return null }",
@@ -114,7 +114,8 @@ describe("live rendering", () => {
     const build = await indexLive(scan, {
       pages: [{ route: "/", file: "src/routes/index.tsx", router: "routes" }],
     });
-    expect(build.components).toEqual([]);
+    expect(build.components.map((c) => c.route ?? c.name).sort()).toEqual(["/", "Button"]);
+    expect(build.components.every((c) => /Solid isn't installed/.test(c.error ?? ""))).toBe(true);
   });
 
   it("serves the frames from their own Vite origin, and shows each one's errors", async () => {
