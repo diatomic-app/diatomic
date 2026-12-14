@@ -80,7 +80,7 @@ install_node() {
   [ -n "$version" ] || version=$(latest_lts)
   case "$version" in v*) ;; *) version="v$version" ;; esac
   name="node-$version-$target"
-  say "Downloading Node.js $version ($target)…"
+  say "Downloading Node.js $version ($target)..."
   fetch "$NODE_DIST/$version/$name.tar.gz" "$TMP/$name.tar.gz"
   fetch "$NODE_DIST/$version/SHASUMS256.txt" "$TMP/SHASUMS256.txt"
   want=$(grep " $name.tar.gz\$" "$TMP/SHASUMS256.txt" | cut -d' ' -f1)
@@ -111,7 +111,7 @@ main() {
     install_node
   fi
 
-  say "Installing @diatomic-app/cli@$CLI_VERSION…"
+  say "Installing @diatomic-app/cli@$CLI_VERSION..."
   # Into Diatomic's own folder, so it needs no sudo and leaves global packages alone.
   PATH="$(dirname "$NODE"):$PATH" "$NPM" install --global --prefix "$HOME_DIR/cli" \
     --no-fund --no-audit --loglevel=error "@diatomic-app/cli@$CLI_VERSION"
