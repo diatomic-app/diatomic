@@ -32,12 +32,15 @@ Packages live in `packages/`, each published under the `@diatomic-app` npm scope
 - [ ] Linked to an accepted issue
 - [ ] Tests added or updated
 - [ ] Build, tests and lint pass locally
-- [ ] Public API changes are noted in `CHANGELOG.md` under **Unreleased**
+- [ ] A changeset if `packages/*` changed (`pnpm changeset`, or `pnpm changeset --empty` for internal changes). CI checks this.
+- [ ] User-facing changes are noted in `CHANGELOG.md` under **Unreleased**
 - [ ] No secrets, tokens, private URLs or personal data in code, fixtures or history
 
 ## Stability and versioning
 
-Diatomic is on `0.x`. Until 1.0, minor versions may break APIs; every break is listed in [CHANGELOG.md](CHANGELOG.md). APIs marked **stable** in the docs follow semver even before 1.0.
+Diatomic is on `0.x`. Until 1.0, minor versions may break experimental APIs; every break is listed in [CHANGELOG.md](CHANGELOG.md). The APIs listed as **stable** on [Stability](https://doc.diatomic.app/stability) follow semver even before 1.0: a breaking change to one needs a major version, or for the spec format a new `specVersion` with a migration.
+
+Releases use [Changesets](https://github.com/changesets/changesets). All `@diatomic-app/*` packages share one version. `pnpm version-packages` applies the pending changesets and writes each package's `CHANGELOG.md`; `pnpm release` publishes.
 
 ## Extensions and third-party code
 

@@ -18,6 +18,8 @@
     "test": "vitest run",
     "lint": "biome check .",
     "format": "biome check --write .",
+    "changeset": "changeset",
+    "version-packages": "changeset version && node scripts/versions.mjs check && pnpm install --lockfile-only",
     "release": "node scripts/versions.mjs check && pnpm lint && pnpm build && pnpm typecheck && pnpm test && pnpm -r --filter \"./packages/*\" publish --access public",
     "versions": "node scripts/versions.mjs check",
     "site:deploy": "pnpm --filter @diatomic-app/site run deploy",
@@ -25,6 +27,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@changesets/cli": "3.2.0",
     "@types/node": "26.6.12",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

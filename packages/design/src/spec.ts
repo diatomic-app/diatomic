@@ -20,7 +20,40 @@ export type State = (typeof STATES)[number];
 export type IconPlacement = (typeof ICONS)[number];
 export type Shape = (typeof SHAPES)[number];
 
+/**
+ * The component spec format's version. Stored in every saved spec as `specVersion`, so a
+ * newer format never silently breaks an older workspace: bump it only with a migration in
+ * SPEC_MIGRATIONS that turns version n into n + 1.
+ */
+export const SPEC_VERSION = 1;
+
+/** Migrations by the version they upgrade from. Empty while there is only version 1. */
+export const SPEC_MIGRATIONS: Record<
+  number,
+  (spec: Record<string, unknown>) => Record<string, unknown>
+> = {};
+
+/** Bring a stored spec up to SPEC_VERSION. A spec with no version is version 1. */
+export function migrateSpec(input: Record<string, unknown>): Record<string, unknown> {
+  const raw = input.specVersion ?? 1;
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1)
+    throw new Error("Invalid component spec: specVersion must be a whole number from 1");
+  if (raw > SPEC_VERSION)
+    throw new Error(
+      `This component spec is version ${raw}, written by a newer Diatomic (this one reads up to ${SPEC_VERSION}). Update Diatomic to open it.`,
+    );
+  let spec = input;
+  for (let v = raw; v < SPEC_VERSION; v++) {
+    const step = SPEC_MIGRATIONS[v];
+    if (!step) throw new Error(`No migration for component spec version ${v}`);
+    spec = step(spec);
+  }
+  return { ...spec, specVersion: SPEC_VERSION };
+}
+
 export interface ComponentSpec {
+  /** The spec format's version, SPEC_VERSION when saved. Leave it out when writing a spec. */
+  specVersion?: number;
   /** Display name, e.g. "Save button". Also gives the file name. */
   name: string;
   kind: ComponentKind;
@@ -90,6 +123,10 @@ export const COMPONENT_SPEC_SCHEMA = {
   type: "object" as const,
   description: "A component spec. Colors and sizes come from the theme; never write raw values.",
   properties: {
+    specVersion: {
+      type: "integer" as const,
+      description: "Spec format version. Leave it out: Diatomic fills it in.",
+    },
     name: { type: "string" as const, description: 'Display name, e.g. "Save button"' },
     kind: { type: "string" as const, enum: KINDS, description: "Component kind" },
     label: {
@@ -183,7 +220,7 @@ export function normalizeSpec(input: unknown): NormalizedSpec {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new Error("A component spec must be an object");
   }
-  const spec = input as Partial<ComponentSpec>;
+  const spec = migrateSpec(input as Record<string, unknown>) as Partial<ComponentSpec>;
   if (typeof spec.name !== "string" || !spec.name.trim()) problems.push("name is required");
   if (!KINDS.includes(spec.kind as ComponentKind))
     problems.push(`kind must be one of ${KINDS.join(", ")}`);
