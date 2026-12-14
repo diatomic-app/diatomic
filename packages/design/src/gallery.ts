@@ -359,7 +359,7 @@ kbd{font:11px ui-monospace,monospace;border:1px solid #dcdde1;border-bottom-widt
 .canvas.grab{cursor:grab}.canvas.panning{cursor:grabbing}.canvas.commenting .frame-body{cursor:crosshair}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 .frame{position:absolute;font-family:${t.theme.fontFamily}}
-.frame-title{position:absolute;bottom:100%;left:0;max-width:calc(100% / var(--inv,1));transform:scale(var(--inv,1));transform-origin:0 100%;display:flex;gap:6px;align-items:center;padding:0 0 8px;font:500 12px/1.2 ui-sans-serif,system-ui,sans-serif;color:#6b6e76;white-space:nowrap;cursor:move;user-select:none}.frame-title>span:first-of-type{overflow:hidden;text-overflow:ellipsis;min-width:0}.frame-title svg{flex:none}
+.frame-title{position:absolute;bottom:100%;left:0;max-width:calc(100% / var(--inv,1));transform:scale(var(--inv,1));transform-origin:0 100%;display:flex;gap:6px;align-items:center;padding:0 0 8px;font:500 12px/1.2 ui-sans-serif,system-ui,sans-serif;color:#6b6e76;white-space:nowrap;cursor:move;user-select:none}.frame-title>span:first-of-type{overflow:hidden;text-overflow:ellipsis;min-width:4ch}.frame-title svg{flex:none}
 .frame.selected .frame-title{color:#0d99ff}
 .frame-body{position:relative;min-width:320px;background:${c.surface};border-radius:4px;box-shadow:0 0 0 1px #0000000f,0 2px 8px #00000012;padding:24px}
 .frame.selected .frame-body{box-shadow:0 0 0 2px #0d99ff,0 1px 3px #0000001a}
