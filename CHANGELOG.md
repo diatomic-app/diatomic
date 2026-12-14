@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - TanStack Router file routes render as pages (`Route.options.component`), with `(group)` folders, `.lazy` files and `-`-prefixed folders handled.
 - The problem count is a button that steps through frames with problems. Double-clicking a frame focuses it.
 - A Desktop / Tablet / Mobile toggle in the header shows pages at 1280 × 800, 768 × 1024 or 390 × 844, so their media queries apply. It is remembered per project.
+- A Light / Dark toggle in the header shows every frame in light or dark mode, remembered per project. Frames get the `dark` class on their root (Tailwind and shadcn themes), and theme code that asks for `prefers-color-scheme` (a "system" theme) is told the chosen mode. The contrast check blends see-through backgrounds and rechecks once colour transitions settle.
+- A dark theme for Diatomic's own interface: the ◐ button in the header, remembered in this browser.
 - A page shown alone, outside its app layout, is inset 24px like a component frame, so its content doesn't touch the frame's edge.
 
 - The preview header names the project (from `package.json`, else the folder) and its git branch.
@@ -41,6 +43,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Docs site: the selected page in the sidebar is a soft tint of the brand colour with coloured text, instead of a coloured edge, and copy buttons no longer change border colour on hover. Hover changes fade in.
 - Frames that showed nothing ("Cannot read properties of null (reading 'useContext')") because React loaded twice.
 - A framework counted as installed when it was only on `NODE_PATH`.
 

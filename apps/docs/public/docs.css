@@ -125,16 +125,21 @@ nav a {
   border-radius: 6px;
   color: var(--dim);
   text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 nav a:hover {
   color: var(--fg);
+  background: var(--panel);
 }
 
+/* Selected: a soft tint of the brand colour with text in that colour, never an edge. */
 nav a[aria-current="page"] {
-  color: var(--fg);
-  background: var(--panel);
-  box-shadow: inset 2px 0 0 var(--purple);
+  color: #c3a8ff;
+  background: rgb(155 107 255 / 0.16);
+  font-weight: 600;
 }
 
 main {
@@ -215,13 +220,14 @@ pre code {
   color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--line);
+  transition: background-color 0.15s ease;
   border-radius: 6px;
   padding: 0.2rem 0.6rem;
   cursor: pointer;
 }
 
 .copy:hover {
-  border-color: var(--purple);
+  background: rgb(155 107 255 / 0.16);
 }
 
 table {
