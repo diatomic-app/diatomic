@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- The live preview runs on Vite instead of esbuild: frames update in place and keep their state, a component that doesn't compile shows its own error (missing `sass` or `less` and unresolved imports are said plainly), path aliases come from `tsconfig.json`, and `next/link`, `next/image`, `next/head`, `next/navigation` and `next/router` are stubbed so components that use them render on their own. Frames load from their own local port, so they no longer need files served to any origin. Vite's cache lives in the temp folder.
+- Breaking (`@diatomic-app/design`): `buildLive` and `liveFrameHtml` are gone; `indexLive` returns what to render (`LiveBuild` loses `assets`, `cssError` and `builtAt`, and gains `version`). `esbuild` is no longer a dependency; `vite` and `@vitejs/plugin-react` are.
+
 - A focused button shows a solid fill instead of an outline ring, which could be clipped into a stray edge. The fill stands out 3:1 from the resting button and the canvas, and the accessibility check enforces it. Cards and inputs keep their ring.
 
 ## [0.4.0] - 2026-12-13

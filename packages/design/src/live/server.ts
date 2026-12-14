@@ -1,0 +1,276 @@
+/**
+ * The live frames' server: Vite, rooted at the project, on its own local port. Frames load from
+ * this origin, so they're isolated from the preview page and its write API, and Vite keeps its
+ * default CORS and host checks: other websites can't read the project's source through it.
+ *
+ * It runs project code: Vite compiles the source, the project's PostCSS plugins run in Node,
+ * and the components run in the frames.
+ */
+
+import { existsSync, realpathSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type Alias,
+  createLogger,
+  createServer as createVite,
+  type Logger,
+  type Plugin,
+  type ViteDevServer,
+} from "vite";
+import { LIVE_ADAPTERS } from "./adapters.js";
+import type { LiveBuild, LiveComponent } from "./build.js";
+import { stubPlugin } from "./stubs.js";
+
+export interface LiveServer {
+  /** e.g. "http://127.0.0.1:53211". Frames are at `${origin}/__diatomic/frame/<slug>`. */
+  origin: string;
+  vite: ViteDevServer;
+  close(): Promise<void>;
+}
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** A Diatomic module that runs in frames: compiled .js once built, the .ts source in tests. */
+function frameModule(name: string): string {
+  const js = join(HERE, `${name}.js`);
+  return existsSync(js) ? js : join(HERE, `${name}.ts`);
+}
+
+/** The URL Vite serves a project file at. */
+function urlOf(project: string, file: string): string {
+  return `/${relative(project, resolve(project, file)).split(sep).join("/")}`;
+}
+
+function humanize(name: string): string {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(" ");
+  return words.map((w, i) => (i === 0 ? w : w.toLowerCase())).join(" ");
+}
+
+const FRAME_STYLE = `html,body{margin:0}
+.dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
+.dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
+.dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
+.dt-page{width:1280px;min-height:200px}
+.dt-error{margin:0;padding:12px;color:#b42318;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-width:440px}`;
+
+const ENTRY = "/@diatomic/entry/";
+
+function entryFor(project: string, c: LiveComponent, build: LiveBuild): string | undefined {
+  const adapter = LIVE_ADAPTERS[c.framework];
+  if (!adapter || c.error) return undefined;
+  return adapter.entry({
+    module: (name) => frameModule(name),
+    target: urlOf(project, c.stories ?? c.file),
+    stories: Boolean(c.stories),
+    config: c.route
+      ? { name: "default", props: {}, label: c.route, page: true }
+      : { name: c.name, props: c.props, label: humanize(c.name) },
+    ...(build.cssEntry ? { css: urlOf(project, build.cssEntry) } : {}),
+  });
+}
+
+/** Vite's errors, kept for a few seconds so a frame can ask why its module didn't load. */
+function errorLog(): { logger: Logger; recent(): string[] } {
+  const logger = createLogger("silent");
+  let entries: { at: number; text: string }[] = [];
+  logger.error = (msg, opts) => {
+    const text = opts?.error?.message ?? msg;
+    entries = [...entries.filter((e) => Date.now() - e.at < 10_000), { at: Date.now(), text }];
+  };
+  return {
+    logger,
+    recent: () => entries.filter((e) => Date.now() - e.at < 10_000).map((e) => e.text),
+  };
+}
+
+/** Serves the frame pages and their entry modules, from the latest index of the project. */
+function framesPlugin(
+  project: string,
+  index: () => Promise<LiveBuild>,
+  errors: () => string[],
+): Plugin {
+  return {
+    name: "diatomic:frames",
+    resolveId(id) {
+      return id.startsWith(ENTRY) ? `\0${id}` : undefined;
+    },
+    async load(id) {
+      if (!id.startsWith(`\0${ENTRY}`)) return undefined;
+      const slug = id.slice(ENTRY.length + 1);
+      const build = await index();
+      const c = build.components.find((x) => x.slug === slug);
+      return (
+        (c && entryFor(project, c, build)) ??
+        `throw new Error(${JSON.stringify(`No frame ${slug}`)});`
+      );
+    },
+    configureServer(server) {
+      // Why a module didn't load: its own compile error, else Vite's latest errors (a module it
+      // imports may be the one that failed).
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url?.startsWith("/__diatomic/error?")) return next();
+        const url = new URL(req.url, "http://x").searchParams.get("url") ?? "";
+        let text = "";
+        try {
+          if (url.startsWith("/")) await server.transformRequest(url);
+        } catch (error) {
+          text = (error as Error).message;
+        }
+        res.setHeader("content-type", "text/plain; charset=utf-8");
+        res.end(text || errors().at(-1) || "");
+      });
+      server.middlewares.use(async (req, res, next) => {
+        const m = /^\/__diatomic\/frame\/([a-z0-9-]+)(?:\?.*)?$/.exec(req.url ?? "");
+        if (!m) return next();
+        const build = await index();
+        const c = build.components.find((x) => x.slug === m[1]);
+        if (!c || c.error) {
+          res.statusCode = 404;
+          res.end("Not found");
+          return;
+        }
+        const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${FRAME_STYLE}</style></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}"></script></body></html>`;
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.setHeader("cache-control", "no-store");
+        res.end(await server.transformIndexHtml(req.url ?? "/", html));
+      });
+    },
+  };
+}
+
+/** Strip comments and trailing commas from tsconfig-style JSON. */
+function looseJson(text: string): unknown {
+  const clean = text
+    .replace(
+      /("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+      (_m, str: string | undefined) => str ?? "",
+    )
+    .replace(/,(\s*[}\]])/g, "$1");
+  return JSON.parse(clean);
+}
+
+/** Path aliases from tsconfig.json or jsconfig.json `paths`, such as "@/*" → "./src/*". */
+export async function tsconfigAliases(project: string): Promise<Alias[]> {
+  for (const name of ["tsconfig.json", "jsconfig.json"]) {
+    let config: { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } };
+    try {
+      config = looseJson(await readFile(join(project, name), "utf8")) as typeof config;
+    } catch {
+      continue;
+    }
+    const options = config.compilerOptions ?? {};
+    const base = resolve(project, options.baseUrl ?? ".");
+    const aliases: Alias[] = [];
+    for (const [key, targets] of Object.entries(options.paths ?? {})) {
+      const target = targets?.[0];
+      if (typeof target !== "string") continue;
+      if (key.endsWith("/*") && target.endsWith("*")) {
+        const prefix = key.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        aliases.push({
+          find: new RegExp(`^${prefix}(.*)$`),
+          replacement: `${resolve(base, target.slice(0, -1))}/$1`,
+        });
+      } else if (!key.includes("*"))
+        aliases.push({ find: key, replacement: resolve(base, target) });
+    }
+    return aliases;
+  }
+  return [];
+}
+
+function installed(project: string, name: string): boolean {
+  return existsSync(
+    join(project, "node_modules", ...name.split("/").slice(0, name.startsWith("@") ? 2 : 1)),
+  );
+}
+
+async function hasDependency(project: string, name: string): Promise<boolean> {
+  try {
+    const pkg = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as Record<
+      string,
+      Record<string, string> | undefined
+    >;
+    return Boolean(pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]);
+  } catch {
+    return false;
+  }
+}
+
+/** Start Vite for the project's frames. `index` gives what to render. */
+export async function startLiveServer(options: {
+  project: string;
+  host: string;
+  index: () => Promise<LiveBuild>;
+}): Promise<LiveServer> {
+  const { project, host } = options;
+  const http = createHttpServer();
+  await new Promise<void>((done, fail) => {
+    http.once("error", fail);
+    http.listen(0, host, () => done());
+  });
+  const port = (http.address() as AddressInfo).port;
+  const origin = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
+
+  const adapters = Object.values(LIVE_ADAPTERS);
+  const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();
+  // Each project gets its own cache, outside the project, so nothing is written there.
+  const cacheDir = join(
+    tmpdir(),
+    "diatomic-vite",
+    project.replace(/[^a-zA-Z0-9]+/g, "-").slice(-80),
+  );
+
+  const log = errorLog();
+  let vite: ViteDevServer;
+  try {
+    vite = await createVite({
+      root: project,
+      // The project's own vite.config is for the whole app (SvelteKit, Nuxt): not loaded.
+      configFile: false,
+      appType: "custom",
+      customLogger: log.logger,
+      clearScreen: false,
+      cacheDir,
+      plugins: [
+        framesPlugin(project, options.index, log.recent),
+        stubPlugin({ next: await hasDependency(project, "next") }),
+        ...plugins,
+      ],
+      resolve: { alias: await tsconfigAliases(project) },
+      optimizeDeps: {
+        // Pre-bundle the frameworks the project has, without crawling the whole project.
+        entries: [],
+        include: adapters.flatMap((a) => a.optimize).filter((p) => installed(project, p)),
+      },
+      server: {
+        middlewareMode: true,
+        // Errors show in their own frame (frame-core), not as an overlay on every frame.
+        hmr: { server: http, overlay: false },
+        // Real paths too: Vite checks them (macOS's /var is /private/var).
+        fs: { allow: [...new Set([project, HERE].flatMap((p) => [p, realpathSync(p)]))] },
+        watch: { ignored: ["**/diatomic/**", "**/.git/**", "**/node_modules/**"] },
+      },
+    });
+  } catch (error) {
+    http.close();
+    throw error;
+  }
+  http.on("request", vite.middlewares);
+  let closing: Promise<void> | undefined;
+  return {
+    origin,
+    vite,
+    close() {
+      closing ??= (async () => {
+        await vite.close();
+        await new Promise<void>((done) => http.close(() => done()));
+      })();
+      return closing;
+    },
+  };
+}

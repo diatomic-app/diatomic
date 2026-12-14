@@ -133,7 +133,12 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
  * A frame for one of the project's own components: the real component, rendered from source in a
  * sandboxed frame with the project's CSS. Its findings arrive from the frame once it renders.
  */
-function liveFrame(c: LiveComponent, build: LiveBuild, comments: Comment[]): string {
+function liveFrame(
+  c: LiveComponent,
+  build: LiveBuild,
+  comments: Comment[],
+  frames: { origin?: string; error?: string },
+): string {
   const pins = comments
     .filter((x) => !x.resolved)
     .map(
@@ -141,9 +146,12 @@ function liveFrame(c: LiveComponent, build: LiveBuild, comments: Comment[]): str
         `<button class="cpin" data-comment="${escapeHtml(x.id)}" style="left:${x.x}px;top:${x.y}px" title="${escapeHtml(x.text)}" aria-label="Comment ${i + 1}: ${escapeHtml(x.text)}">${i + 1}</button>`,
     )
     .join("");
-  const body = c.error
-    ? `<pre class="err">${escapeHtml(c.error)}</pre>`
-    : `<iframe class="live-frame" sandbox="allow-scripts" loading="lazy" title="${escapeHtml(c.name)}" src="/live/frame/${escapeHtml(c.slug)}?v=${build.builtAt}"></iframe><ol class="findings" data-live-findings></ol>`;
+  const error =
+    c.error ?? (frames.origin ? undefined : (frames.error ?? "The live preview isn't running."));
+  // The frame's own origin (another port) keeps it apart from this page and its write API.
+  const body = error
+    ? `<pre class="err">${escapeHtml(error)}</pre>`
+    : `<iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}`)}"></iframe><ol class="findings" data-live-findings></ol>`;
   return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span><b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
@@ -198,7 +206,16 @@ function panel(id: string, title: string, count: string, body: string): string {
 
 export function renderGallery(
   ws: Workspace,
-  options: { live?: boolean; project?: LiveBuild; projectName?: string; branch?: string } = {},
+  options: {
+    live?: boolean;
+    project?: LiveBuild;
+    /** Where the project's frames are served. */
+    frameOrigin?: string;
+    /** Why the frames can't run, when they can't. */
+    frameError?: string;
+    projectName?: string;
+    branch?: string;
+  } = {},
 ): string {
   const project = options.project?.components ?? [];
   const t = ws.tokens;
@@ -252,6 +269,10 @@ export function renderGallery(
             comp,
             options.project as LiveBuild,
             ws.comments.filter((x) => x.slug === comp.slug),
+            {
+              ...(options.frameOrigin ? { origin: options.frameOrigin } : {}),
+              ...(options.frameError ? { error: options.frameError } : {}),
+            },
           ),
         )
         .join("")
@@ -269,7 +290,7 @@ export function renderGallery(
   const componentCss = ws.components
     .flatMap((comp) => (comp.spec ? [exportComponentCss(comp.spec, t)] : []))
     .join("\n");
-  const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${[...ws.fileErrors, ...(options.project?.cssError ? [options.project.cssError] : [])].map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
+  const status = `${total ? `<b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}` : "✓ No accessibility problems"}${[...ws.fileErrors, ...(options.frameError ? [options.frameError] : [])].map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
   // Layout and comments as data for the script. resolveTheme keeps fontFamily free of markup, so
   // it goes into the CSS as is. "<" is escaped so the JSON can't close its tag.
   const specs = Object.fromEntries(

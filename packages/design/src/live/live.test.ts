@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { scanProject } from "../infer.js";
 import { startPreview } from "../preview.js";
 import { initWorkspace } from "../workspace.js";
-import { buildLive, liveComponents, liveFrameHtml } from "./build.js";
+import { indexLive, liveComponents } from "./build.js";
+import { tsconfigAliases } from "./server.js";
 
 async function project(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "diatomic-live-"));
@@ -17,14 +18,15 @@ async function project(files: Record<string, string>): Promise<string> {
   return root;
 }
 
-// A tiny stand-in for React, enough for esbuild to bundle against: the build is what's tested
-// here, not React. The real thing is checked by hand in a browser.
+// A tiny stand-in for React, enough for Vite to compile against: serving the frames is what's
+// tested here, not React. The real thing is checked by hand in a browser.
 const FAKE_REACT = {
   "node_modules/react/package.json": JSON.stringify({ name: "react", main: "index.js" }),
   "node_modules/react/index.js":
     "export function createElement(){ return null }\nexport class Component {}",
   "node_modules/react/jsx-runtime.js":
     "export function jsx(){ return null }\nexport const jsxs = jsx",
+  "node_modules/react/jsx-dev-runtime.js": "export function jsxDEV(){ return null }",
   "node_modules/react-dom/package.json": JSON.stringify({ name: "react-dom" }),
   "node_modules/react-dom/client.js": "export function createRoot(){ return { render(){} } }",
 };
@@ -63,20 +65,33 @@ describe("live rendering", () => {
     );
   });
 
-  it("bundles each component, isolates one that won't bundle, and builds the CSS", async () => {
-    const build = await buildLive(await scanProject(await project(APP)));
-    const broken = build.components.find((c) => c.name === "Broken");
-    expect(broken?.error).toMatch(/not-installed/);
-    expect(build.components.filter((c) => c.error)).toHaveLength(1);
-    expect(build.assets.has("button.js")).toBe(true);
-    expect(build.assets.has("card.js")).toBe(true);
+  it("indexes what to render, with the global CSS and a stable version", async () => {
+    const root = await project(APP);
+    const build = await indexLive(await scanProject(root));
     expect(build.cssEntry).toBe("src/app/globals.css");
-    const css = String(build.assets.get("app.css")?.body);
-    expect(css).toContain("--brand: #2563eb");
-    const html = liveFrameHtml(build, "button") ?? "";
-    expect(html).toContain('<script type="module" src="/live/button.js">');
-    expect(html).toContain('href="/live/app.css"');
-    expect(liveFrameHtml(build, "broken")).toBeUndefined();
+    expect(build.components.map((c) => c.name).sort()).toEqual([
+      "Broken",
+      "Button",
+      "Card",
+      "Home",
+    ]);
+    expect(build.components.every((c) => c.framework === "react" && !c.error)).toBe(true);
+    expect((await indexLive(await scanProject(root))).version).toBe(build.version);
+  });
+
+  it("reads path aliases from tsconfig, comments and all", async () => {
+    const root = await project({
+      "tsconfig.json": `{
+  // aliases
+  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"], "ui": ["./src/ui/index.ts"], }, },
+}`,
+    });
+    const aliases = await tsconfigAliases(root);
+    const at = aliases[0] as { find: RegExp; replacement: string };
+    expect("@/components/button".replace(at.find, at.replacement)).toBe(
+      join(root, "src/components/button"),
+    );
+    expect(aliases[1]).toEqual({ find: "ui", replacement: join(root, "src/ui/index.ts") });
   });
 
   it("says React isn't installed instead of failing", async () => {
@@ -84,7 +99,7 @@ describe("live rendering", () => {
     const files = Object.fromEntries(
       Object.entries(noReact).filter(([k]) => !k.startsWith("node_modules")),
     );
-    const build = await buildLive(await scanProject(await project(files)));
+    const build = await indexLive(await scanProject(await project(files)));
     expect(build.components.every((c) => /React isn't installed/.test(c.error ?? ""))).toBe(true);
   });
 
@@ -96,19 +111,19 @@ describe("live rendering", () => {
     });
     const scan = await scanProject(root);
     expect(scan.components.every((c) => c.framework === "solid")).toBe(true);
-    const build = await buildLive(scan, {
+    const build = await indexLive(scan, {
       pages: [{ route: "/", file: "src/routes/index.tsx", router: "routes" }],
     });
     expect(build.components).toEqual([]);
   });
 
-  it("serves the frames to the sandbox and shows them on the canvas", async () => {
+  it("serves the frames from their own Vite origin, and shows each one's errors", async () => {
     const root = await project(APP);
     await initWorkspace(join(root, "diatomic"));
     const preview = await startPreview({ root: join(root, "diatomic"), port: 0 });
-    const fetch = (path: string) =>
+    const fetch = (path: string, base = preview.url) =>
       new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((done) => {
-        get(new URL(path, preview.url), (res) => {
+        get(new URL(path, base), (res) => {
           let body = "";
           res.on("data", (d) => {
             body += d;
@@ -120,14 +135,33 @@ describe("live rendering", () => {
       const page = await fetch("/");
       // The starter specs already use "button", so the project's Button gets its own slug.
       expect(page.body).toContain('class="frame app" data-slug="button-app"');
-      expect(page.body).toContain('sandbox="allow-scripts"');
+      expect(page.body).toContain('sandbox="allow-scripts allow-same-origin"');
       expect(page.body).toContain('data-kind="page"');
-      expect(page.body).toContain("not-installed");
-      const frame = await fetch("/live/frame/button-app");
+      const src = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\/button-app\?v=\w+"/.exec(
+        page.body,
+      );
+      expect(src).not.toBeNull();
+      const origin = src?.[1] as string;
+      expect(origin).not.toBe(new URL(preview.url).origin);
+
+      const frame = await fetch("/__diatomic/frame/button-app", origin);
       expect(frame.status).toBe(200);
-      expect(frame.headers["access-control-allow-origin"]).toBe("*");
-      expect((await fetch("/live/button-app.js")).status).toBe(200);
-      expect((await fetch("/live/nope.js")).status).toBe(404);
+      expect(frame.headers["access-control-allow-origin"]).toBeUndefined();
+      expect(frame.body).toContain("/@vite/client");
+      expect(frame.body).toContain('src="/@diatomic/entry/button-app"');
+      const entry = await fetch("/@diatomic/entry/button-app", origin);
+      expect(entry.status).toBe(200);
+      expect(entry.body).toContain("/src/components/button.stories.tsx");
+      expect(entry.body).toContain("/src/app/globals.css");
+      expect((await fetch("/src/components/button.tsx", origin)).status).toBe(200);
+      const broken = await fetch(
+        `/__diatomic/error?url=${encodeURIComponent("/src/components/broken.tsx")}`,
+        origin,
+      );
+      expect(broken.body).toContain("not-installed");
+      expect((await fetch("/__diatomic/frame/nope", origin)).status).toBe(404);
+      // The old same-origin frame routes are gone.
+      expect((await fetch("/live/frame/button-app")).status).toBe(404);
 
       // The agent's edits light up the frame they change.
       const events = await new Promise<string>((done) => {

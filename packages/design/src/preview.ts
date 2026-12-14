@@ -12,7 +12,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
-import { liveFrameHtml } from "./live/build.js";
+import type { LiveBuild } from "./live/build.js";
 import { type LiveProject, liveProject } from "./live/project.js";
 import { slugify } from "./spec.js";
 import type { Theme } from "./theme.js";
@@ -74,6 +74,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const projectRoot = options.project === undefined ? dirname(options.root) : options.project;
   const live: LiveProject | undefined = projectRoot
     ? liveProject(projectRoot, {
+        host: host === "0.0.0.0" ? "127.0.0.1" : host,
         taken: async () =>
           new Set(
             (await loadWorkspace(options.root)).components.flatMap((c) =>
@@ -140,7 +141,6 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         }
         return send(res, 404, "text/plain", "Not found");
       }
-      if (url.pathname.startsWith("/live/")) return serveLive(res, url.pathname.slice(6));
       switch (url.pathname) {
         case "/": {
           const info = await projectMeta(projectRoot || dirname(options.root));
@@ -150,7 +150,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             "text/html; charset=utf-8",
             renderGallery(await loadWorkspace(options.root), {
               live: true,
-              ...(live ? { project: await live.current() } : {}),
+              ...(live ? await liveOptions(live) : {}),
               projectName: info.name,
               ...(info.branch ? { branch: info.branch } : {}),
             }),
@@ -207,31 +207,6 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     }
   });
 
-  /**
-   * The project's components, rendered in sandboxed frames: the frames have no origin of their
-   * own, so their files are served to any origin, and they can't call the preview's API.
-   */
-  async function serveLive(res: ServerResponse, path: string): Promise<void> {
-    const build = live ? await live.current() : undefined;
-    const headers = { "access-control-allow-origin": "*", "cache-control": "no-store" };
-    const frame = /^frame\/([a-z0-9-]+)$/.exec(path);
-    if (build && frame) {
-      const html = liveFrameHtml(build, frame[1] as string);
-      if (html) {
-        res.writeHead(200, { ...headers, "content-type": "text/html; charset=utf-8" }).end(html);
-        return;
-      }
-    }
-    const asset = build?.assets.get(path);
-    if (!asset) {
-      res.writeHead(404, { ...headers, "content-type": "text/plain" }).end("Not found");
-      return;
-    }
-    res
-      .writeHead(200, { ...headers, "content-type": `${asset.type}; charset=utf-8` })
-      .end(asset.body);
-  }
-
   // Reload every open page shortly after the workspace changes.
   let timer: NodeJS.Timeout | undefined;
   let touched = new Set<string>();
@@ -267,7 +242,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         port === 0
       ) {
         watcher.close();
-        live?.close();
+        await live?.close();
         throw error;
       }
       port++;
@@ -292,7 +267,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     close: async () => {
       clearTimeout(timer);
       watcher.close();
-      live?.close();
+      await live?.close();
       for (const client of clients) client.end();
       await new Promise<void>((done) => server.close(() => done()));
     },
@@ -332,6 +307,18 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     throw new BadRequest("Body must be JSON");
+  }
+}
+
+/** The project's index and where its frames are, or why the frames can't run. */
+async function liveOptions(
+  live: LiveProject,
+): Promise<{ project: LiveBuild; frameOrigin?: string; frameError?: string }> {
+  const project = await live.current();
+  try {
+    return { project, frameOrigin: await live.origin() };
+  } catch (error) {
+    return { project, frameError: `The live preview couldn't start: ${(error as Error).message}` };
   }
 }
 

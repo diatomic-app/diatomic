@@ -39,6 +39,38 @@ export function startReporting(root: HTMLElement, errors: string[]): void {
   new ResizeObserver(later).observe(root);
 }
 
+/** A build error, said plainly when it's a common one. */
+export function plainError(text: string): string {
+  const pre = /Preprocessor dependency "([^"]+)" not found/.exec(text);
+  if (pre)
+    return `These styles need ${pre[1]}, which isn't installed. Install it in your project: npm install -D ${pre[1]}`;
+  const missing = /Failed to resolve import "([^"]+)"/.exec(text);
+  if (missing)
+    return `It imports "${missing[1]}", which isn't installed or can't be found.\n\n${text}`;
+  return text;
+}
+
+/**
+ * The component's module didn't load: show why in the frame and tell the canvas. The browser's
+ * own message is vague, so ask the server for the compile error.
+ */
+export async function failed(error: unknown, url: string): Promise<void> {
+  let text = error instanceof Error ? error.message : String(error);
+  try {
+    const res = await fetch(`/__diatomic/error?url=${encodeURIComponent(url)}`);
+    text = (await res.text()) || text;
+  } catch {
+    // Keep the browser's message.
+  }
+  const message = plainError(text).slice(0, 1200);
+  const root = document.getElementById("root") as HTMLElement;
+  const pre = document.createElement("pre");
+  pre.className = "dt-error";
+  pre.textContent = message;
+  root.replaceChildren(pre);
+  startReporting(root, [message]);
+}
+
 // ---- Contrast -----------------------------------------------------------------------------
 
 const ctx = (() => {
@@ -71,7 +103,8 @@ function backgroundOf(el: Element | null): [number, number, number, number] {
     const bg = rgba(getComputedStyle(node).backgroundColor);
     if (bg && bg[3] > 0.95) return bg;
   }
-  return rgba(getComputedStyle(document.body).backgroundColor) ?? [255, 255, 255, 1];
+  // Nothing opaque behind it: the frame shows on the canvas, which is white.
+  return [255, 255, 255, 1];
 }
 
 /** Text below WCAG 2.2 AA contrast: 4.5:1, or 3:1 for large text. */
