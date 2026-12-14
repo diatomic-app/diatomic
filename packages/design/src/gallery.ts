@@ -315,6 +315,10 @@ export function renderGallery(
     comments: ws.comments,
     specs,
     theme: t.theme,
+    contrast: {
+      text: ws.rules.thresholds.textContrast,
+      large: ws.rules.thresholds.largeTextContrast,
+    },
     kinds: KIND_RULES,
     easings: EASINGS,
     app: Object.fromEntries(
