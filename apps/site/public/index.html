@@ -51,7 +51,16 @@
             Copy
           </button>
         </div>
-        <p class="note">Needs Node.js 22 or newer. Then run <code>diatomic</code> in any project.</p>
+        <div class="cmd">
+          <span class="label">No Node</span>
+          <code>curl -fsSL https://diatomic.app/install.sh | sh</code>
+          <button type="button" data-copy="curl -fsSL https://diatomic.app/install.sh | sh">Copy</button>
+        </div>
+        <p class="note">
+          npm needs Node.js 22 or newer. The installer brings its own (on Windows:
+          <code>irm https://diatomic.app/install.ps1 | iex</code>). Then run <code>diatomic</code> in any
+          project.
+        </p>
       </section>
 
       <p class="why">
