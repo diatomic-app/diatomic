@@ -18,6 +18,8 @@ export interface CliOptions {
   /** Open the preview in the browser when it starts. */
   open: boolean;
   prompt?: string;
+  /** diatomic preview <file or name>: the frame to show first. */
+  focus?: string;
   model: string;
   effort: Effort;
   cwd: string;
@@ -38,7 +40,7 @@ export const HELP = `diatomic: design with an agent, previewed live in your brow
 
   diatomic              Chat with the agent in this folder
   diatomic "<prompt>"   Run one prompt and exit
-  diatomic preview      Open the live preview of this project's components
+  diatomic preview [file]  Open the live preview, on that component or page
   diatomic mcp          Serve Diatomic to Claude Code, Codex or another MCP client
   diatomic login        Save your Anthropic API key
 
@@ -178,6 +180,9 @@ export function parseArgs(
         if (arg.startsWith("-")) throw new Error(`Unknown option ${arg}. Run diatomic --help.`);
         rest.push(arg);
     }
+  }
+  if (options.command === "preview" && rest.length === 1 && options.prompt === undefined) {
+    options.focus = rest.pop() as string;
   }
   if (options.command !== "chat" && (rest.length > 0 || options.prompt !== undefined)) {
     throw new Error(`diatomic ${options.command} takes no prompt`);

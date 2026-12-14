@@ -21,6 +21,8 @@ export function createPreviewManager(options: {
   port: number;
   host: string;
   open: boolean;
+  /** A component or page to show first: its file or name. */
+  focus?: string;
   log: (line: string) => void;
 }): PreviewManager {
   let server: PreviewServer | undefined;
@@ -37,7 +39,12 @@ export function createPreviewManager(options: {
             host: options.host,
           });
           options.log(`Preview: ${server.url}`);
-          if (options.open) openInBrowser(server.url);
+          if (options.open)
+            openInBrowser(
+              options.focus
+                ? `${server.url}?open=${encodeURIComponent(options.focus)}`
+                : server.url,
+            );
         } catch (error) {
           options.log(`Preview didn't start: ${(error as Error).message}`);
         } finally {
