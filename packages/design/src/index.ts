@@ -54,6 +54,16 @@ export {
   renderInstance,
   resolveStyle,
 } from "./render.js";
+export {
+  combineRules,
+  type LoadedRules,
+  loadRules,
+  normalizeRuleSet,
+  RULES_DIR,
+  type RuleSet,
+  type Thresholds,
+  WCAG_AA,
+} from "./rule-sets.js";
 export * from "./rules/index.js";
 export {
   COMPONENT_SPEC_SCHEMA,

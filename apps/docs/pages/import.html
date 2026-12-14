@@ -61,5 +61,37 @@
     <tr><td><code>diatomic/components/*.json</code></td><td>Components designed in Diatomic, as specs.</td></tr>
     <tr><td><code>diatomic/layout.json</code></td><td>Where frames sit on the canvas.</td></tr>
     <tr><td><code>diatomic/comments.json</code></td><td>Comments pinned in the preview, with replies.</td></tr>
+    <tr><td><code>diatomic/examples/*.json</code></td><td>Sample props and routes that frames render your components and pages with.</td></tr>
+    <tr><td><code>diatomic/rules/*.json</code></td><td>Your team's rule sets: stricter accessibility thresholds.</td></tr>
   </tbody>
 </table>
+
+<h2>Rule sets</h2>
+<p>
+  Diatomic checks contrast, focus states and target size against WCAG 2.2 AA. A team that holds
+  itself to more, such as AAA text contrast or 44px touch targets, adds a rule set to
+  <code>diatomic/rules/</code> and commits it with the project:
+</p>
+<pre><code>{
+  "version": 1,
+  "name": "Acme accessibility",
+  "description": "AAA text and touch-sized targets",
+  "rules": {
+    "textContrast": 7,
+    "largeTextContrast": 4.5,
+    "uiContrast": 3,
+    "targetSize": 44,
+    "requireFocusState": true
+  }
+}</code></pre>
+<p>
+  Every rule is optional. With several rule sets, the strictest value of each wins. A rule set can
+  only make checks stricter than WCAG AA, never looser, so a shared rule set can't switch a check
+  off. The spec checks, <code>component_check</code> and the preview's problem count all use them;
+  live frames of your own components use the contrast rules.
+</p>
+<p>
+  Rule sets are plain JSON. They can't run code, read files or reach the network, so they're safe
+  to share. See <a href="https://github.com/diatomic-app/diatomic/blob/main/docs/extensions.md">the extension policy</a>
+  for how Diatomic treats extensions.
+</p>

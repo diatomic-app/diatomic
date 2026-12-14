@@ -8,6 +8,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { checkComponent, type Finding } from "./a11y.js";
 import { type ProjectScan, scanProject } from "./infer.js";
+import { type LoadedRules, loadRules } from "./rule-sets.js";
 import { type ComponentSpec, type NormalizedSpec, normalizeSpec } from "./spec.js";
 import { DEFAULT_THEME, resolveTheme, type Theme, type Tokens, tokensFor } from "./theme.js";
 
@@ -76,6 +77,8 @@ export interface Workspace {
   components: LoadedComponent[];
   layout: Layout;
   comments: Comment[];
+  /** The team's rule sets from diatomic/rules/, combined into the thresholds the checks use. */
+  rules: LoadedRules;
 }
 
 /** A comment pinned to a component frame on the canvas. Saved in diatomic/comments.json. */
@@ -238,6 +241,8 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
     fileErrors.push(themeError);
   }
   const tokens = tokensFor(theme);
+  const rules = await loadRules(root);
+  fileErrors.push(...rules.errors);
   const dir = join(root, "components");
   let files: string[] = [];
   try {
@@ -249,7 +254,7 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
   for (const file of files) {
     try {
       const spec = normalizeSpec(JSON.parse(await readFile(join(dir, file), "utf8")));
-      components.push({ file, spec, findings: checkComponent(spec, tokens) });
+      components.push({ file, spec, findings: checkComponent(spec, tokens, rules.thresholds) });
     } catch (error) {
       components.push({ file, error: (error as Error).message, findings: [] });
     }
@@ -268,6 +273,7 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
   }
   return {
     root,
+    rules,
     theme,
     fileErrors,
     tokens,

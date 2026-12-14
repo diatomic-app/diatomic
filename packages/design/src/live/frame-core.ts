@@ -221,7 +221,12 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   window.addEventListener("message", (e) => {
     const msg = e.data as { type?: string; width?: number; height?: number } | null;
     if (msg?.type === "diatomic:mode") {
-      setMode((msg as { mode?: string }).mode === "dark" ? "dark" : "light");
+      const { mode, contrast } = msg as {
+        mode?: string;
+        contrast?: { text?: number; large?: number };
+      };
+      setMode(mode === "dark" ? "dark" : "light");
+      setContrast(contrast);
       later();
       return;
     }
@@ -333,7 +338,18 @@ function backgroundOf(el: Element | null): [number, number, number, number] {
   return out;
 }
 
-/** Text below WCAG 2.2 AA contrast: 4.5:1, or 3:1 for large text. */
+/** Minimum text contrast: WCAG 2.2 AA, or stricter when the workspace's rule sets say so. */
+const need = { text: 4.5, large: 3 };
+
+/** Use the workspace's thresholds; they can only be stricter than WCAG AA. */
+export function setContrast(contrast?: { text?: number; large?: number }): void {
+  if (typeof contrast?.text === "number" && contrast.text >= 4.5)
+    need.text = Math.min(contrast.text, 21);
+  if (typeof contrast?.large === "number" && contrast.large >= 3)
+    need.large = Math.min(contrast.large, 21);
+}
+
+/** Text below the contrast minimum: 4.5:1, or 3:1 for large text, unless rule sets raise it. */
 export function contrastProblems(root: HTMLElement): string[] {
   const out: string[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -351,10 +367,10 @@ export function contrastProblems(root: HTMLElement): string[] {
     const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     const size = Number.parseFloat(style.fontSize);
     const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-    const need = large ? 3 : 4.5;
-    if (ratio < need)
+    const min = large ? need.large : need.text;
+    if (ratio < min)
       out.push(
-        `Text "${node.textContent.trim().slice(0, 24)}" has contrast ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1 (needs ${need}:1)`,
+        `Text "${node.textContent.trim().slice(0, 24)}" has contrast ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1 (needs ${min}:1)`,
       );
   }
   return out;
