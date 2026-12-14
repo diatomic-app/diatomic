@@ -200,10 +200,11 @@ function commentsPanel(ws: Workspace): string {
     .filter((c) => c.findings.length > 0)
     .map(
       (c) =>
-        `<li><button data-select="${escapeHtml(slugOf(c))}" class="citem"><span class="who">Accessibility · ${escapeHtml(c.spec?.name ?? c.file)}</span><span class="what">${c.findings.length} ${c.findings.length === 1 ? "finding" : "findings"}: ${escapeHtml(c.findings[0]?.message ?? "")}</span></button></li>`,
+        `<li><button data-select="${escapeHtml(slugOf(c))}" class="citem row" title="${escapeHtml(c.findings[0]?.message ?? "")}"><span class="what">${escapeHtml(c.spec?.name ?? c.file)}</span><span class="count">${c.findings.length}</span></button></li>`,
     )
     .join("");
-  return `<p class="hint">Press <kbd>C</kbd> or use the comment tool, then click a frame.</p><ul class="comments">${open.map(item).join("") || '<li class="dim empty">No open comments</li>'}</ul>${resolved.length ? `<details><summary>${resolved.length} resolved</summary><ul class="comments">${resolved.map(item).join("")}</ul></details>` : ""}${findings ? `<h3>Accessibility</h3><ul class="comments">${findings}</ul>` : ""}`;
+  const none = !open.length && !resolved.length;
+  return `${none ? '<p class="dim empty">No comments yet.</p>' : `<ul class="comments">${open.map(item).join("")}</ul>`}${resolved.length ? `<details class="sub"><summary>${resolved.length} resolved</summary><ul class="comments">${resolved.map(item).join("")}</ul></details>` : ""}${findings ? `<h3>Accessibility</h3><ul class="comments">${findings}</ul>` : ""}`;
 }
 
 function panel(id: string, title: string, count: string, body: string): string {
@@ -269,7 +270,7 @@ export function renderGallery(
       "layout",
       "Layout",
       "",
-      `<div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><p><button class="btn" data-action="reset">Reset positions</button> <button class="btn" data-action="zoom-fit">Fit all</button></p><p><span id="open-count" class="dim"></span></p><p><button class="btn" data-action="show-all">Show all frames</button> <button class="btn" data-action="show-selected">Only the selected</button></p><p class="hint">Drag a frame by its name to move it; positions save to <code>diatomic/layout.json</code>. Scroll to pan, ${"⌘"}/Ctrl + scroll to zoom, <kbd>Space</kbd> + drag to pan, <kbd>⇧1</kbd> fit all, <kbd>⇧2</kbd> zoom to selection, <kbd>⇧0</kbd> 100%.</p>`,
+      `<div class="row"><div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><button class="tool icon" data-action="reset" title="Reset positions" aria-label="Reset positions">↺</button></div><div class="row spread"><span id="open-count" class="dim"></span><button class="link" id="open-toggle" data-action="show-all">Show all</button></div><details class="sub"><summary>Shortcuts</summary><dl class="keys"><dt>Move a frame</dt><dd>Drag its name</dd><dt>Pan</dt><dd>Scroll, or <kbd>Space</kbd> + drag</dd><dt>Zoom</dt><dd>${"⌘"}/Ctrl + scroll</dd><dt>Fit all</dt><dd><kbd>⇧1</kbd></dd><dt>Zoom to selection</dt><dd><kbd>⇧2</kbd></dd><dt>100%</dt><dd><kbd>⇧0</kbd></dd><dt>Comment</dt><dd><kbd>C</kbd></dd></dl></details>`,
     ),
   ].join("");
   const appFrames = options.project
@@ -414,6 +415,13 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 #toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
 .count[hidden]{display:none}
 .frame[hidden]{display:none}
+.panel-body .row{display:flex;align-items:center;gap:6px;margin:0 0 8px}.panel-body .row.spread{justify-content:space-between;white-space:nowrap}p.empty{margin:0;padding:0 0 4px}.panel-body .row .seg{margin:0}
+.tool.icon{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:15px}
+.link{all:unset;cursor:pointer;color:#0b6fd6;font-size:12px;padding:2px 6px;border-radius:5px;transition:background-color .15s ease}.link:hover{background:#e5f4ff}
+details.sub{margin:4px 0 0}details.sub summary{cursor:pointer;color:#6b6e76;font-size:12px;padding:2px 0;list-style-position:inside}
+.keys{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:8px 0 0;font-size:12px}.keys dt{color:#6b6e76}.keys dd{margin:0;text-align:right}
+.citem.row{display:flex;justify-content:space-between;gap:8px}.citem.row .what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-ui=dark] .link{color:#7cc6ff}html[data-ui=dark] .link:hover{background:#0d99ff2e}html[data-ui=dark] :is(details.sub summary,.keys dt){color:#a0a3ab}
 html[data-ui=dark] .frame-body{color:#1e1f22}body[data-mode=dark] .frame.app .frame-body{color:#e6e6e9}iframe.live-frame{color-scheme:light}body[data-mode=dark] iframe.live-frame{color-scheme:dark}body[data-mode=dark] .frame.app .frame-body{background:#0b0b0d}
 html[data-ui=dark] body{color:#e6e6e9;background:#1e1f22;color-scheme:dark}
 html[data-ui=dark] :is(.bar,.side,.inspector){background:#26272b;border-color:#38393e}

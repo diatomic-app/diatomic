@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkComponent } from "./a11y.js";
+import { checkComponent, round } from "./a11y.js";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
 import { startPreview } from "./preview.js";
@@ -28,6 +28,11 @@ describe("normalizeSpec", () => {
 });
 
 describe("checkComponent", () => {
+  it("never shows a failing contrast ratio as meeting the minimum", () => {
+    expect(round(4.497)).toBe(4.49);
+    expect(round(4.5)).toBe(4.5);
+  });
+
   it("passes the starter button on the default theme", () => {
     const spec = normalizeSpec({ name: "Button", kind: "button", label: "Save" });
     expect(checkComponent(spec, tokensFor())).toEqual([]);

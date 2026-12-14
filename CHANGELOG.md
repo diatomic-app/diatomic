@@ -43,6 +43,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- A contrast ratio just under the minimum read as meeting it ("4.5:1; it needs 4.5:1"). Ratios are now rounded down.
+- A calmer sidebar: Comments drops its help text and lists accessibility findings one line per component, and Layout fits on three rows (arrange, reset, how many frames are shown with one Show all / Only selected link), with the shortcuts folded under "Shortcuts".
 - Docs site: the selected page in the sidebar is a soft tint of the brand colour with coloured text, instead of a coloured edge, and copy buttons no longer change border colour on hover. Hover changes fade in.
 - Frames that showed nothing ("Cannot read properties of null (reading 'useContext')") because React loaded twice.
 - A framework counted as installed when it was only on `NODE_PATH`.
