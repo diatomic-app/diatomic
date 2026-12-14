@@ -295,7 +295,7 @@ describe("global styles", () => {
 });
 
 describe("pages in their app layout", () => {
-  it("finds each router's layout, and the canvas asks for it only when switched on", async () => {
+  it("finds each router's layout and shows pages in it unless set to show alone", async () => {
     const { shellFor } = await import("./build.js");
     const root = await project({
       "src/App.vue": "<template><RouterView /></template>",
@@ -326,19 +326,21 @@ describe("pages in their app layout", () => {
         });
       });
     try {
+      // In its layout by default; "Show page alone" saves it in layout.json.
       const before = await text(preview.url);
       expect(before).toContain('data-shell="src/app/layout.tsx"');
-      expect(before).not.toMatch(/[?&;]shell=1/);
+      expect(before).toMatch(/page-home\?v=\w+(&#38;|&amp;)shell=1/);
+      expect(before).toContain('<span class="tag">In layout</span>');
       const { saveLayout } = await import("../workspace.js");
       await saveLayout(join(app, "diatomic"), {
         arrange: "grid",
         frames: {},
         expanded: [],
-        shells: ["page-home"],
+        alone: ["page-home"],
       });
-      const after = await text(preview.url);
-      expect(after).toMatch(/page-home\?v=\w+(&#38;|&amp;)shell=1/);
-      expect(after).toContain('<span class="tag">In layout</span>');
+      const alone = await text(preview.url);
+      expect(alone).not.toMatch(/page-home\?v=\w+(&#38;|&amp;)shell=1/);
+      const after = before;
       const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(after)?.[1];
       expect(await text(`${origin}/__diatomic/frame/page-home?shell=1`)).toContain(
         "/@diatomic/entry/page-home?shell",

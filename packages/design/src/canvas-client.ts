@@ -15,7 +15,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let layout = data.layout;
   let comments = data.comments;
   if (!layout.expanded) layout.expanded = [];
-  if (!layout.shells) layout.shells = [];
+  if (!layout.alone) layout.alone = [];
   let commenting = false;
   let draft = null;
   let openThread = "";
@@ -371,7 +371,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const items = [];
     // A page with an app layout can show inside it; a spec component can show all its states.
     if (frame && frame.dataset.shell) {
-      const inShell = layout.shells.indexOf(slug) >= 0;
+      const inShell = layout.alone.indexOf(slug) < 0;
       items.push({ label: inShell ? "Show page alone" : "Show in app layout", run: () => toggleShell(slug) });
     } else if (!frame || !frame.classList.contains("app")) {
       items.push({ label: expanded ? "Show live components" : "Show all states", run: () => toggleExpanded(slug) });
@@ -397,8 +397,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function toggleShell(slug) {
-    const i = layout.shells.indexOf(slug);
-    if (i >= 0) layout.shells.splice(i, 1); else layout.shells.push(slug);
+    const i = layout.alone.indexOf(slug);
+    if (i >= 0) layout.alone.splice(i, 1); else layout.alone.push(slug);
     save();
   }
 

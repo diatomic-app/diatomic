@@ -275,7 +275,7 @@ export function renderGallery(
               ...(options.frameOrigin ? { origin: options.frameOrigin } : {}),
               ...(options.frameError ? { error: options.frameError } : {}),
             },
-            ws.layout.shells.includes(comp.slug),
+            !ws.layout.alone.includes(comp.slug),
           ),
         )
         .join("")
