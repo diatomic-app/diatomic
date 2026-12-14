@@ -4,7 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
+
+- `diatomic setup [claude|codex|opencode|all]` connects Diatomic to Claude Code (`.mcp.json` and a `diatomic` skill), Codex (`.codex/config.toml`) or OpenCode (`opencode.json`) in one command. `diatomic doctor` checks a project can render in the preview and says what to fix.
+- Frames render inside the project's own providers: a `diatomic/preview.tsx` default export that takes `children`, or the decorators in `.storybook/preview`. A frame that fails for want of a provider says so and points to the wrapper.
+- The project's `vite.config` plugins that affect CSS (such as `@tailwindcss/vite`), its aliases and `define` are used in frames.
+- The preview opens on the most recently changed component or page, and on frames you or the agent edit. `diatomic preview <file>` (or `?open=<file|name>`) opens on that one. Which frames are shown is remembered per project; "Show all frames", "Only the selected" and "Hide frame" change it.
+- TanStack Router file routes render as pages (`Route.options.component`), with `(group)` folders, `.lazy` files and `-`-prefixed folders handled.
+- The problem count is a button that steps through frames with problems. Double-clicking a frame focuses it.
 
 - The preview header names the project (from `package.json`, else the folder) and its git branch.
 - Framework detection: each component file is matched to React, Vue, Svelte, Solid or Preact from the nearest `package.json` files, so `.tsx` files in Solid and Preact projects aren't treated as React. `project_scan` and `project_context` name the frameworks, and the agent writes new components in them. `ProjectScan` and `ProjectContext` gain `frameworks`.
@@ -27,6 +36,11 @@ All notable changes to this project are documented here. The format follows [Kee
 - Breaking (`@diatomic-app/design`): `buildLive` and `liveFrameHtml` are gone; `indexLive` returns what to render (`LiveBuild` loses `assets`, `cssError` and `builtAt`, and gains `version`). `esbuild` is no longer a dependency; `vite` and `@vitejs/plugin-react` are.
 
 - A focused button shows a solid fill instead of an outline ring, which could be clipped into a stray edge. The fill stands out 3:1 from the resting button and the canvas, and the accessibility check enforces it. Cards and inputs keep their ring.
+
+### Fixed
+
+- Frames that showed nothing ("Cannot read properties of null (reading 'useContext')") because React loaded twice.
+- A framework counted as installed when it was only on `NODE_PATH`.
 
 ## [0.4.0] - 2026-12-13
 
