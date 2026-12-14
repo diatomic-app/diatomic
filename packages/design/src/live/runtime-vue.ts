@@ -17,6 +17,8 @@ export interface VueMountConfig {
   stories?: Record<string, unknown>;
   label: string;
   page?: boolean;
+  /** The project's vue-router, when it has one: frames get an in-memory router at "/". */
+  router?: AnyVue;
   /** Nuxt: auto-imported components, from import.meta.glob, by file path. */
   components?: Record<string, () => Promise<unknown>>;
   nuxt?: boolean;
@@ -44,7 +46,16 @@ export function nuxtName(path: string): string {
   return last.startsWith(prefix) ? last : prefix + last;
 }
 
-export function mountVue(Vue: AnyVue, config: VueMountConfig): void {
+/** A router that stays at "/" and matches any path, so useRoute() and $route work alone. */
+function memoryRouter(VueRouter: AnyVue): AnyVue {
+  const blank = { render: () => null };
+  return VueRouter.createRouter({
+    history: VueRouter.createMemoryHistory(),
+    routes: [{ path: "/:pathMatch(.*)*", name: "preview", component: blank }],
+  });
+}
+
+export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<void> {
   const { createApp, h, defineComponent, defineAsyncComponent, ref, onErrorCaptured } = Vue;
   const root = document.getElementById("root") as HTMLElement;
   const errors: string[] = [];
@@ -149,6 +160,16 @@ export function mountVue(Vue: AnyVue, config: VueMountConfig): void {
     app.component("NuxtImg", (_p: unknown, { attrs }: AnyVue) => h("img", attrs));
     for (const [path, load] of Object.entries(config.components ?? {}))
       app.component(nuxtName(path), defineAsyncComponent(load));
+  }
+  if (config.router) {
+    const router = memoryRouter(config.router);
+    app.use(router);
+    try {
+      await router.push("/");
+      await router.isReady();
+    } catch (error) {
+      errors.push(`Router: ${(error as Error).message}`);
+    }
   }
   app.mount(root);
   startReporting(root, errors);

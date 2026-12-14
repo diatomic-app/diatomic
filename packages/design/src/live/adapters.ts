@@ -126,7 +126,7 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
       const { default: vue } = await import("@vitejs/plugin-vue");
       return [vue()];
     },
-    optimize: ["vue"],
+    optimize: ["vue", "vue-router"],
     aliases(project) {
       // The full build compiles story templates at runtime.
       const aliases: Alias[] = [];
@@ -152,8 +152,11 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
     },
     entry(ctx) {
       const nuxt = ctx.project.deps.has("nuxt");
+      // A plain Vue app with vue-router: each frame gets an in-memory router at "/".
+      const router = !nuxt && ctx.project.deps.has("vue-router");
       return [
         'import * as Vue from "vue";',
+        router ? 'import * as VueRouter from "vue-router";' : "const VueRouter = undefined;",
         `import { mountVue } from ${j(ctx.module("runtime-vue"))};`,
         nuxt
           ? [
@@ -162,7 +165,10 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
               'const components = import.meta.glob(["/components/**/*.vue", "/app/components/**/*.vue"]);',
             ].join("\n")
           : "const components = {};",
-        loadAndMount(ctx, `((config) => mountVue(Vue, { ...config, components, nuxt: ${nuxt} }))`),
+        loadAndMount(
+          ctx,
+          `((config) => mountVue(Vue, { ...config, components, nuxt: ${nuxt}, router: VueRouter }))`,
+        ),
       ].join("\n");
     },
   },

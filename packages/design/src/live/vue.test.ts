@@ -49,6 +49,48 @@ const fetchText = (url: string) =>
   });
 
 describe("Vue and Nuxt", () => {
+  it("gives plain Vue apps with vue-router an in-memory router, and Nuxt apps none", async () => {
+    const root = await mkdtemp(join(tmpdir(), "diatomic-vue-router-"));
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { vue: "3", "vue-router": "4" } }),
+    );
+    await mkdir(join(root, "src/components"), { recursive: true });
+    await writeFile(
+      join(root, "src/components/BackButton.vue"),
+      '<script setup>import { useRoute } from "vue-router"; const route = useRoute();</script><template><a>{{ route.path }}</a></template>',
+    );
+    await mkdir(join(root, "node_modules"), { recursive: true });
+    await symlink(VUE, join(root, "node_modules", "vue"));
+    await symlink(
+      dirname(createRequire(import.meta.url).resolve("vue-router/package.json")),
+      join(root, "node_modules", "vue-router"),
+    );
+    await initWorkspace(join(root, "diatomic"));
+    const preview = await startPreview({ root: join(root, "diatomic"), port: 0 });
+    try {
+      const page = await fetchText(preview.url);
+      const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(page.body)?.[1];
+      const entry = await fetchText(`${origin}/@diatomic/entry/backbutton`);
+      expect(entry.status).toBe(200);
+      expect(entry.body).toMatch(/vue-router/);
+      expect(entry.body).toContain("router: VueRouter");
+    } finally {
+      await preview.close();
+    }
+    const nuxt = await nuxtProject();
+    await initWorkspace(join(nuxt, "diatomic"));
+    const nuxtPreview = await startPreview({ root: join(nuxt, "diatomic"), port: 0 });
+    try {
+      const page = await fetchText(nuxtPreview.url);
+      const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(page.body)?.[1];
+      const entry = await fetchText(`${origin}/@diatomic/entry/basebutton`);
+      expect(entry.body).toContain("const VueRouter = undefined");
+    } finally {
+      await nuxtPreview.close();
+    }
+  });
+
   it("names Nuxt's auto-imported components as Nuxt does", () => {
     expect(nuxtName("/components/base/BaseButton.vue")).toBe("BaseButton");
     expect(nuxtName("/components/base/Button.vue")).toBe("BaseButton");
