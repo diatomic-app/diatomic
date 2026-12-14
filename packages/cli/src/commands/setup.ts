@@ -52,7 +52,10 @@ and the person can see every change as you make it.
    Leave out providers that add layout (a sidebar shell): they change how every frame looks.
    With TanStack Router, render \`RouterProvider\` with \`createMemoryHistory()\` and a root route
    whose component returns the frame's children.
-4. For components that need data, save examples with \`component_examples_save\`.
+4. For pages and components that show app data, call \`component_data\` with the file. It finds
+   the props, route params and data the code reads and how the app renders it, and drafts an
+   example. Fill the draft with real values from the app's data files, then save it with
+   \`component_examples_save\`. Don't guess props.
 5. Take spacing and type sizes from \`design_scale\` instead of inventing pixel values.
 6. Check \`comments_list\` for feedback left on the canvas, and answer with \`comment_reply\`.
 7. Fix the accessibility problems the preview reports (contrast, labels, target size).

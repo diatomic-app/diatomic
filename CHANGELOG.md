@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `component_data` tool: before saving examples, the agent reads what a component or page needs from the app's source (props and their types, route params and query values, fetches, query hooks, loaders, stores and data files) and the props the app passes where it renders it, following those props to the data files they come from. It returns a draft example filled from that data, and the `diatomic` skill tells agents to use it instead of guessing props (ALL-146).
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

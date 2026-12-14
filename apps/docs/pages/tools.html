@@ -26,6 +26,8 @@
     <tr><td><code>project_import</code></td><td>Saves the project's tokens as the <code>diatomic/</code> workspace theme.</td></tr>
     <tr><td><code>component_list</code></td><td>Lists the components saved in the workspace, with the theme and any accessibility findings. Read-only.</td></tr>
     <tr><td><code>component_save</code></td><td>Saves a spec to <code>diatomic/components/&lt;name&gt;.json</code>. The preview updates right away. Returns accessibility findings to fix.</td></tr>
+    <tr><td><code>component_data</code></td><td>Works out the data a component or page needs from the app's source: its props and their types, the route params and query values it reads, where it loads data (fetch, query hooks, loaders, stores, data files), and the props the app passes where it renders it. Returns a draft example to refine and save. Read-only.</td></tr>
+    <tr><td><code>component_examples_save</code></td><td>Saves mock props, children and a route for a component or page to <code>diatomic/examples/</code>, so its frame renders with realistic data.</td></tr>
     <tr><td><code>theme_set</code></td><td>Changes the theme: brand seed color, spacing unit, type size and ratio, radius, font. Every component re-renders.</td></tr>
     <tr><td><code>comments_list</code></td><td>Lists comments pinned to frames in the preview, with replies. Read-only.</td></tr>
     <tr><td><code>comment_reply</code></td><td>Replies to a comment, resolves or reopens it, or starts a new one on a component.</td></tr>

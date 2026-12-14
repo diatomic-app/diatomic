@@ -1,0 +1,731 @@
+/**
+ * Work out what data a component or page needs before the preview can show it: its props
+ * (with their types), the route params and query values it reads, where it loads data from
+ * (fetch, query hooks, loaders, data files), and how the app itself renders it (the props
+ * other files pass). From that it drafts an example for `component_examples_save`, so the
+ * agent starts from the app's real data shape instead of guessing.
+ *
+ * Static only: it reads source text and data files, and never runs project code.
+ */
+
+import { readFile } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, sep } from "node:path";
+import { pageOf } from "./context.js";
+import { type ComponentExample, type ExampleRoute, loadExamples } from "./examples.js";
+import { walk } from "./infer.js";
+
+export interface PropNeed {
+  name: string;
+  /** The type as written, e.g. "Photo[]", when the source has one. */
+  type?: string;
+  optional: boolean;
+  /** Has a default value in the source. */
+  hasDefault?: boolean;
+}
+
+export interface DataSource {
+  kind: "fetch" | "query" | "loader" | "import" | "store";
+  /** What the source says: a URL, a query key, a loader name, an import path. */
+  detail: string;
+  /** For data files: the start of the file's data, to copy a realistic shape from. */
+  sample?: unknown;
+  /** True when the preview can't reach it and it needs a mock. */
+  needsMock: boolean;
+}
+
+export interface Usage {
+  /** Where the app renders the component, "src/pages/home.tsx:12". */
+  at: string;
+  /** Attributes as written: literals become values, expressions stay as their source text. */
+  props: Record<string, unknown>;
+  /** For props passed from a data file the using file imports: where from, and a sample. */
+  from?: Record<string, { import: string; sample?: unknown }>;
+}
+
+export interface DataNeeds {
+  file: string;
+  component: string;
+  /** The page's route, when the file is a page. */
+  route?: string;
+  props: PropNeed[];
+  params: string[];
+  query: string[];
+  sources: DataSource[];
+  usages: Usage[];
+  /** Examples already saved for this file. */
+  saved: ComponentExample[];
+  /** A first example to refine and save with component_examples_save. */
+  draft: ComponentExample;
+  /** What the draft couldn't fill in from the source. */
+  missing: string[];
+}
+
+const MAX_FILES = 4000;
+const SOURCE_EXT = /\.(tsx|jsx|ts|js|mjs|vue|svelte|astro|mdx)$/;
+const MAX_SAMPLE_CHARS = 1200;
+
+// ---------------------------------------------------------------------------------------------
+// Small parsing helpers. Regex and brace matching, good enough for idiomatic component files.
+
+/** The text between the bracket at `open` and its match, or undefined. */
+export function balanced(text: string, open: number): string | undefined {
+  const pairs: Record<string, string> = { "{": "}", "(": ")", "[": "]", "<": ">" };
+  const start = text[open];
+  const end = start ? pairs[start] : undefined;
+  if (!start || !end) return undefined;
+  let depth = 0;
+  let quote: string | undefined;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i] as string;
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = undefined;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === start) depth++;
+    else if (c === end && !(c === ">" && text[i - 1] === "=")) {
+      depth--;
+      if (depth === 0) return text.slice(open + 1, i);
+    }
+  }
+  return undefined;
+}
+
+/** Split on a separator at the top level only (not inside brackets or strings). */
+export function splitTop(text: string, separators = /[;,\n]/): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote: string | undefined;
+  let current = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] as string;
+    if (quote) {
+      current += c;
+      if (c === "\\") current += text[++i] ?? "";
+      else if (c === quote) quote = undefined;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    if ("{([<".includes(c)) depth++;
+    if ("})]>".includes(c) && !(c === ">" && text[i - 1] === "=")) depth--;
+    if (depth === 0 && separators.test(c)) {
+      if (current.trim()) out.push(current.trim());
+      current = "";
+    } else current += c;
+  }
+  if (current.trim()) out.push(current.trim());
+  return out;
+}
+
+const stripComments = (text: string) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+
+/** Members of a TS object type body: "title: string; photos?: Photo[]". */
+function typeMembers(body: string): PropNeed[] {
+  const out: PropNeed[] = [];
+  for (const member of splitTop(stripComments(body))) {
+    const m = /^(?:readonly\s+)?["']?([A-Za-z_$][\w$-]*)["']?(\?)?\s*:\s*([\s\S]+)$/.exec(member);
+    if (m) out.push({ name: m[1] as string, optional: !!m[2], type: (m[3] as string).trim() });
+  }
+  return out;
+}
+
+/** Names in a destructuring pattern: "{ title, photos = [], ...rest }". */
+function destructured(body: string): PropNeed[] {
+  const out: PropNeed[] = [];
+  for (const part of splitTop(stripComments(body), /,/)) {
+    if (part.startsWith("...")) continue;
+    const m = /^([A-Za-z_$][\w$]*)\s*(?::\s*[\w$]+\s*)?(=)?/.exec(part);
+    if (m) out.push({ name: m[1] as string, optional: !!m[2], hasDefault: !!m[2] });
+  }
+  return out;
+}
+
+function vueRuntimeProps(body: string): PropNeed[] {
+  const out: PropNeed[] = [];
+  for (const part of splitTop(stripComments(body), /,/)) {
+    const m = /^["']?([A-Za-z_$][\w$-]*)["']?\s*:\s*([\s\S]+)$/.exec(part);
+    if (!m) continue;
+    const value = (m[2] as string).trim();
+    const type = /type\s*:\s*([A-Za-z]+)/.exec(value)?.[1] ?? /^([A-Z][A-Za-z]+)/.exec(value)?.[1];
+    out.push({
+      name: m[1] as string,
+      ...(type ? { type: type.toLowerCase() } : {}),
+      optional: !/required\s*:\s*true/.test(value),
+      ...(/default\s*:/.test(value) ? { hasDefault: true } : {}),
+    });
+  }
+  return out;
+}
+
+/** The body of `interface Name {…}` or `type Name = {…}`. */
+function namedType(text: string, name: string): string | undefined {
+  const re = new RegExp(
+    `(?:interface\\s+${name}(?:<[^>]*>)?(?:\\s+extends\\s+[^{]+)?\\s*|type\\s+${name}(?:<[^>]*>)?\\s*=\\s*(?:[\\w.<>,\\s]+&\\s*)?)\\{`,
+  );
+  const m = re.exec(text);
+  return m ? balanced(text, m.index + m[0].length - 1) : undefined;
+}
+
+function merge(into: PropNeed[], more: PropNeed[]): void {
+  for (const p of more) {
+    const found = into.find((q) => q.name === p.name);
+    if (!found) into.push({ ...p });
+    else {
+      if (found.type === undefined && p.type !== undefined) found.type = p.type;
+      if (p.hasDefault) {
+        found.hasDefault = true;
+        found.optional = true;
+      }
+    }
+  }
+}
+
+/** The name the file's component goes by: a named export, the default export, or the file. */
+export function componentName(text: string, file: string, wanted?: string): string {
+  if (wanted) return wanted;
+  const def =
+    /export\s+default\s+(?:async\s+)?function\s+([A-Z][\w$]*)/.exec(text)?.[1] ??
+    /export\s+default\s+([A-Z][\w$]*)\s*;?\s*$/m.exec(text)?.[1] ??
+    /export\s+default\s+(?:memo|forwardRef)\(\s*([A-Z][\w$]*)/.exec(text)?.[1];
+  if (def) return def;
+  const base = basename(file, extname(file)).replace(/^\+/, "");
+  return base
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w[0]?.toUpperCase() + w.slice(1))
+    .join("");
+}
+
+/** The props a component takes, from its types, its destructuring or its defineProps. */
+export function propsOf(text: string, name: string): PropNeed[] {
+  const props: PropNeed[] = [];
+  // Vue: defineProps<{…}>() or defineProps<Props>(), or defineProps({…}).
+  const vueTyped = /defineProps\s*<\s*/.exec(text);
+  if (vueTyped) {
+    const at = vueTyped.index + vueTyped[0].length;
+    if (text[at] === "{") merge(props, typeMembers(balanced(text, at) ?? ""));
+    else {
+      const ref = /^([A-Z][\w$]*)/.exec(text.slice(at))?.[1];
+      if (ref) merge(props, typeMembers(namedType(text, ref) ?? ""));
+    }
+  }
+  const vueRuntime = /defineProps\s*\(\s*\{/.exec(text);
+  if (vueRuntime)
+    merge(
+      props,
+      vueRuntimeProps(balanced(text, vueRuntime.index + vueRuntime[0].length - 1) ?? ""),
+    );
+  const vueOptions = /props\s*:\s*\{/.exec(text);
+  if (
+    !vueTyped &&
+    !vueRuntime &&
+    vueOptions &&
+    /export\s+default\s*(defineComponent\()?\{/.test(text)
+  )
+    merge(
+      props,
+      vueRuntimeProps(balanced(text, vueOptions.index + vueOptions[0].length - 1) ?? ""),
+    );
+  const vueArray = /defineProps\s*\(\s*\[([^\]]*)\]/.exec(text);
+  if (vueArray)
+    for (const n of (vueArray[1] as string).match(/[\w$]+/g) ?? [])
+      merge(props, [{ name: n, optional: true }]);
+  // Svelte 5: let { a, b = 1 }: Props = $props(); Svelte 4: export let a;
+  const runes = /let\s*\{([\s\S]*?)\}\s*(?::\s*([A-Z][\w$]*|\{[\s\S]*?\}))?\s*=\s*\$props\(\)/.exec(
+    text,
+  );
+  if (runes) {
+    const type = runes[2];
+    if (type?.startsWith("{")) merge(props, typeMembers(type.slice(1, -1)));
+    else if (type) merge(props, typeMembers(namedType(text, type) ?? ""));
+    merge(props, destructured(runes[1] as string));
+  }
+  for (const m of text.matchAll(/export\s+let\s+([\w$]+)\s*(?::\s*([^=;\n]+))?(=)?/g))
+    merge(props, [
+      {
+        name: m[1] as string,
+        ...(m[2] ? { type: m[2].trim() } : {}),
+        optional: !!m[3],
+        ...(m[3] ? { hasDefault: true } : {}),
+      },
+    ]);
+  // React, Solid, Preact: function Name({…}: Props) or const Name = ({…}: Props) =>.
+  const fn = new RegExp(
+    `(?:function\\s+${name}\\s*(?:<[^>]*>)?\\s*\\(|(?:const|let)\\s+${name}\\s*(?::[^=]+)?=\\s*(?:(?:React\\.)?(?:memo|forwardRef)\\s*(?:<[^>]*>)?\\(\\s*)?(?:async\\s*)?(?:function\\s*\\w*\\s*)?\\()`,
+  ).exec(text);
+  if (fn) {
+    const params = balanced(text, fn.index + fn[0].length - 1) ?? "";
+    const first = splitTop(params, /,/)[0] ?? "";
+    let typeText: string | undefined;
+    if (first.startsWith("{")) {
+      const pattern = balanced(first, 0) ?? "";
+      const after = first.slice(pattern.length + 2).trim();
+      typeText = after.startsWith(":") ? after.slice(1).trim() : undefined;
+      const own = destructured(pattern);
+      if (typeText) applyType(props, text, typeText);
+      merge(props, own);
+    } else {
+      const typed = /^[\w$]+\s*:\s*([\s\S]+)$/.exec(first);
+      if (typed) applyType(props, text, (typed[1] as string).trim());
+    }
+  }
+  // const Name: FC<Props> = …
+  const fc = new RegExp(
+    `${name}\\s*:\\s*(?:React\\.)?(?:FC|FunctionComponent|Component)<\\s*([A-Z][\\w$]*)`,
+  ).exec(text);
+  if (fc) merge(props, typeMembers(namedType(text, fc[1] as string) ?? ""));
+  // Fall back to a "<Name>Props" type in the file.
+  if (props.length === 0) {
+    const body = namedType(text, `${name}Props`) ?? namedType(text, "Props");
+    if (body) merge(props, typeMembers(body));
+  }
+  return props;
+}
+
+function applyType(props: PropNeed[], text: string, typeText: string): void {
+  if (typeText.startsWith("{")) merge(props, typeMembers(typeText.slice(1, -1)));
+  const refs = typeText.match(/[A-Z][\w$]*/g) ?? [];
+  for (const ref of refs) {
+    const body = namedType(text, ref);
+    if (body) merge(props, typeMembers(body));
+  }
+}
+
+/** Route params and query values the code reads. */
+export function routeReads(text: string): { params: string[]; query: string[] } {
+  const params = new Set<string>();
+  const query = new Set<string>();
+  const add = (set: Set<string>, list: string | undefined) => {
+    for (const p of splitTop(list ?? "", /,/)) {
+      const m = /^([A-Za-z_$][\w$]*)/.exec(p);
+      if (m) set.add(m[1] as string);
+    }
+  };
+  for (const m of text.matchAll(
+    /\{([^{}]*)\}\s*=\s*(?:\w+\.)?(?:useParams|Route\.useParams|useLocalSearchParams)\s*\(/g,
+  ))
+    add(params, m[1]);
+  for (const m of text.matchAll(
+    /\b(?:params|\$page\.params|page\.params|route\.params|useParams\(\))\??\.([A-Za-z_$][\w$]*)/g,
+  ))
+    params.add(m[1] as string);
+  for (const m of text.matchAll(/\bparams\[\s*["'](\w+)["']\s*\]/g)) params.add(m[1] as string);
+  for (const m of text.matchAll(
+    /\{([^{}]*)\}\s*=\s*(?:\w+\.)?(?:useSearch|Route\.useSearch)\s*\(/g,
+  ))
+    add(query, m[1]);
+  for (const m of text.matchAll(/searchParams\??\.get\(\s*["'`](\w[\w-]*)["'`]/g))
+    query.add(m[1] as string);
+  for (const m of text.matchAll(
+    /\b(?:route\.query|query|search|searchParams)\??\.([A-Za-z_$][\w$]*)\b(?!\s*\()/g,
+  )) {
+    const key = m[1] as string;
+    if (
+      !["get", "has", "set", "toString", "entries", "keys", "values", "forEach", "length"].includes(
+        key,
+      )
+    )
+      query.add(key);
+  }
+  // Things that look like params but are the router's own API.
+  for (const own of ["then", "catch", "value"]) {
+    params.delete(own);
+    query.delete(own);
+  }
+  return { params: [...params], query: [...query] };
+}
+
+interface ImportRef {
+  names: string;
+  from: string;
+}
+
+function importsOf(text: string): ImportRef[] {
+  return [...text.matchAll(/import\s+([\s\S]*?)\s+from\s+["']([^"']+)["']/g)].map((m) => ({
+    names: (m[1] as string).trim(),
+    from: m[2] as string,
+  }));
+}
+
+const DATA_PATH = /(^|\/)(data|content|fixtures?|mocks?|seed|posts|db)(\/|\.|$)|\.(json|ya?ml)$/i;
+const API_PATH =
+  /(^|\/)(api|services?|queries|server|actions|lib\/(api|data|db|fetch\w*))(\/|\.|$)/i;
+
+/** Where the component gets its data. */
+export function dataSources(text: string): DataSource[] {
+  const out: DataSource[] = [];
+  const seen = new Set<string>();
+  const push = (s: DataSource) => {
+    const key = `${s.kind}:${s.detail}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(s);
+  };
+  for (const m of text.matchAll(
+    /\b(?:fetch|axios(?:\.\w+)?|ky(?:\.\w+)?|\$fetch|useFetch|ofetch)\s*\(\s*([`'"])([^`'"]+)\1/g,
+  ))
+    push({ kind: "fetch", detail: m[2] as string, needsMock: true });
+  for (const m of text.matchAll(/queryKey\s*:\s*(\[[^\]]*\])/g))
+    push({
+      kind: "query",
+      detail: `queryKey ${(m[1] as string).replace(/\s+/g, " ")}`,
+      needsMock: true,
+    });
+  for (const m of text.matchAll(
+    /\buse(SWR|Query|SuspenseQuery|InfiniteQuery)\s*\(\s*([`'"])([^`'"]+)\2/g,
+  ))
+    push({ kind: "query", detail: `use${m[1]} ${m[3]}`, needsMock: true });
+  for (const m of text.matchAll(
+    /export\s+(?:async\s+)?(?:function|const)\s+(loader|clientLoader|load|getStaticProps|getServerSideProps|generateStaticParams)\b/g,
+  ))
+    push({ kind: "loader", detail: m[1] as string, needsMock: true });
+  if (/createFileRoute\([^)]*\)\s*\(\s*\{[\s\S]*?\bloader\s*:/.test(text))
+    push({ kind: "loader", detail: "route loader (Route.useLoaderData)", needsMock: true });
+  if (/\buseLoaderData\b/.test(text))
+    push({ kind: "loader", detail: "useLoaderData()", needsMock: true });
+  if (/\bexport\s+default\s+async\s+function\b/.test(text))
+    push({
+      kind: "loader",
+      detail: "async server component (awaits data while rendering)",
+      needsMock: true,
+    });
+  for (const m of text.matchAll(
+    /\b(use[A-Z]\w*Store|useSelector|useAtom(?:Value)?|useContext)\s*\(/g,
+  ))
+    push({ kind: "store", detail: `${m[1]}()`, needsMock: true });
+  for (const ref of importsOf(text)) {
+    if (/^(react|vue|svelte|solid-js|preact)(\/|$)/.test(ref.from)) continue;
+    if (DATA_PATH.test(ref.from))
+      push({ kind: "import", detail: `${ref.names} from "${ref.from}"`, needsMock: false });
+    else if (API_PATH.test(ref.from))
+      push({ kind: "import", detail: `${ref.names} from "${ref.from}"`, needsMock: true });
+  }
+  return out;
+}
+
+/** A short sample of a data file: the first item of its first list, or its start. */
+async function sampleOf(root: string, fromFile: string, spec: string): Promise<unknown> {
+  let base: string | undefined;
+  if (spec.startsWith(".")) base = join(root, dirname(fromFile), spec);
+  else if (/^[@~#]\//.test(spec)) base = join(root, "src", spec.slice(2));
+  if (!base) return undefined;
+  for (const candidate of [
+    base,
+    ...[".json", ".ts", ".js", ".mjs", "/index.ts", "/index.js"].map((e) => base + e),
+  ]) {
+    let text: string;
+    try {
+      text = await readFile(candidate, "utf8");
+    } catch {
+      continue;
+    }
+    if (candidate.endsWith(".json")) {
+      try {
+        const data = JSON.parse(text) as unknown;
+        const first = Array.isArray(data)
+          ? data.slice(0, 2)
+          : typeof data === "object" && data
+            ? Object.fromEntries(
+                Object.entries(data)
+                  .map(([k, v]) => [k, Array.isArray(v) ? v.slice(0, 2) : v])
+                  .slice(0, 12),
+              )
+            : data;
+        const json = JSON.stringify(first);
+        return json.length > MAX_SAMPLE_CHARS ? `${json.slice(0, MAX_SAMPLE_CHARS)}…` : first;
+      } catch {
+        return undefined;
+      }
+    }
+    const start = text.search(/export\s+(?:const|default|let)\b/);
+    if (start < 0) return undefined;
+    const excerpt = text.slice(start, start + MAX_SAMPLE_CHARS);
+    return excerpt.length < text.length - start ? `${excerpt}…` : excerpt;
+  }
+  return undefined;
+}
+
+/** A literal attribute value, or the expression's source text. */
+function attrValue(raw: string): unknown {
+  const v = raw.trim();
+  if (/^".*"$|^'.*'$/s.test(v)) return v.slice(1, -1);
+  if (/^\{[\s\S]*\}$/.test(v)) {
+    const inner = v.slice(1, -1).trim();
+    if (/^(["'`])[^"'`$]*\1$/.test(inner)) return inner.slice(1, -1);
+    if (/^-?\d+(\.\d+)?$/.test(inner)) return Number(inner);
+    if (inner === "true" || inner === "false") return inner === "true";
+    if (/^[[{]/.test(inner)) {
+      try {
+        return JSON.parse(
+          inner.replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":').replace(/'/g, '"'),
+        );
+      } catch {
+        // Not plain JSON: keep it as code.
+      }
+    }
+    return { expression: inner.slice(0, 160) };
+  }
+  return v;
+}
+
+/** The attributes of each `<Name …>` in a file. */
+export function usagesIn(
+  text: string,
+  name: string,
+): Array<{ line: number; props: Record<string, unknown> }> {
+  const out: Array<{ line: number; props: Record<string, unknown> }> = [];
+  const re = new RegExp(`<${name}(?=[\\s/>])`, "g");
+  for (const m of text.matchAll(re)) {
+    const start = (m.index ?? 0) + m[0].length;
+    // Read to the tag's end, skipping over {…} expressions and strings.
+    let i = start;
+    let depth = 0;
+    let quote: string | undefined;
+    for (; i < text.length; i++) {
+      const c = text[i] as string;
+      if (quote) {
+        if (c === quote) quote = undefined;
+        continue;
+      }
+      if (depth > 0 && (c === '"' || c === "'" || c === "`")) quote = c;
+      else if (depth === 0 && (c === '"' || c === "'")) quote = c;
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+      else if (depth === 0 && c === ">") break;
+    }
+    const attrs = text.slice(start, i).replace(/\/\s*$/, "");
+    const props: Record<string, unknown> = {};
+    const attrRe = /([:@]?[A-Za-z_$][\w$:-]*)(?:\s*=\s*("[^"]*"|'[^']*'|\{))?/g;
+    let a: RegExpExecArray | null;
+    // biome-ignore lint/suspicious/noAssignInExpressions: a plain scanner loop
+    while ((a = attrRe.exec(attrs))) {
+      let key = a[1] as string;
+      let raw = a[2];
+      if (raw === "{") {
+        const body = balanced(attrs, a.index + a[0].length - 1) ?? "";
+        raw = `{${body}}`;
+        attrRe.lastIndex = a.index + a[0].length + body.length + 1;
+      }
+      if (key.startsWith("@") || key.startsWith("on:") || /^on[A-Z]/.test(key) || key === "key")
+        continue;
+      if (key.startsWith(":")) {
+        key = key.slice(1);
+        raw = raw ? `{${raw.slice(1, -1)}}` : raw;
+      }
+      props[key] = raw === undefined ? true : attrValue(raw);
+    }
+    out.push({ line: text.slice(0, m.index).split("\n").length, props });
+  }
+  return out;
+}
+
+const isExpression = (v: unknown): v is { expression: string } =>
+  typeof v === "object" && v !== null && "expression" in v;
+
+/** A plain placeholder for a prop, from its type and name. */
+function placeholder(p: PropNeed, sample?: unknown): unknown {
+  const t = (p.type ?? "").replace(/\s+/g, " ").trim();
+  if (/^(string|"[^"]*"( \| "[^"]*")*)$/.test(t)) {
+    const literal = /^"([^"]*)"/.exec(t)?.[1];
+    if (literal !== undefined) return literal;
+    if (/url|src|href|image/i.test(p.name)) return "https://picsum.photos/seed/diatomic/800/600";
+    if (/date|at$/i.test(p.name)) return "2026-01-15";
+    return `Sample ${p.name}`;
+  }
+  if (/^number$/.test(t)) return 3;
+  if (/^boolean$/.test(t)) return false;
+  if (/\[\]$|^Array</.test(t) && Array.isArray(sample)) return sample;
+  return undefined;
+}
+
+/** Everything the preview needs to render a component or page with realistic data. */
+export async function inferDataNeeds(
+  projectRoot: string,
+  file: string,
+  options: { component?: string; workspace?: string } = {},
+): Promise<DataNeeds> {
+  const rel = file.replace(/^\.\//, "").split(sep).join("/");
+  if (rel.startsWith("/") || rel.split("/").includes(".."))
+    throw new Error("file must be relative to the project, inside it");
+  let text: string;
+  try {
+    text = await readFile(join(projectRoot, rel), "utf8");
+  } catch {
+    throw new Error(`Can't read ${rel}. Pass the component's file, relative to the project.`);
+  }
+  const name = componentName(text, rel, options.component);
+  const props = propsOf(text, name);
+  const reads = routeReads(text);
+  const page = pageOf(rel);
+  for (const m of page?.route.matchAll(/\[(?:\.\.\.)?(\w+)\]/g) ?? []) {
+    if (!reads.params.includes(m[1] as string)) reads.params.push(m[1] as string);
+  }
+  const sources = dataSources(text);
+  for (const s of sources)
+    if (s.kind === "import" && !s.needsMock) {
+      const spec = /from "([^"]+)"$/.exec(s.detail)?.[1];
+      const sample = spec ? await sampleOf(projectRoot, rel, spec) : undefined;
+      if (sample !== undefined) s.sample = sample;
+    }
+
+  // How the app renders it: the props other files pass.
+  const usages: Usage[] = [];
+  const files = await walk(projectRoot, MAX_FILES);
+  for (const abs of files) {
+    if (usages.length >= 8) break;
+    const r = relative(projectRoot, abs).split(sep).join("/");
+    if (r === rel || !SOURCE_EXT.test(r)) continue;
+    let other: string;
+    try {
+      other = await readFile(abs, "utf8");
+    } catch {
+      continue;
+    }
+    if (!other.includes(`<${name}`)) continue;
+    const imports = importsOf(other);
+    for (const u of usagesIn(other, name)) {
+      const from: NonNullable<Usage["from"]> = {};
+      for (const [key, v] of Object.entries(u.props)) {
+        // {tasks} or {data.items}: follow the identifier to the file it's imported from.
+        const id = isExpression(v)
+          ? /^([A-Za-z_$][\w$]*)(?:\.[\w$.]+)?$/.exec(v.expression)?.[1]
+          : undefined;
+        const ref = id
+          ? imports.find((i) => new RegExp(`(^|[{\\s,])${id}([\\s,}]|$)`).test(i.names))
+          : undefined;
+        if (!ref || /^(react|vue|svelte|solid-js|preact)(\/|$)/.test(ref.from)) continue;
+        const sample = await sampleOf(projectRoot, r, ref.from);
+        from[key] = { import: ref.from, ...(sample !== undefined ? { sample } : {}) };
+      }
+      usages.push({
+        at: `${r}:${u.line}`,
+        props: u.props,
+        ...(Object.keys(from).length ? { from } : {}),
+      });
+      if (usages.length >= 8) break;
+    }
+  }
+
+  const saved =
+    (options.workspace ? await loadExamples(options.workspace) : []).find(
+      (s) => s.file === rel && (s.component ?? undefined) === (options.component ?? undefined),
+    )?.examples ?? [];
+
+  // Draft: literal values the app passes first, then a sample from a data file, then a
+  // placeholder from the type.
+  const dataSample = sources.find((s) => s.sample !== undefined)?.sample;
+  const draftProps: Record<string, unknown> = {};
+  const missing: string[] = [];
+  for (const p of props) {
+    if (p.name === "children" || p.name === "class" || p.name === "className") continue;
+    const literal = usages
+      .map((u) => u.props[p.name])
+      .find((v) => v !== undefined && !isExpression(v));
+    // A JSON data file the app passes in is real data: use it as is.
+    const imported = usages
+      .map((u) => u.from?.[p.name]?.sample)
+      .find((v) => v !== undefined && typeof v !== "string");
+    const value = literal ?? imported ?? placeholder(p, dataSample);
+    if (value !== undefined) draftProps[p.name] = value;
+    else if (!p.optional) {
+      const passed = usages.map((u) => u.props[p.name]).find(isExpression);
+      const origin = usages.map((u) => u.from?.[p.name]).find(Boolean);
+      missing.push(
+        `prop ${p.name}${p.type ? ` (${p.type})` : ""}${passed ? `: the app passes {${passed.expression}}` : ""}${origin ? ` from "${origin.import}"` : ""}${typeof origin?.sample === "string" ? `, which starts:\n  ${origin.sample.replace(/\n/g, "\n  ")}` : ""}`,
+      );
+    }
+  }
+  const route: ExampleRoute = {};
+  if (page) {
+    let path = page.route;
+    const params: Record<string, string> = {};
+    for (const p of reads.params) {
+      const value = `example-${p}`;
+      params[p] = value;
+      path = path.replace(new RegExp(`\\[(?:\\.\\.\\.)?${p}\\]`), value);
+    }
+    route.path = path;
+    if (Object.keys(params).length) route.params = params;
+  } else if (reads.params.length) {
+    route.params = Object.fromEntries(reads.params.map((p) => [p, `example-${p}`]));
+  }
+  if (reads.query.length)
+    route.query = Object.fromEntries(reads.query.map((q) => [q, `example-${q}`]));
+  if (reads.params.length)
+    missing.push(
+      `route params ${reads.params.join(", ")}: use real ids or slugs from the app's data`,
+    );
+  for (const s of sources.filter((x) => x.needsMock))
+    missing.push(
+      `${s.kind} ${s.detail}: the preview makes no network calls, so pass the data as props or mock it in diatomic/preview.tsx`,
+    );
+  const draft: ComponentExample = {
+    name: page ? `${page.route} with sample data` : "Sample data",
+    ...(Object.keys(draftProps).length ? { props: draftProps } : {}),
+    ...(props.some((p) => p.name === "children") ? { children: name } : {}),
+    ...(Object.keys(route).length ? { route } : {}),
+  };
+  return {
+    file: rel,
+    component: name,
+    ...(page ? { route: page.route } : {}),
+    props,
+    params: reads.params,
+    query: reads.query,
+    sources,
+    usages,
+    saved,
+    draft,
+    missing,
+  };
+}
+
+/** A readable summary of what a component needs, for a model. */
+export function describeDataNeeds(needs: DataNeeds): string {
+  const lines = [`${needs.component} (${needs.file})${needs.route ? `, page ${needs.route}` : ""}`];
+  lines.push(
+    needs.props.length
+      ? `Props: ${needs.props.map((p) => `${p.name}${p.optional ? "?" : ""}${p.type ? `: ${p.type.replace(/\s+/g, " ")}` : ""}`).join("; ")}`
+      : "Props: none found",
+  );
+  if (needs.params.length) lines.push(`Route params: ${needs.params.join(", ")}`);
+  if (needs.query.length) lines.push(`Query values: ${needs.query.join(", ")}`);
+  if (needs.sources.length) {
+    lines.push("Data:");
+    for (const s of needs.sources)
+      lines.push(
+        `- ${s.kind}: ${s.detail}${s.needsMock ? " (needs a mock)" : ""}${s.sample !== undefined ? `\n  sample: ${typeof s.sample === "string" ? s.sample : JSON.stringify(s.sample)}` : ""}`,
+      );
+  }
+  if (needs.usages.length) {
+    lines.push("How the app renders it:");
+    for (const u of needs.usages)
+      lines.push(
+        `- ${u.at}: ${
+          Object.entries(u.props)
+            .map(([k, v]) => `${k}=${isExpression(v) ? `{${v.expression}}` : JSON.stringify(v)}`)
+            .join(" ") || "(no props)"
+        }${
+          u.from
+            ? ` (${Object.entries(u.from)
+                .map(([k, f]) => `${k} from "${f.import}"`)
+                .join(", ")})`
+            : ""
+        }`,
+      );
+  }
+  if (needs.saved.length)
+    lines.push(`Saved examples: ${needs.saved.map((e) => e.name).join(", ")}`);
+  lines.push("", `Draft example: ${JSON.stringify(needs.draft)}`);
+  if (needs.missing.length) {
+    lines.push("Still to fill in:");
+    for (const m of needs.missing) lines.push(`- ${m}`);
+  }
+  lines.push(
+    "",
+    "Refine the draft with real values from the app's data (read the files above), then save it with component_examples_save.",
+  );
+  return lines.join("\n");
+}

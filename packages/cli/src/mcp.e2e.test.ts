@@ -20,6 +20,7 @@ const DESIGN_TOOLS = [
   "project_import",
   "component_list",
   "component_save",
+  "component_data",
   "component_examples_save",
   "comments_list",
   "comment_reply",
