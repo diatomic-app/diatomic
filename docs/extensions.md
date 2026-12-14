@@ -11,7 +11,7 @@ reads. Data extensions can't run anything, so they need no sandbox and no permis
 
 | Extension | Format | Status |
 |---|---|---|
-| Rule sets | `diatomic/rules/*.json` | Shipped (0.6) |
+| Rule sets | `diatomic/rules/*.json` | Shipped (0.6.0) |
 | Component specs | `diatomic/components/*.json` | Shipped |
 | Component examples | `diatomic/examples/*.json` | Shipped |
 | Themes and tokens | `diatomic/theme.json`, DTCG token files | Shipped |
