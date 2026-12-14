@@ -62,6 +62,35 @@ export async function $fetch() { throw new Error("$fetch calls your server; the 
 
 const NUXT: Record<string, string> = { "#imports": NUXT_IMPORTS, "#app": NUXT_IMPORTS };
 
+const KIT_PAGE = `{ url: new URL(location.origin + "/"), params: {}, route: { id: "/" }, status: 200, error: null, data: {}, form: null, state: {} }`;
+
+const SVELTEKIT: Record<string, string> = {
+  "$app/navigation": `export async function goto() {}
+export async function invalidate() {}
+export async function invalidateAll() {}
+export async function preloadData() { return { type: "loaded", status: 200, data: {} }; }
+export async function preloadCode() {}
+export function beforeNavigate() {}
+export function afterNavigate() {}
+export function onNavigate() {}
+export function pushState() {}
+export function replaceState() {}
+export function disableScrollHandling() {}`,
+  "$app/stores": `import { readable } from "svelte/store";
+export const page = readable(${KIT_PAGE});
+export const navigating = readable(null);
+export const updated = { subscribe: readable(false).subscribe, check: async () => false };
+export function getStores() { return { page, navigating, updated }; }`,
+  "$app/state": `export const page = ${KIT_PAGE};
+export const navigating = { from: null, to: null, type: null, willUnload: null, delta: null, complete: null };
+export const updated = { current: false, check: async () => false };`,
+  "$app/environment":
+    'export const browser = true;\nexport const dev = true;\nexport const building = false;\nexport const version = "preview";',
+  "$app/paths":
+    'export const base = "";\nexport const assets = "";\nexport const resolve = (p) => p;\nexport const resolveRoute = (p) => p;',
+  "$env/dynamic/public": "export const env = {};",
+};
+
 const PREFIX = "\0diatomic-stub:";
 const key = (id: string) => id.replace(/[^a-zA-Z0-9]+/g, "_");
 
@@ -70,6 +99,7 @@ export function stubPlugin(deps: Set<string>): Plugin {
   const stubs: Record<string, string> = {
     ...(deps.has("next") ? NEXT : {}),
     ...(deps.has("nuxt") ? NUXT : {}),
+    ...(deps.has("@sveltejs/kit") ? SVELTEKIT : {}),
   };
   return {
     name: "diatomic:stubs",

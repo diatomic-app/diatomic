@@ -31,8 +31,8 @@ export interface EntryContext {
 }
 
 export interface LiveAdapter {
-  /** The package its Vite plugin needs in the project; without it the plugin isn't loaded. */
-  needs?: string;
+  /** Its Vite plugin needs the framework installed, at a supported version, to load. */
+  needsFramework?: boolean;
   /** Vite plugins that compile this framework's components. */
   plugins(): Promise<Plugin[]>;
   /** Import aliases the framework's app would set up (Nuxt's "~"). */
@@ -118,7 +118,7 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
     },
   },
   vue: {
-    needs: "vue",
+    needsFramework: true,
     async plugins() {
       const { default: vue } = await import("@vitejs/plugin-vue");
       return [vue()];
@@ -160,6 +160,28 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
             ].join("\n")
           : "const components = {};",
         loadAndMount(ctx, `((config) => mountVue(Vue, { ...config, components, nuxt: ${nuxt} }))`),
+      ].join("\n");
+    },
+  },
+  svelte: {
+    needsFramework: true,
+    async plugins() {
+      const { svelte, vitePreprocess } = await import("@sveltejs/vite-plugin-svelte");
+      // The project's svelte.config.js is for SvelteKit's whole app (adapters): not loaded.
+      return svelte({ configFile: false, preprocess: vitePreprocess() });
+    },
+    // The Svelte plugin sets up Svelte's own pre-bundling.
+    optimize: [],
+    aliases(project) {
+      return project.deps.has("@sveltejs/kit")
+        ? [{ find: /^\$lib/, replacement: join(project.root, "src", "lib") }]
+        : [];
+    },
+    entry(ctx) {
+      return [
+        'import * as Svelte from "svelte";',
+        `import { mountSvelte } from ${j(ctx.module("runtime-svelte"))};`,
+        loadAndMount(ctx, "((config) => mountSvelte(Svelte, config))"),
       ].join("\n");
     },
   },

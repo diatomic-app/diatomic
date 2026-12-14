@@ -40,7 +40,7 @@ export const ADAPTERS: Record<Framework, FrameworkAdapter> = {
     label: "Svelte",
     packages: ["svelte", "@sveltejs/kit"],
     extensions: [".svelte"],
-    live: false,
+    live: true,
   },
   solid: {
     name: "solid",

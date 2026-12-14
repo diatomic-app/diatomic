@@ -22,8 +22,9 @@ import {
   type Plugin,
   type ViteDevServer,
 } from "vite";
-import { LIVE_ADAPTERS, type ProjectInfo } from "./adapters.js";
-import { hash, installed, type LiveBuild, type LiveComponent } from "./build.js";
+import type { Framework } from "../frameworks.js";
+import { LIVE_ADAPTERS, type LiveAdapter, type ProjectInfo } from "./adapters.js";
+import { hash, installed, type LiveBuild, type LiveComponent, unsupported } from "./build.js";
 import { stubPlugin } from "./stubs.js";
 
 export interface LiveServer {
@@ -238,9 +239,9 @@ export async function startLiveServer(options: {
 
   const info: ProjectInfo = { root: project, deps: await dependencies(project) };
   // Only the frameworks the project has: a framework's plugin may need its compiler installed.
-  const adapters = Object.values(LIVE_ADAPTERS).filter(
-    (a) => !a.needs || installed(project, a.needs),
-  );
+  const adapters = (Object.entries(LIVE_ADAPTERS) as [Framework, LiveAdapter][])
+    .filter(([framework, a]) => !a.needsFramework || !unsupported(project, framework))
+    .map(([, a]) => a);
   const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();
   // Each project gets its own cache, outside the project, so nothing is written there.
   const cacheDir = join(tmpdir(), "diatomic-vite", hash(project));

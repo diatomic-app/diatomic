@@ -4,7 +4,7 @@
  * Vite does the rendering (see server.ts); this file only decides what there is to render.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, extname, join } from "node:path";
@@ -135,8 +135,15 @@ export async function findCssEntry(scan: ProjectScan): Promise<string | undefine
   return named ?? [...candidates][0];
 }
 
-/** Package names a framework needs installed in the project before its components render. */
-const RUNTIME: Partial<Record<Framework, string>> = { react: "react-dom", vue: "vue" };
+/**
+ * The package a framework needs installed in the project before its components render, and the
+ * oldest major version the preview supports.
+ */
+export const RUNTIME: Partial<Record<Framework, { name: string; major?: number }>> = {
+  react: { name: "react-dom" },
+  vue: { name: "vue", major: 3 },
+  svelte: { name: "svelte", major: 5 },
+};
 
 /** Whether a package is installed where the project can import it. */
 export function installed(project: string, name: string): boolean {
@@ -146,6 +153,31 @@ export function installed(project: string, name: string): boolean {
   } catch {
     return existsSync(join(project, "node_modules", name));
   }
+}
+
+/** The major version of an installed package, if it can be read. */
+export function installedMajor(project: string, name: string): number | undefined {
+  try {
+    const file = createRequire(join(project, "package.json")).resolve(`${name}/package.json`);
+    const version = (JSON.parse(readFileSync(file, "utf8")) as { version?: string }).version;
+    const major = Number.parseInt(version ?? "", 10);
+    return Number.isNaN(major) ? undefined : major;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Why a framework's components can't render in this project, if they can't. */
+export function unsupported(project: string, framework: Framework): string | undefined {
+  const need = RUNTIME[framework];
+  if (!need) return undefined;
+  const label = ADAPTERS[framework].label;
+  if (!installed(project, need.name))
+    return `${label} isn't installed in this project. Run your package manager's install first.`;
+  const major = need.major ? installedMajor(project, need.name) : undefined;
+  if (need.major && major !== undefined && major < need.major)
+    return `The preview needs ${label} ${need.major} or newer; this project has ${label} ${major}.`;
+  return undefined;
 }
 
 /** What to render. Never throws: a component that can't render gets an error instead. */
@@ -163,9 +195,8 @@ export async function indexLive(
   }
   const components = liveComponents(scan, new Set(options.taken), pages);
   for (const c of components) {
-    const need = RUNTIME[c.framework];
-    if (need && !installed(project, need))
-      c.error = `${ADAPTERS[c.framework].label} isn't installed in this project. Run your package manager's install first.`;
+    const why = unsupported(project, c.framework);
+    if (why) c.error = why;
   }
   const seen = new Set<string>();
   const colors: LiveBuild["colors"] = [];

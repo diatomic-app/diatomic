@@ -15,7 +15,7 @@ export interface ProjectPage {
   /** Source file, relative to the project. */
   file: string;
   /** Which convention it was found by. */
-  router: "next-app" | "next-pages" | "routes" | "nuxt";
+  router: "next-app" | "next-pages" | "routes" | "nuxt" | "sveltekit";
 }
 
 export interface ProjectDoc {
@@ -34,7 +34,7 @@ export interface ProjectContext {
   docs: ProjectDoc[];
 }
 
-const PAGE_EXT = /\.(tsx|jsx|ts|js|mdx|vue)$/;
+const PAGE_EXT = /\.(tsx|jsx|ts|js|mdx|vue|svelte)$/;
 
 /** The page a file is, under Next's app or pages router or a routes/ folder, if any. */
 export function pageOf(file: string): ProjectPage | undefined {
@@ -52,6 +52,12 @@ export function pageOf(file: string): ProjectPage | undefined {
     if (/^(_app|_document|_error|api\/|.*\/_)/.test(path)) return undefined;
     const route = path.replace(/(^|\/)index$/, "");
     return { route: `/${route}`, file, router: "next-pages" };
+  }
+  // SvelteKit: src/routes/**/+page.svelte; groups "(app)" don't show in the URL.
+  const kit = /^(?:src\/)?routes\/(?:(.*)\/)?\+page\.svelte$/.exec(file);
+  if (kit) {
+    const parts = (kit[1] ?? "").split("/").filter((p) => p && !/^\(.*\)$/.test(p));
+    return { route: `/${parts.join("/")}`, file, router: "sveltekit" };
   }
   // Nuxt: pages/ (app/pages/ in Nuxt 4), [id] params as written.
   const nuxt = /^(?:src\/|app\/)?pages\/(.+)\.vue$/.exec(file);
@@ -144,7 +150,9 @@ export function describeContext(context: ProjectContext): string {
     for (const p of context.pages.slice(0, 80)) lines.push(`  ${p.route}  ${p.file}`);
     if (context.pages.length > 80) lines.push(`  and ${context.pages.length - 80} more`);
   } else
-    lines.push("Pages: none found (Next.js app/ or pages/, Nuxt pages/, or a routes/ folder).");
+    lines.push(
+      "Pages: none found (Next.js app/ or pages/, Nuxt pages/, SvelteKit routes/, or a routes/ folder).",
+    );
   if (context.docs.length) {
     lines.push("", `Docs (${context.docs.length}):`);
     for (const d of context.docs)
