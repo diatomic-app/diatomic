@@ -75,7 +75,7 @@ export default function Preview({ children }: { children: React.ReactNode }) {
 }
 ```
 
-A frame that fails for want of a provider says so, and your agent can write this file from your app's entry. Without one, a Storybook setup's `.storybook/preview` decorators are used. React only for now. The CSS plugins in your `vite.config` (such as Tailwind's `@tailwindcss/vite`) and its aliases are used too.
+A frame that fails for want of a provider says so, and your agent can write this file from your app's entry. Leave out providers that add layout, such as a sidebar shell, since they wrap every frame. With TanStack Router, render `RouterProvider` with `createMemoryHistory()` and a root route whose component returns `children`. TanStack Router file routes render as pages from their `Route`'s component. Without one, a Storybook setup's `.storybook/preview` decorators are used. React only for now. The CSS plugins in your `vite.config` (such as Tailwind's `@tailwindcss/vite`) and its aliases are used too.
 
 This means the preview runs your project's code: Vite compiles your source, your PostCSS plugins run in Node, and your components run in the browser. Frames load from their own local port, apart from the preview page. Vite's cache goes in your temp folder, not your project. Install the project's dependencies first. Live rendering covers React (with Next.js pages), Vue 3 (with Nuxt pages), Svelte 5 (with SvelteKit pages), Solid 1 and Preact. A project renders one JSX framework: the one most of its components use.
 
