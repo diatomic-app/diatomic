@@ -36,7 +36,12 @@ function Install-Diatomic {
       $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
       $version = $env:DIATOMIC_NODE_VERSION
       if (-not $version) {
-        $version = (Invoke-RestMethod "$NodeDist/index.json" | Where-Object { $_.lts } | Select-Object -First 1).version
+        # The newest LTS release. Releases come newest first; PowerShell 7 doesn't unroll the
+        # JSON array in a pipeline, so walk it.
+        foreach ($release in (Invoke-RestMethod "$NodeDist/index.json")) {
+          if ($release.lts) { $version = $release.version; break }
+        }
+        if (-not $version) { throw "Couldn't find a Node.js LTS release" }
       }
       if (-not $version.StartsWith("v")) { $version = "v$version" }
       $name = "node-$version-win-$arch"
