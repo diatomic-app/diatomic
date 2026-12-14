@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - diatomic.app has a privacy policy, terms of service and a support page, linked from every page's footer. Directory listing text, a 512px icon with a transparent background and the OpenAI review set are in `docs/listing.md` (ALL-141).
+- Rule sets: a team's stricter accessibility thresholds (text, large text and UI contrast, target size, required focus state) as JSON in `diatomic/rules/`. The strictest of each wins, and a rule set can only tighten WCAG AA, never loosen it. Spec checks, `component_check`, the problem count and live frames' contrast check use them. They are the first extension type under the new [extension policy](docs/extensions.md) (ALL-134).
 - `component_data` tool: before saving examples, the agent reads what a component or page needs from the app's source (props and their types, route params and query values, fetches, query hooks, loaders, stores and data files) and the props the app passes where it renders it, following those props to the data files they come from. It returns a draft example filled from that data, and the `diatomic` skill tells agents to use it instead of guessing props (ALL-146).
 
 ### Changed

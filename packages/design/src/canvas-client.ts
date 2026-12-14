@@ -699,7 +699,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   const MODE_KEY = "dt-mode:" + (data.project || "");
   let mode = localStorage.getItem(MODE_KEY) === "dark" ? "dark" : "light";
   function sendMode(iframe) {
-    if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:mode", mode: mode }, "*");
+    if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:mode", mode: mode, contrast: data.contrast }, "*");
   }
   function applyMode() {
     document.body.dataset.mode = mode;

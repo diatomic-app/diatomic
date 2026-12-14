@@ -13,6 +13,7 @@ import {
   importProject,
   inferDataNeeds,
   instancesOf,
+  loadRules,
   loadWorkspace,
   normalizeSpec,
   renderInstance,
@@ -23,8 +24,10 @@ import {
   scanProject,
   THEME_SCHEMA,
   type Theme,
+  type Thresholds,
   tokensFor,
   updateComment,
+  WCAG_AA,
 } from "@diatomic-app/design";
 import type { AgentTool, ToolResult } from "../types.js";
 import { text } from "./paths.js";
@@ -78,6 +81,11 @@ async function themeFor(
   return {};
 }
 
+/** The workspace's rule-set thresholds (diatomic/rules/), or WCAG AA without a workspace. */
+async function rulesFor(options: DesignToolOptions): Promise<Thresholds> {
+  return options.workspace ? (await loadRules(options.workspace)).thresholds : WCAG_AA;
+}
+
 /** Look up a saved component by name or slug. */
 async function savedSpec(options: DesignToolOptions, name: string) {
   if (!options.workspace) throw new Error("No workspace: pass the spec inline");
@@ -125,7 +133,7 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         }));
         const result = {
           component: spec.slug,
-          findings: checkComponent(spec, tokens),
+          findings: checkComponent(spec, tokens, await rulesFor(options)),
           css: exportComponentCss(spec, tokens),
           instances,
         };
@@ -136,12 +144,16 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
       name: "component_check",
       label: "Check accessibility",
       description:
-        "Check a component for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2). Returns a list of findings, empty when it passes.",
+        "Check a component for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2 AA, or stricter where the team's rule sets in diatomic/rules/ say so). Returns a list of findings, empty when it passes.",
       annotations: READ_ONLY,
       parameters: { type: "object", properties: specOrName, additionalProperties: false },
       async execute(_id, args: { spec?: unknown; name?: string; theme?: Partial<Theme> }) {
         const spec = await resolveSpec(args);
-        const findings = checkComponent(spec, tokensFor(await themeFor(options, args.theme)));
+        const findings = checkComponent(
+          spec,
+          tokensFor(await themeFor(options, args.theme)),
+          await rulesFor(options),
+        );
         return json({
           component: spec.slug,
           passes: findings.every((f) => f.severity !== "error"),
@@ -259,7 +271,15 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             ...(c.error ? { error: c.error } : {}),
             problems: c.findings.filter((f) => f.severity === "error").length,
           }));
-          return json({ theme: ws.theme, components }, previewLine(options));
+          return json(
+            {
+              theme: ws.theme,
+              ruleSets: ws.rules.sets.map((r) => r.name),
+              thresholds: ws.rules.thresholds,
+              components,
+            },
+            previewLine(options),
+          );
         },
       } as AgentTool<never>,
       {
@@ -278,7 +298,8 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         async execute(_id, args: { spec: unknown }) {
           const { spec, path } = await saveComponent(root, args.spec);
           await options.onWorkspaceChange?.();
-          const findings = checkComponent(spec, tokensFor((await loadWorkspace(root)).theme));
+          const ws = await loadWorkspace(root);
+          const findings = checkComponent(spec, tokensFor(ws.theme), ws.rules.thresholds);
           return json(
             { saved: path, component: spec.slug, findings },
             previewLine(options, spec.slug),

@@ -44,7 +44,7 @@ Releases use [Changesets](https://github.com/changesets/changesets). All `@diato
 
 ## Extensions and third-party code
 
-Do not add dependencies that run network or shell access at install time. Extension support, when it lands, will have its own trust and sandboxing policy.
+Do not add dependencies that run network or shell access at install time. Extensions follow the [trust and sandboxing policy](docs/extensions.md): data before code, and code isolated with nothing granted by default.
 
 ## Quiet periods
 
