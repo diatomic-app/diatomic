@@ -5,7 +5,7 @@
 
 import { execFile } from "node:child_process";
 import { watch } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -152,8 +152,9 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             "text/html; charset=utf-8",
             renderGallery(await loadWorkspace(options.root), {
               live: true,
-              ...(live ? await liveOptions(live) : {}),
+              ...(live ? await liveOptions(live, projectRoot || dirname(options.root)) : {}),
               projectName: info.name,
+              projectKey: projectRoot || dirname(options.root),
               ...(info.branch ? { branch: info.branch } : {}),
             }),
           );
@@ -318,13 +319,38 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 /** The project's index and where its frames are, or why the frames can't run. */
 async function liveOptions(
   live: LiveProject,
-): Promise<{ project: LiveBuild; frameOrigin?: string; frameError?: string }> {
+  root: string,
+): Promise<{ project: LiveBuild; recent: string[]; frameOrigin?: string; frameError?: string }> {
   const project = await live.current();
+  const recent = await recentlyChanged(project, root);
   try {
-    return { project, frameOrigin: await live.origin() };
+    return { project, recent, frameOrigin: await live.origin() };
   } catch (error) {
-    return { project, frameError: `The live preview couldn't start: ${(error as Error).message}` };
+    return {
+      project,
+      recent,
+      frameError: `The live preview couldn't start: ${(error as Error).message}`,
+    };
   }
+}
+
+/** The project's frames, most recently changed file first: what you're probably working on. */
+async function recentlyChanged(build: LiveBuild, root: string): Promise<string[]> {
+  const times = await Promise.all(
+    build.components.map(async (c) => {
+      const files = [c.file, ...(c.stories ? [c.stories] : [])];
+      const ms = await Promise.all(
+        files.map((f) =>
+          stat(join(root, f)).then(
+            (s) => s.mtimeMs,
+            () => 0,
+          ),
+        ),
+      );
+      return { slug: c.slug, at: Math.max(...ms), ok: !c.error };
+    }),
+  );
+  return times.sort((a, b) => Number(b.ok) - Number(a.ok) || b.at - a.at).map((t) => t.slug);
 }
 
 const execFileAsync = promisify(execFile);

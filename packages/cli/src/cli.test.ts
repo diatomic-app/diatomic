@@ -171,6 +171,10 @@ describe("config", () => {
 });
 
 describe("parseArgs preview", () => {
+  it("takes one component or page to show first", () => {
+    expect(parseArgs(["preview", "src/button.tsx"], {}).focus).toBe("src/button.tsx");
+    expect(() => parseArgs(["preview", "a", "b"], {})).toThrow(/takes no prompt/);
+  });
   it("parses the preview command and flags", () => {
     expect(parseArgs(["preview"], {})).toMatchObject({
       command: "preview",

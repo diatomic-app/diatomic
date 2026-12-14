@@ -1,4 +1,10 @@
-import { relative } from "node:path";
+import { dirname, relative, resolve } from "node:path";
+
+/** A file argument, relative to the project (the folder diatomic/ is in); a bare name as is. */
+function focusOf(cwd: string, root: string, focus: string): string {
+  return /[\\/.]/.test(focus) ? relative(dirname(root), resolve(cwd, focus)) : focus;
+}
+
 import { type ImportResult, importProject, setupWorkspace } from "@diatomic-app/design";
 import type { CliOptions } from "../args.js";
 import { createPreviewManager } from "../preview.js";
@@ -36,6 +42,7 @@ export async function preview(options: CliOptions, cwd: string, root: string): P
     port: options.previewPort,
     host: options.host,
     open: options.open,
+    ...(options.focus ? { focus: focusOf(cwd, root, options.focus) } : {}),
     log: (line) => process.stdout.write(`${line}\n`),
   });
   await server.ensure();

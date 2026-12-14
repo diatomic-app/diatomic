@@ -153,7 +153,7 @@ function liveFrame(
   // The frame's own origin (another port) keeps it apart from this page and its write API.
   const body = error
     ? `<pre class="err">${escapeHtml(error)}</pre>`
-    : `<iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe><ol class="findings" data-live-findings></ol>`;
+    : `<iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe><ol class="findings" data-live-findings></ol>`;
   return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
@@ -217,6 +217,10 @@ export function renderGallery(
     frameError?: string;
     projectName?: string;
     branch?: string;
+    /** The project's frames, most recently changed first; the first is shown by default. */
+    recent?: string[];
+    /** Keeps which frames are open apart per project. */
+    projectKey?: string;
   } = {},
 ): string {
   const project = options.project?.components ?? [];
@@ -261,7 +265,7 @@ export function renderGallery(
       "layout",
       "Layout",
       "",
-      `<div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><p><button class="btn" data-action="reset">Reset positions</button> <button class="btn" data-action="zoom-fit">Fit all</button></p><p class="hint">Drag a frame by its name to move it; positions save to <code>diatomic/layout.json</code>. Scroll to pan, ${"⌘"}/Ctrl + scroll to zoom, <kbd>Space</kbd> + drag to pan, <kbd>⇧1</kbd> fit all, <kbd>⇧2</kbd> zoom to selection, <kbd>⇧0</kbd> 100%.</p>`,
+      `<div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><p><button class="btn" data-action="reset">Reset positions</button> <button class="btn" data-action="zoom-fit">Fit all</button></p><p><span id="open-count" class="dim"></span></p><p><button class="btn" data-action="show-all">Show all frames</button> <button class="btn" data-action="show-selected">Only the selected</button></p><p class="hint">Drag a frame by its name to move it; positions save to <code>diatomic/layout.json</code>. Scroll to pan, ${"⌘"}/Ctrl + scroll to zoom, <kbd>Space</kbd> + drag to pan, <kbd>⇧1</kbd> fit all, <kbd>⇧2</kbd> zoom to selection, <kbd>⇧0</kbd> 100%.</p>`,
     ),
   ].join("");
   const appFrames = options.project
@@ -300,6 +304,8 @@ export function renderGallery(
     ws.components.flatMap((comp) => (comp.spec ? [[comp.spec.slug, comp.spec]] : [])),
   );
   const data = JSON.stringify({
+    project: options.projectKey ?? options.projectName ?? "",
+    recent: options.recent ?? [],
     layout: ws.layout,
     comments: ws.comments,
     specs,
@@ -400,6 +406,8 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .menu{position:fixed;z-index:5;min-width:190px;background:#1e1f22;color:#fff;border-radius:8px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
 #toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
 .count[hidden]{display:none}
+.frame[hidden]{display:none}
+[data-select].closed span:first-of-type{opacity:.6}
 .problems{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-radius:12px;color:inherit}
 .problems:hover{background:rgba(0,0,0,.06)}
 .problems:focus-visible{outline:2px solid currentColor;outline-offset:2px}

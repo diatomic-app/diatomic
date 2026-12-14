@@ -39,7 +39,47 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     sessionStorage.setItem("dt-view", JSON.stringify(view));
   }
 
-  function frames() { return $$(".frame"); }
+  // ---- Open frames ---------------------------------------------------------------------------
+  // The canvas shows the project's components and pages you're working on, not all of them: by
+  // default the most recently changed one. Opening one from the sidebar, or the agent editing
+  // it, adds it; "Hide frame" takes it away. Kept per project in this browser. A frame's iframe
+  // only loads once it's open. Components designed in Diatomic always show.
+  const OPEN_KEY = "dt-open:" + (data.project || "");
+  let open = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "null") || (data.recent || []).slice(0, 1));
+  function saveOpen() { localStorage.setItem(OPEN_KEY, JSON.stringify(Array.from(open))); }
+  function isShown(f) { return !f.classList.contains("app") || data.showAll || open.has(f.dataset.slug); }
+  function allFrames() { return $$(".frame"); }
+  function frames() { return allFrames().filter(isShown); }
+  function applyOpen() {
+    for (const f of allFrames()) {
+      const shown = isShown(f);
+      f.hidden = !shown;
+      const iframe = f.querySelector("iframe.live-frame");
+      if (shown && iframe && !iframe.getAttribute("src") && iframe.dataset.src) iframe.setAttribute("src", iframe.dataset.src);
+    }
+    for (const b of $$("[data-select]")) {
+      const f = allFrames().find((x) => x.dataset.slug === b.dataset.select);
+      b.classList.toggle("closed", !!f && !isShown(f));
+    }
+    const n = $("#open-count");
+    if (n) {
+      const app = allFrames().filter((f) => f.classList.contains("app"));
+      n.textContent = data.showAll ? "All " + app.length + " shown" : app.filter(isShown).length + " of " + app.length + " shown";
+    }
+  }
+  function openFrames(slugs) {
+    let changed = false;
+    for (const slug of slugs || []) {
+      const f = allFrames().find((x) => x.dataset.slug === slug);
+      if (f && f.classList.contains("app") && !open.has(slug)) { open.add(slug); changed = true; }
+    }
+    if (!changed) return;
+    saveOpen(); applyOpen(); place();
+  }
+  function hideFrame(slug) {
+    open.delete(slug); data.showAll = false; saveOpen(); applyOpen(); place();
+    if (selected === slug) select("");
+  }
   function pos(f) { return { x: parseFloat(f.style.left) || 0, y: parseFloat(f.style.top) || 0 }; }
 
   // Frames with a saved position go there; the rest flow by the chosen arrangement.
@@ -105,10 +145,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function select(slug, focus) {
     selected = slug || "";
     sessionStorage.setItem("dt-selected", selected);
-    for (const f of frames()) f.classList.toggle("selected", f.dataset.slug === selected);
+    if (slug) openFrames([slug]);
+    for (const f of allFrames()) f.classList.toggle("selected", f.dataset.slug === selected);
     for (const b of $$("[data-select]")) b.setAttribute("aria-current", b.dataset.select === selected ? "true" : "false");
     const info = $("#selection");
-    const f = frames().find((x) => x.dataset.slug === selected);
+    const f = allFrames().find((x) => x.dataset.slug === selected);
     if (info) info.textContent = f ? f.dataset.name + " · " + f.dataset.kind : "";
     if (focus && f) { autoFit = false; fit([f], 1); }
     renderInspector();
@@ -270,6 +311,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (a === "zoom-in") zoomCenter(1.2);
       else if (a === "zoom-out") zoomCenter(1 / 1.2);
       else if (a === "zoom-fit") fit(frames());
+      else if (a === "show-all") { data.showAll = true; open = new Set(allFrames().filter((f) => f.classList.contains("app")).map((f) => f.dataset.slug)); saveOpen(); applyOpen(); place(); fit(frames()); }
+      else if (a === "show-selected") { open = new Set(selected ? [selected] : (data.recent || []).slice(0, 1)); data.showAll = false; saveOpen(); applyOpen(); place(); fit(frames()); }
       else if (a === "zoom-100") { view.z = 1; apply(); }
       else if (a === "reset") { layout.frames = {}; place(); fit(frames()); save(); }
       else if (a === "comment") setCommenting(!commenting);
@@ -366,7 +409,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   function frameMenu(slug, clientX, clientY, point) {
     const expanded = layout.expanded.indexOf(slug) >= 0;
-    const frame = frames().find((f) => f.dataset.slug === slug);
+    const frame = allFrames().find((f) => f.dataset.slug === slug);
     select(slug);
     const items = [];
     // A page with an app layout can show inside it; a spec component can show all its states.
@@ -378,6 +421,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     openMenu(items.concat([
       { label: "Zoom to frame", run: () => select(slug, true) },
+      ...(frame && frame.classList.contains("app") ? [{ label: "Hide frame", run: () => hideFrame(slug) }] : []),
       { label: "Comment here", run: () => {
         if (!point) return;
         draft = { slug: slug, x: point.x, y: point.y };
@@ -545,10 +589,21 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function init(first) {
     restorePanels();
     syncArrange();
+    applyOpen();
     place();
     if (first && !view) fit(frames());
     else apply();
     select(frames().some((f) => f.dataset.slug === selected) ? selected : "");
+    if (!frames().length && allFrames().length) select(allFrames()[0].dataset.slug, false);
+    // ?open=<file or name>: show that frame first (diatomic preview src/components/button.tsx).
+    const want = first ? new URLSearchParams(location.search).get("open") : null;
+    if (want) {
+      const w = want.toLowerCase().replace(/\\/g, "/");
+      const f = allFrames().find((x) => x.dataset.slug === w || (x.dataset.file || "").toLowerCase() === w ||
+        (x.dataset.name || "").toLowerCase() === w || (x.dataset.file || "").toLowerCase().endsWith("/" + w));
+      if (f) { openFrames([f.dataset.slug]); select(f.dataset.slug, true); }
+      history.replaceState(null, "", location.pathname);
+    }
   }
 
   // Frames of the project's own components keep their iframe when its address is unchanged, so
@@ -562,7 +617,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     for (const nf of Array.from(next.children)) {
       const cur = old.get(nf.dataset.slug);
       const a = cur && cur.querySelector("iframe"), b = nf.querySelector("iframe");
-      if (a && b && a.getAttribute("src") === b.getAttribute("src")) {
+      if (a && b && a.dataset.src === b.dataset.src) {
         // Same component build: update the title and pins around the frame, keep the frame.
         cur.querySelector(".frame-title").innerHTML = nf.querySelector(".frame-title").innerHTML;
         for (const p of Array.from(cur.querySelectorAll(".cpin"))) p.remove();
@@ -650,7 +705,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function applyEditing() {
     const now = Date.now();
     for (const [slug, e] of Array.from(editing)) if (e.until <= now) editing.delete(slug);
-    for (const f of frames()) {
+    for (const f of allFrames()) {
       const e = editing.get(f.dataset.slug);
       f.classList.toggle("editing", !!e);
       const t = f.querySelector(".frame-title");
@@ -661,7 +716,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function onAgent(d) {
     if (WRITERS.indexOf(d.tool) < 0 && !(d.slugs && d.slugs.length)) return;
     const pill = $("#agent");
-    const names = (d.slugs || []).map((s) => { const f = frames().find((x) => x.dataset.slug === s); return f ? f.dataset.name : s; });
+    if (!d.done) openFrames(d.slugs);
+    const names = (d.slugs || []).map((s) => { const f = allFrames().find((x) => x.dataset.slug === s); return f ? f.dataset.name : s; });
     if (!d.done) {
       clearTimeout(agentTimer);
       pill.hidden = false;
@@ -703,7 +759,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es = new EventSource("/events");
       es.onmessage = reload;
       es.addEventListener("agent", (e) => onAgent(JSON.parse(e.data)));
-      es.addEventListener("changed", (e) => markEditing(JSON.parse(e.data).slugs, "Updated", 2200));
+      es.addEventListener("changed", (e) => { const slugs = JSON.parse(e.data).slugs; openFrames(slugs); markEditing(slugs, "Updated", 2200); });
+      es.addEventListener("open", (e) => { const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
       es.onerror = () => { es.close(); setTimeout(connect, 1000); };
     };
     connect();
