@@ -6,6 +6,7 @@
 
 import { relative, sep } from "node:path";
 import { scanContext } from "../context.js";
+import type { ExampleSet } from "../examples.js";
 import { scanProject } from "../infer.js";
 import { indexLive, type LiveBuild } from "./build.js";
 import { type LiveServer, startLiveServer } from "./server.js";
@@ -26,6 +27,8 @@ export function liveProject(
   options: {
     host?: string;
     taken?: () => Promise<Set<string>>;
+    /** Saved example data for the project's components (diatomic/examples/). */
+    examples?: () => Promise<ExampleSet[]>;
     /** After each index, with the project files (relative paths) whose change caused it. */
     onBuild?: (build: LiveBuild, changed: string[]) => void;
   } = {},
@@ -38,7 +41,8 @@ export function liveProject(
   const run = async (): Promise<LiveBuild> => {
     const [scan, context] = await Promise.all([scanProject(project), scanContext(project)]);
     const taken = (await options.taken?.()) ?? new Set<string>();
-    return indexLive(scan, { taken, pages: context.pages });
+    const examples = (await options.examples?.()) ?? [];
+    return indexLive(scan, { taken, pages: context.pages, examples });
   };
 
   const self: LiveProject = {

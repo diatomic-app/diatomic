@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
+import { EXAMPLES_DIR, loadExamples } from "./examples.js";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
 import type { LiveBuild } from "./live/build.js";
@@ -75,6 +76,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const live: LiveProject | undefined = projectRoot
     ? liveProject(projectRoot, {
         host: host === "0.0.0.0" ? "127.0.0.1" : host,
+        examples: () => loadExamples(options.root),
         taken: async () =>
           new Set(
             (await loadWorkspace(options.root)).components.flatMap((c) =>
@@ -220,6 +222,9 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
       void slugsFor(files).then((slugs) => {
         if (slugs.length) emit("changed", { slugs });
       });
+      // Examples files are per-component, not slugs; refresh all frames.
+      const examplesTouched = [...touched].filter((f) => new RegExp(`^${EXAMPLES_DIR}/`).test(f));
+      if (examplesTouched.length) emit("changed", { slugs: [] });
     }, 80);
   });
 

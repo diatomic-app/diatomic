@@ -4,7 +4,7 @@
  * ErrorBoundary, and reports to the canvas (frame-core).
  */
 
-import { startReporting } from "./frame-core.js";
+import { type FrameExample, startReporting } from "./frame-core.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: Solid comes from the project, untyped here.
 type AnySolid = any;
@@ -16,6 +16,8 @@ export interface SolidMountConfig {
   stories?: Record<string, unknown>;
   label: string;
   page?: boolean;
+  /** Saved example data: rendered instead of the guessed variants (or the page's props). */
+  examples?: FrameExample[];
 }
 
 interface Example {
@@ -69,7 +71,8 @@ export function mountSolid(
     const page = el("div", "dt-page");
     root.replaceChildren(page);
     const Page = config.module?.default;
-    if (Page) show(page, config.label, () => createComponent(Page, {}));
+    const pageProps = config.examples?.[0]?.props ?? {};
+    if (Page) show(page, config.label, () => createComponent(Page, pageProps));
     else page.append(el("pre", "dt-error", "This page has no default export"));
     startReporting(root, errors);
     return;
@@ -77,7 +80,18 @@ export function mountSolid(
 
   const examples: Example[] = [];
   let problem = "";
-  if (config.stories) {
+  const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
+  if (config.examples?.length && exampleComponent) {
+    for (const ex of config.examples)
+      examples.push({
+        title: ex.name,
+        view: () =>
+          createComponent(exampleComponent, {
+            children: ex.children ?? config.label,
+            ...(ex.props ?? {}),
+          }),
+      });
+  } else if (config.stories) {
     const meta = (config.stories.default ?? {}) as AnySolid;
     for (const [key, value] of Object.entries(config.stories)) {
       if (key === "default" || key === "__namedExportsOrder") continue;

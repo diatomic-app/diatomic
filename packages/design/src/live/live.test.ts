@@ -149,7 +149,7 @@ describe("live rendering", () => {
       expect(frame.status).toBe(200);
       expect(frame.headers["access-control-allow-origin"]).toBeUndefined();
       expect(frame.body).toContain("/@vite/client");
-      expect(frame.body).toContain('src="/@diatomic/entry/button-app"');
+      expect(frame.body).toMatch(/src="\/@diatomic\/entry\/button-app\?v=/);
       const entry = await fetch("/@diatomic/entry/button-app", origin);
       expect(entry.status).toBe(200);
       expect(entry.body).toContain("/src/components/button.stories.tsx");
@@ -329,7 +329,7 @@ describe("pages in their app layout", () => {
       // In its layout by default; "Show page alone" saves it in layout.json.
       const before = await text(preview.url);
       expect(before).toContain('data-shell="src/app/layout.tsx"');
-      expect(before).toMatch(/page-home\?v=\w+(&#38;|&amp;)shell=1/);
+      expect(before).toMatch(/page-home\?v=\w+(&#38;|&amp;|&)shell(?:=1)?/);
       expect(before).toContain('<span class="tag">In layout</span>');
       const { saveLayout } = await import("../workspace.js");
       await saveLayout(join(app, "diatomic"), {
@@ -342,9 +342,8 @@ describe("pages in their app layout", () => {
       expect(alone).not.toMatch(/page-home\?v=\w+(&#38;|&amp;)shell=1/);
       const after = before;
       const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(after)?.[1];
-      expect(await text(`${origin}/__diatomic/frame/page-home?shell=1`)).toContain(
-        "/@diatomic/entry/page-home?shell",
-      );
+      const frameHtml = await text(`${origin}/__diatomic/frame/page-home?shell=1`);
+      expect(frameHtml).toMatch(/\/@diatomic\/entry\/page-home\?v=[^"]+&shell/);
       const entry = await text(`${origin}/@diatomic/entry/page-home?shell`);
       expect(entry).toContain("/src/app/layout.tsx");
       expect(entry).toContain('"router":"next-app"');

@@ -8,7 +8,12 @@
  * runtime share one copy. Reporting to the canvas is shared with every framework (frame-core).
  */
 
-import { type ShellModule, shellFallback, startReporting } from "./frame-core.js";
+import {
+  type FrameExample,
+  type ShellModule,
+  shellFallback,
+  startReporting,
+} from "./frame-core.js";
 
 // The few React shapes the runtime uses, kept loose so any React 17+ works.
 // biome-ignore lint/suspicious/noExplicitAny: React comes from the project, untyped here.
@@ -33,6 +38,8 @@ export interface MountConfig {
   shell?: ShellModule;
   /** Which router the page belongs to: pages/_app takes the page as `Component`. */
   router?: string;
+  /** Saved example data: rendered instead of the guessed variants (or the page's props). */
+  examples?: FrameExample[];
 }
 
 interface Example {
@@ -153,20 +160,21 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
   let problem = "";
   if (config.page) {
     const Page = config.module?.default;
+    const pageProps = config.examples?.[0]?.props ?? {};
     const Shell = config.shell && !config.shell.__failed ? config.shell.default : undefined;
     if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
     // In its layout first; the Boundary retries the page alone if the layout throws.
     const inShell = () =>
       config.router === "next-pages"
-        ? React.createElement(Shell, { Component: Page, pageProps: {} })
-        : React.createElement(Shell, null, React.createElement(Page));
+        ? React.createElement(Shell, { Component: Page, pageProps })
+        : React.createElement(Shell, null, React.createElement(Page, pageProps));
     const content =
       typeof Page === "function"
         ? React.createElement(Boundary, {
             example: {
               title: config.label,
               render: (withShell: boolean) =>
-                withShell && Shell ? inShell() : React.createElement(Page),
+                withShell && Shell ? inShell() : React.createElement(Page, pageProps),
             },
             title: config.label,
             shell: Boolean(Shell),
@@ -177,7 +185,18 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
     startReporting(root, errors, notes);
     return;
   }
-  if (config.stories) {
+  const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
+  if (config.examples?.length && exampleComponent) {
+    examples = config.examples.map((ex) => ({
+      title: ex.name,
+      render: (withChildren: boolean) =>
+        React.createElement(
+          exampleComponent,
+          ex.props ?? {},
+          withChildren ? (ex.children ?? config.label) : undefined,
+        ),
+    }));
+  } else if (config.stories) {
     examples = examplesFromStories(React, config.stories, config.label);
   } else {
     const component = config.module?.[config.name ?? ""] ?? config.module?.default;

@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Solid 1 and Preact 10+ components render live, with hot reload. Preact runs through `preact/compat`. A project renders one JSX framework (React, Solid or Preact: the one most of its components use); components of another say so instead of breaking.
 - Buttons take `shape`: `rounded` (the theme radius, default) or `pill`.
 
+- Agent can now save mock data for any component or page with `component_examples_save`; saved to `diatomic/examples/<component>.json`, rendered instead of guessed variants, and supports props, children, and page route params/query.
+
 ### Changed
 
 - A frame whose page can't be made (a broken PostCSS setup, say) shows the error instead of stopping the preview.

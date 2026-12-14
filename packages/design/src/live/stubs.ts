@@ -21,15 +21,17 @@ export default Image;`,
   "next/head": "export default function Head() { return null; }",
   "next/navigation": `const router = { push() {}, replace() {}, back() {}, forward() {}, refresh() {}, prefetch() {} };
 export const useRouter = () => router;
-export const usePathname = () => "/";
-export const useSearchParams = () => new URLSearchParams();
-export const useParams = () => ({});
+const at = () => globalThis.__diatomicRoute || {};
+export const usePathname = () => at().path || "/";
+export const useSearchParams = () => new URLSearchParams(at().query || {});
+export const useParams = () => at().params || {};
 export const useSelectedLayoutSegment = () => null;
 export const useSelectedLayoutSegments = () => [];
 export function redirect(to) { throw new Error("redirect(" + to + ") runs on the server; the preview can't follow it."); }
 export const permanentRedirect = redirect;
 export function notFound() { throw new Error("notFound() runs on the server; the preview can't follow it."); }`,
-  "next/router": `const router = { pathname: "/", route: "/", asPath: "/", query: {}, isReady: true,
+  "next/router": `const at = globalThis.__diatomicRoute || {};
+const router = { pathname: at.path || "/", route: at.path || "/", asPath: at.path || "/", query: { ...(at.query || {}), ...(at.params || {}) }, isReady: true,
   push: async () => true, replace: async () => true, back() {}, reload() {}, prefetch: async () => {},
   events: { on() {}, off() {}, emit() {} } };
 export const useRouter = () => router;
@@ -38,7 +40,8 @@ export default router;`,
 
 const NUXT_IMPORTS = `export * from "vue";
 import { ref } from "vue";
-const route = { path: "/", fullPath: "/", params: {}, query: {}, hash: "", name: "index", meta: {} };
+const at = globalThis.__diatomicRoute || {};
+const route = { path: at.path || "/", fullPath: at.path || "/", params: at.params || {}, query: at.query || {}, hash: "", name: "index", meta: {} };
 export const useRoute = () => route;
 export const useRouter = () => ({ push: async () => {}, replace: async () => {}, back() {}, go() {}, currentRoute: ref(route) });
 export const navigateTo = async () => {};
@@ -62,7 +65,7 @@ export async function $fetch() { throw new Error("$fetch calls your server; the 
 
 const NUXT: Record<string, string> = { "#imports": NUXT_IMPORTS, "#app": NUXT_IMPORTS };
 
-const KIT_PAGE = `{ url: new URL(location.origin + "/"), params: {}, route: { id: "/" }, status: 200, error: null, data: {}, form: null, state: {} }`;
+const KIT_PAGE = `(() => { const at = globalThis.__diatomicRoute || {}; const url = new URL(location.origin + (at.path || "/")); for (const [k, v] of Object.entries(at.query || {})) url.searchParams.set(k, v); return { url, params: at.params || {}, route: { id: at.path || "/" }, status: 200, error: null, data: {}, form: null, state: {} }; })()`;
 
 const SVELTEKIT: Record<string, string> = {
   "$app/navigation": `export async function goto() {}

@@ -30,6 +30,8 @@ export interface EntryContext {
   css: string[];
   /** URL of the app layout to render a page in, when the frame asks for it. */
   shell?: string;
+  /** Where the stubbed routers say the frame is (the first example's route). */
+  route?: Record<string, unknown>;
 }
 
 export interface LiveAdapter {
@@ -59,6 +61,8 @@ function loadAndMount(ctx: EntryContext, mount: string): string {
   return [
     ...ctx.css.map((url) => `import ${j(url)};`),
     `import { failed } from ${j(ctx.module("frame-core"))};`,
+    // Before the component loads: the stubbed routers read it.
+    `globalThis.__diatomicRoute = ${j(ctx.route ?? {})};`,
     `Promise.all([import(${j(ctx.target)}), ${shell}]).then(`,
     `  ([target, shell]) => ${mount}({ ...${j(ctx.config)}, ${key}: target, ...(shell ? { shell } : {}) }),`,
     `  (error) => failed(error, ${j(ctx.target)}),`,

@@ -5,7 +5,12 @@
  * auto-imported components and stand-ins for Nuxt's own (NuxtLink, ClientOnly, NuxtImg).
  */
 
-import { type ShellModule, shellFallback, startReporting } from "./frame-core.js";
+import {
+  type FrameExample,
+  type ShellModule,
+  shellFallback,
+  startReporting,
+} from "./frame-core.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: Vue comes from the project, untyped here.
 type AnyVue = any;
@@ -17,6 +22,8 @@ export interface VueMountConfig {
   stories?: Record<string, unknown>;
   label: string;
   page?: boolean;
+  /** Saved example data: rendered instead of the guessed variants (or the page's props). */
+  examples?: FrameExample[];
   /** The app's shell (App.vue, app.vue) to render the page in. */
   shell?: ShellModule;
   /** The project's vue-router, when it has one: frames get an in-memory router at "/". */
@@ -49,12 +56,24 @@ export function nuxtName(path: string): string {
 }
 
 /** A router that stays at "/" and matches any path, so useRoute() and $route work alone. */
-function memoryRouter(VueRouter: AnyVue, page?: unknown): AnyVue {
+function memoryRouter(VueRouter: AnyVue, page?: unknown, route?: FrameExample["route"]): AnyVue {
   const blank = { render: () => null };
-  return VueRouter.createRouter({
-    history: VueRouter.createMemoryHistory(),
-    routes: [{ path: "/:pathMatch(.*)*", name: "preview", component: page ?? blank }],
-  });
+  const routes = [{ path: "/:pathMatch(.*)*", name: "preview", component: page ?? blank }];
+  // Example params: a route whose pattern turns the example's path back into them
+  // ("/album/vancouver" with { album: "vancouver" } is "/album/:album").
+  if (route?.path && route.params) {
+    let pattern = route.path;
+    for (const [key, value] of Object.entries(route.params))
+      pattern = pattern.replace(`/${value}`, `/:${key}`);
+    routes.unshift({ path: pattern, name: "example", component: page ?? blank });
+  }
+  return VueRouter.createRouter({ history: VueRouter.createMemoryHistory(), routes });
+}
+
+/** Where an example puts the router, with its query string. */
+function examplePath(route?: FrameExample["route"]): string {
+  const query = new URLSearchParams(route?.query ?? {}).toString();
+  return (route?.path ?? "/") + (query ? `?${query}` : "");
 }
 
 export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<void> {
@@ -83,12 +102,21 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
     },
   });
   const Page = config.page ? config.module?.default : undefined;
+  const pageProps = config.examples?.[0]?.props ?? {};
   const Shell = config.shell && !config.shell.__failed ? config.shell.default : undefined;
   if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
 
   const examples: Example[] = [];
   let problem = "";
-  if (config.stories) {
+  const exampleComponent = config.module?.default;
+  if (config.examples?.length && exampleComponent && !config.page) {
+    for (const ex of config.examples)
+      examples.push({
+        title: ex.name,
+        render: () =>
+          h(exampleComponent, ex.props ?? {}, { default: () => ex.children ?? config.label }),
+      });
+  } else if (config.stories) {
     const meta = (config.stories.default ?? {}) as AnyVue;
     for (const [key, value] of Object.entries(config.stories)) {
       if (key === "default" || key === "__namedExportsOrder") continue;
@@ -144,8 +172,10 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
           "div",
           { class: "dt-page" },
           Shell
-            ? h(Boundary, { title: config.label, fallback: () => h(Page) }, () => h(Shell))
-            : h(Boundary, { title: config.label }, () => h(Page)),
+            ? h(Boundary, { title: config.label, fallback: () => h(Page, pageProps) }, () =>
+                h(Shell),
+              )
+            : h(Boundary, { title: config.label }, () => h(Page, pageProps)),
         );
       }
       if (problem) return h("div", { class: "dt-grid" }, h("pre", { class: "dt-error" }, problem));
@@ -176,17 +206,18 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
     app.component("ClientOnly", (_p: unknown, { slots }: AnyVue) => slots.default?.());
     app.component("NuxtImg", (_p: unknown, { attrs }: AnyVue) => h("img", attrs));
     // In app.vue, the page goes where Nuxt puts it.
-    app.component("NuxtPage", () => (Page ? h(Page) : null));
+    app.component("NuxtPage", () => (Page ? h(Page, pageProps) : null));
     app.component("NuxtLayout", (_p: unknown, { slots }: AnyVue) => slots.default?.());
     for (const [path, load] of Object.entries(config.components ?? {}))
       app.component(nuxtName(path), defineAsyncComponent(load));
   }
   if (config.router) {
     // In App.vue, the page is what <RouterView> shows.
-    const router = memoryRouter(config.router, Shell ? Page : undefined);
+    const route = config.examples?.[0]?.route;
+    const router = memoryRouter(config.router, Shell ? Page : undefined, route);
     app.use(router);
     try {
-      await router.push("/");
+      await router.push(examplePath(route));
       await router.isReady();
     } catch (error) {
       errors.push(`Router: ${(error as Error).message}`);

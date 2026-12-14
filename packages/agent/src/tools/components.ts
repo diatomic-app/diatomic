@@ -5,6 +5,7 @@ import {
   checkComponent,
   describeContext,
   describeScan,
+  type ExampleSet,
   exportComponentCss,
   exportCssVariables,
   exportDtcg,
@@ -14,6 +15,7 @@ import {
   normalizeSpec,
   renderInstance,
   saveComponent,
+  saveExamples,
   saveTheme,
   scanContext,
   scanProject,
@@ -34,6 +36,12 @@ export interface DesignToolOptions {
   projectRoot?: string;
   /** Called after a tool changes the workspace, e.g. to start the preview the first time. */
   onWorkspaceChange?: () => Promise<void> | void;
+}
+
+function slugify(file: string, component?: string): string {
+  const base = file.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const extra = component ? `--${component.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "";
+  return (base + extra).replace(/(^-+|-+$)/g, "");
 }
 
 const READ_ONLY = {
@@ -272,6 +280,47 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
           return json(
             { saved: path, component: spec.slug, findings },
             previewLine(options, spec.slug),
+          );
+        },
+      } as AgentTool<never>,
+      {
+        name: "component_examples_save",
+        label: "Save component examples",
+        description:
+          "Save mock props, children, and route for a component so the live preview can render it with real-looking data. Pass the component file (e.g. src/components/Card.vue), an optional named export, and a list of examples. Each example needs a name and optionally props (object), children (string), and route (path, params, query) for pages. An empty list removes saved examples. Saved to diatomic/examples/<component>.json and updates the preview.",
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: {
+            file: {
+              type: "string",
+              description:
+                "Component file, relative to the project root (e.g. src/components/Card.vue).",
+            },
+            component: {
+              type: "string",
+              description: "Named export, if the component isn't the file's default export.",
+            },
+            examples: {
+              type: "array",
+              description:
+                "Mock examples. Each needs a name and optionally props (object), children (string), and route (path, params, query) for pages.",
+            },
+          },
+          required: ["file", "examples"],
+          additionalProperties: false,
+        },
+        async execute(_id, args: { file: string; component?: string; examples: unknown[] }) {
+          const { set, path, removed } = await saveExamples(root, {
+            file: args.file,
+            component: args.component,
+            examples: args.examples,
+          });
+          await options.onWorkspaceChange?.();
+          return json(
+            { saved: path, removed, component: set.file, examples: set.examples.length },
+            previewLine(options, slugify(set.file, set.component)),
           );
         },
       } as AgentTool<never>,

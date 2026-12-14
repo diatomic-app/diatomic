@@ -7,6 +7,13 @@ export {
   pageOf,
   scanContext,
 } from "./context.js";
+export {
+  type ComponentExample,
+  type ExampleSet,
+  loadExamples,
+  normalizeExamples,
+  saveExamples,
+} from "./examples.js";
 export { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 export {
   ADAPTERS,

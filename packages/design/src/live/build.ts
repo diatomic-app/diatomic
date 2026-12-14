@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import type { ProjectPage } from "../context.js";
+import type { ComponentExample, ExampleSet } from "../examples.js";
 import { ADAPTERS, type Framework, frameworkDetector } from "../frameworks.js";
 import type { FoundComponent, ProjectScan } from "../infer.js";
 import { slugify } from "../spec.js";
@@ -50,6 +51,8 @@ export interface LiveComponent {
   router?: ProjectPage["router"];
   /** For a page: the app layout or shell it can render inside, relative to the project. */
   shell?: string;
+  /** Saved example data (diatomic/examples/) to render it with. */
+  examples?: ComponentExample[];
   /** The framework that renders it. */
   framework: Framework;
   /** Why it can't be rendered, if it can't. */
@@ -310,7 +313,7 @@ export function unsupported(project: string, framework: Framework): string | und
 /** What to render. Never throws: a component that can't render gets an error instead. */
 export async function indexLive(
   scan: ProjectScan,
-  options: { taken?: Set<string>; pages?: ProjectPage[] } = {},
+  options: { taken?: Set<string>; pages?: ProjectPage[]; examples?: ExampleSet[] } = {},
 ): Promise<LiveBuild> {
   const project = scan.root;
   // Pages render with their own framework, so only the live ones (a Solid route isn't React).
@@ -324,6 +327,10 @@ export async function indexLive(
   for (const c of components) {
     const shell = c.route ? shellFor(project, c.framework, c.router) : undefined;
     if (shell) c.shell = shell;
+    const set = options.examples?.find(
+      (s) => s.file === c.file && (!s.component || s.component === c.name),
+    );
+    if (set?.examples.length) c.examples = set.examples;
   }
   const jsx = jsxFrameworkOf(components);
   for (const c of components) {
@@ -345,7 +352,7 @@ export async function indexLive(
   const styles = await globalStyles(project, cssEntry);
   const version = hash(
     JSON.stringify([
-      components.map((c) => [c.slug, c.file, c.stories, c.props, c.error, c.shell]),
+      components.map((c) => [c.slug, c.file, c.stories, c.props, c.error, c.shell, c.examples]),
       styles,
     ]),
   );

@@ -96,9 +96,13 @@ function entryFor(
     target: urlOf(project, c.stories ?? c.file),
     stories: Boolean(c.stories),
     ...(inShell && c.shell ? { shell: urlOf(project, c.shell) } : {}),
-    config: c.route
-      ? { name: "default", props: {}, label: c.route, page: true, router: c.router }
-      : { name: c.name, props: c.props, label: humanize(c.name) },
+    ...(c.examples?.[0]?.route ? { route: { ...c.examples[0].route } } : {}),
+    config: {
+      ...(c.route
+        ? { name: "default", props: {}, label: c.route, page: true, router: c.router }
+        : { name: c.name, props: c.props, label: humanize(c.name) }),
+      ...(c.examples ? { examples: c.examples } : {}),
+    },
     css: build.styles.map((s) => {
       const [file, query] = s.split("?");
       return urlOf(project, file as string) + (query ? `?${query}` : "");
@@ -133,11 +137,13 @@ function framesPlugin(
     },
     async load(id) {
       if (!id.startsWith(`\0${ENTRY}`)) return undefined;
-      const [slug, query] = id.slice(ENTRY.length + 1).split("?");
+      const [slug, query = ""] = id.slice(ENTRY.length + 1).split("?");
+      // The entry's address carries the index version, so a changed index is a fresh module.
+      const inShell = new URLSearchParams(query).has("shell");
       const build = await index();
       const c = build.components.find((x) => x.slug === slug);
       return (
-        (c && entryFor(info, c, build, query === "shell")) ??
+        (c && entryFor(info, c, build, inShell)) ??
         `throw new Error(${JSON.stringify(`No frame ${slug}`)});`
       );
     },
@@ -170,8 +176,8 @@ function framesPlugin(
             return;
           }
           // ?shell=1: render the page inside the app's layout (the canvas's "Show in app layout").
-          const shell = /[?&]shell=1\b/.test(req.url ?? "") && c.shell ? "?shell" : "";
-          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}${shell}"></script></body></html>`;
+          const shell = /[?&]shell=1\b/.test(req.url ?? "") && c.shell ? "&shell" : "";
+          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="${ENTRY}${c.slug}?v=${build.version}${shell}"></script></body></html>`;
           // The frame's own style goes in after Vite, so it never runs the project's PostCSS.
           const out = await server.transformIndexHtml(req.url ?? "/", html);
           res.end(out.replace("</head>", `<style>${FRAME_STYLE}</style></head>`));

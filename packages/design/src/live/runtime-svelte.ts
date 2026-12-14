@@ -4,7 +4,12 @@
  * and reports to the canvas (frame-core).
  */
 
-import { type ShellModule, shellFallback, startReporting } from "./frame-core.js";
+import {
+  type FrameExample,
+  type ShellModule,
+  shellFallback,
+  startReporting,
+} from "./frame-core.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: Svelte comes from the project, untyped here.
 type AnySvelte = any;
@@ -16,6 +21,8 @@ export interface SvelteMountConfig {
   stories?: Record<string, unknown>;
   label: string;
   page?: boolean;
+  /** Saved example data: rendered instead of the guessed variants (or the page's props). */
+  examples?: FrameExample[];
   /** The app's root +layout.svelte to render the page in. */
   shell?: ShellModule;
 }
@@ -60,7 +67,13 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
     const page = el("div", "dt-page");
     root.replaceChildren(page);
     const Page = config.module?.default;
-    const props = { data: {}, form: null, params: {} };
+    const first = config.examples?.[0];
+    const props = {
+      data: {},
+      form: null,
+      params: first?.route?.params ?? {},
+      ...(first?.props ?? {}),
+    };
     const notes: string[] = [];
     const Layout = config.shell && !config.shell.__failed ? config.shell.default : undefined;
     if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
@@ -87,7 +100,15 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
 
   const examples: Example[] = [];
   let problem = "";
-  if (config.stories) {
+  const exampleComponent = config.module?.default;
+  if (config.examples?.length && exampleComponent) {
+    for (const ex of config.examples)
+      examples.push({
+        title: ex.name,
+        component: exampleComponent,
+        props: { children: text(ex.children ?? config.label), ...(ex.props ?? {}) },
+      });
+  } else if (config.stories) {
     const meta = (config.stories.default ?? {}) as AnySvelte;
     for (const [key, value] of Object.entries(config.stories)) {
       if (key === "default" || key === "__namedExportsOrder") continue;

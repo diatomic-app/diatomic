@@ -110,6 +110,14 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   new ResizeObserver(later).observe(root);
 }
 
+/** Example data the agent or a person saved for a component (diatomic/examples/). */
+export interface FrameExample {
+  name: string;
+  props?: Record<string, unknown>;
+  children?: string;
+  route?: { path?: string; params?: Record<string, string>; query?: Record<string, string> };
+}
+
 /** A page's app layout, as the frame got it: its module, or why it didn't load. */
 export type ShellModule = Record<string, unknown> & { __failed?: string };
 
