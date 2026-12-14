@@ -40,7 +40,7 @@ Packages live in `packages/`, each published under the `@diatomic-app` npm scope
 
 Diatomic is on `0.x`. Until 1.0, minor versions may break experimental APIs; every break is listed in [CHANGELOG.md](CHANGELOG.md). The APIs listed as **stable** on [Stability](https://doc.diatomic.app/stability) follow semver even before 1.0: a breaking change to one needs a major version, or for the spec format a new `specVersion` with a migration.
 
-Releases use [Changesets](https://github.com/changesets/changesets). All `@diatomic-app/*` packages share one version. `pnpm version-packages` applies the pending changesets and writes each package's `CHANGELOG.md`; `pnpm release` publishes.
+Releases use [Changesets](https://github.com/changesets/changesets). All `@diatomic-app/*` packages share one version. `pnpm version-packages` applies the pending changesets and writes each package's `CHANGELOG.md`; `pnpm release` publishes. After a release, `node scripts/homebrew-formula.mjs` writes the Homebrew formula for the new version to `packaging/homebrew/diatomic.rb`; copy it to `Formula/diatomic.rb` in the `diatomic-app/homebrew-tap` repository.
 
 ## Extensions and third-party code
 

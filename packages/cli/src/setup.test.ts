@@ -41,7 +41,13 @@ describe("diatomic setup", () => {
   });
 
   it("starts npm's copy, or this build when run from a clone", () => {
-    expect(serverCommand("/home/a/.npm/_npx/1/node_modules/.bin/diatomic")[0]).toBe("npx");
+    expect(serverCommand("/home/a/.npm/_npx/1/node_modules/.bin/diatomic", "")[0]).toBe("npx");
+    expect(
+      serverCommand(
+        "/home/a/.diatomic/cli/lib/node_modules/@diatomic-app/cli/dist/main.js",
+        "/home/a/.diatomic/bin/diatomic",
+      ),
+    ).toEqual(["/home/a/.diatomic/bin/diatomic", "mcp"]);
     expect(serverCommand("/usr/lib/node_modules/@diatomic-app/cli/dist/main.js")[0]).toBe("npx");
     expect(serverCommand("/src/diatomic/packages/cli/dist/main.js")).toEqual([
       "node",

@@ -12,8 +12,21 @@
 </ul>
 
 <h2>Install</h2>
-<p>You need <a href="https://nodejs.org">Node.js</a> 22 or newer.</p>
+<p>With <a href="https://nodejs.org">Node.js</a> 22 or newer:</p>
 <pre><code>npm install -g @diatomic-app/cli</code></pre>
+<p>
+  Without Node.js, the installer brings its own. It installs everything into
+  <code>~/.diatomic</code> without admin rights, checks the Node.js download's checksum, and tells
+  you how to add <code>diatomic</code> to your PATH:
+</p>
+<pre><code>curl -fsSL https://diatomic.app/install.sh | sh</code></pre>
+<p>On Windows, in PowerShell:</p>
+<pre><code>powershell -ExecutionPolicy ByPass -c "irm https://diatomic.app/install.ps1 | iex"</code></pre>
+<p>
+  To read the script first, open <a href="https://diatomic.app/install.sh">install.sh</a>; its
+  SHA-256 is at <a href="https://diatomic.app/install.sh.sha256">install.sh.sha256</a>. To uninstall,
+  delete <code>~/.diatomic</code> (<code>%LOCALAPPDATA%\diatomic</code> on Windows).
+</p>
 <p>Or run it once without installing:</p>
 <pre><code>npx @diatomic-app/cli</code></pre>
 <p>Check that it worked:</p>

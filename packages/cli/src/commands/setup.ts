@@ -19,10 +19,16 @@ export type AgentName = (typeof AGENTS)[number];
 export const SERVER_COMMAND = ["npx", "-y", "@diatomic-app/cli", "mcp"] as const;
 
 /**
- * The command for this copy of Diatomic: npx when it came from npm, else this build (run from a
- * clone), so a development build is what the agent starts.
+ * The command for this copy of Diatomic: the installer's own `diatomic` command when it was
+ * installed with install.sh or Homebrew (which may bring a Node.js that isn't on the PATH, so
+ * npx wouldn't be found), npx when it came from npm, else this build (run from a clone), so a
+ * development build is what the agent starts.
  */
-export function serverCommand(script = process.argv[1] ?? ""): string[] {
+export function serverCommand(
+  script = process.argv[1] ?? "",
+  launcher = process.env.DIATOMIC_LAUNCHER,
+): string[] {
+  if (launcher) return [launcher, "mcp"];
   if (!script || /[\\/]node_modules[\\/]|[\\/]_npx[\\/]/.test(script)) return [...SERVER_COMMAND];
   return ["node", script, "mcp"];
 }
