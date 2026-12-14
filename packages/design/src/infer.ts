@@ -501,6 +501,22 @@ function variantGroups(text: string): VariantGroup[] {
     });
   }
 
+  // Vue's Options API and runtime props: variant: { validator: (v) => ["a", "b"].includes(v) }
+  // and variant: { type: String as PropType<"a" | "b"> }.
+  for (const m of text.matchAll(
+    /\b([A-Za-z_]\w*)\s*:\s*\{[^{}]*?(?:validator\s*(?::\s*)?(?:\(\s*\w+\s*\)|\w+)\s*(?:=>|\)\s*\{\s*return)\s*\[([^\]]*)\]\s*\.includes|PropType<\s*((?:["'][\w-]+["']\s*\|?\s*)+)>)/g,
+  )) {
+    const prop = m[1] as string;
+    if (!VARIANT_PROP.test(prop)) continue;
+    const props: Record<string, string[]> = {};
+    addProps(
+      props,
+      prop,
+      [...((m[2] ?? m[3]) as string).matchAll(/["']([\w-]+)["']/g)].map((v) => v[1] as string),
+    );
+    groups.push({ props });
+  }
+
   // TypeScript string unions: variant?: "primary" | "secondary", owned by the Props type around it.
   const propsBlocks: { owner: string; start: number; end: number }[] = [];
   for (const m of text.matchAll(/\b(?:interface|type)\s+([A-Z]\w*?)Props\b[^{]*\{/g)) {

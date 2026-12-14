@@ -55,6 +55,24 @@ describe("Vue and Nuxt", () => {
     expect(nuxtName("/app/components/form/text-input/index.vue")).toBe("FormTextInput");
   });
 
+  it("reads Options API and PropType variants", async () => {
+    const root = await mkdtemp(join(tmpdir(), "diatomic-vue-props-"));
+    await writeFile(
+      join(root, "Tag.vue"),
+      `<script>
+import type { PropType } from "vue";
+export default {
+  props: {
+    tone: { type: String, validator: (v) => ["info", "warn"].includes(v) },
+    size: { type: String as PropType<"sm" | "lg">, default: "sm" },
+  },
+};
+</script><template><span><slot /></span></template>`,
+    );
+    const [tag] = (await scanProject(root)).components;
+    expect(tag?.props).toEqual({ tone: ["info", "warn"], size: ["sm", "lg"] });
+  });
+
   it("indexes Vue components with their props, and Nuxt pages", async () => {
     const root = await nuxtProject();
     const scan = await scanProject(root);
