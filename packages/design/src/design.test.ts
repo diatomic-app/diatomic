@@ -6,7 +6,7 @@ import { checkComponent, round } from "./a11y.js";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
 import { startPreview } from "./preview.js";
-import { normalizeSpec } from "./spec.js";
+import { normalizeSpec, SPEC_VERSION } from "./spec.js";
 import { tokensFor } from "./theme.js";
 import { initWorkspace, loadWorkspace, saveComponent, saveTheme } from "./workspace.js";
 
@@ -133,5 +133,25 @@ describe("focus states", () => {
       const css = exportComponentCss(normalizeSpec({ name: kind, kind, label: "X" }), tokens);
       expect(css).toMatch(/:focus-visible \{[^}]*outline: 2px solid/);
     }
+  });
+});
+
+describe("spec versions", () => {
+  it("fills in the current version and reads specs saved without one", () => {
+    expect(normalizeSpec({ name: "A", kind: "badge", label: "New" }).specVersion).toBe(
+      SPEC_VERSION,
+    );
+    expect(
+      normalizeSpec({ specVersion: 1, name: "A", kind: "badge", label: "New" }).specVersion,
+    ).toBe(SPEC_VERSION);
+  });
+
+  it("refuses a spec from a newer Diatomic, and a bad version", () => {
+    expect(() =>
+      normalizeSpec({ specVersion: SPEC_VERSION + 1, name: "A", kind: "badge", label: "New" }),
+    ).toThrow(/newer Diatomic/);
+    expect(() =>
+      normalizeSpec({ specVersion: "1", name: "A", kind: "badge", label: "New" }),
+    ).toThrow(/whole number/);
   });
 });

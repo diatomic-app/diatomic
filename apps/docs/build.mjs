@@ -15,6 +15,7 @@ export const pages = [
   { slug: "preview", file: "preview.html", title: "Live preview" },
   { slug: "import", file: "import.html", title: "Your design system" },
   { slug: "tools", file: "tools.html", title: "Tools" },
+  { slug: "stability", file: "stability.html", title: "Stability" },
 ];
 
 const layout = readFileSync(join(here, "layout.html"), "utf8");

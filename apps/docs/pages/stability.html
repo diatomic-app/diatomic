@@ -1,0 +1,39 @@
+<h1>Stability</h1>
+<p class="lede">
+  Diatomic is on <code>0.x</code>, but the parts that other tools and your saved files depend on
+  are stable from now on. Everything else may still change in a minor release.
+</p>
+
+<h2>Stable</h2>
+<p>
+  These follow semantic versioning even before 1.0. A breaking change to one needs a major version,
+  or for a file format a new format version with an automatic migration. Additions (a new optional
+  field, a new tool) are not breaking.
+</p>
+<table>
+  <thead><tr><th>Surface</th><th>What is promised</th></tr></thead>
+  <tbody>
+    <tr><td>Component spec format</td><td><code>diatomic/components/*.json</code>. Every saved spec carries <code>specVersion</code> (now <code>1</code>). Older specs are migrated when read. A spec from a newer Diatomic is refused with a message to update, never misread.</td></tr>
+    <tr><td>Token export</td><td><code>design_export</code> and the Export button: <code>tokens.json</code> in the <a href="https://www.designtokens.org/">DTCG</a> format, and <code>tokens.css</code> custom properties. Token names don't change.</td></tr>
+    <tr><td>MCP tool names and arguments</td><td>The tools listed under <a href="/tools">Tools</a>, their names and their existing arguments. Results may gain fields.</td></tr>
+    <tr><td>Workspace files</td><td><code>diatomic/theme.json</code>, <code>diatomic/examples/*.json</code>, <code>diatomic/comments.json</code> and <code>diatomic/layout.json</code> keep reading in newer versions.</td></tr>
+    <tr><td>CLI commands</td><td><code>diatomic</code>, <code>preview</code>, <code>import</code>, <code>mcp</code>, <code>setup</code>, <code>doctor</code>, <code>login</code> and <code>logout</code>, and the options on <a href="/cli">CLI</a>.</td></tr>
+  </tbody>
+</table>
+
+<h2>Experimental</h2>
+<p>These may change in any minor release. Each change is listed in the changelog.</p>
+<ul>
+  <li>The JavaScript APIs of <code>@diatomic-app/design</code> and <code>@diatomic-app/agent</code> (functions, types and their options).</li>
+  <li>The live preview's interface, its URLs and the frame wrapper conventions (<code>diatomic/preview.tsx</code>).</li>
+  <li>The text of tool results, which is written for models to read.</li>
+  <li><code>diatomic mcp --http</code> and anything served over HTTP.</li>
+  <li>The agent's own chat interface and its default model.</li>
+</ul>
+
+<h2>Changelog</h2>
+<p>
+  Every pull request that changes a package adds a changeset, and each release writes the
+  changelog from them. All <code>@diatomic-app/*</code> packages share one version, so the
+  versions you install always match.
+</p>
