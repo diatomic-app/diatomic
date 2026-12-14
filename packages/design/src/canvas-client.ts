@@ -65,6 +65,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (n) {
       const app = allFrames().filter((f) => f.classList.contains("app"));
       n.textContent = data.showAll ? "All " + app.length + " shown" : app.filter(isShown).length + " of " + app.length + " shown";
+      // One link: show everything, or go back to only the selected frame.
+      const t = $("#open-toggle");
+      const all = data.showAll || app.every(isShown);
+      if (t) { t.dataset.action = all ? "show-selected" : "show-all"; t.textContent = all ? "Only selected" : "Show all"; }
     }
   }
   function openFrames(slugs) {

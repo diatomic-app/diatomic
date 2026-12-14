@@ -354,7 +354,7 @@ export function contrastProblems(root: HTMLElement): string[] {
     const need = large ? 3 : 4.5;
     if (ratio < need)
       out.push(
-        `Text "${node.textContent.trim().slice(0, 24)}" has contrast ${ratio.toFixed(2)}:1 (needs ${need}:1)`,
+        `Text "${node.textContent.trim().slice(0, 24)}" has contrast ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1 (needs ${need}:1)`,
       );
   }
   return out;

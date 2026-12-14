@@ -23,7 +23,8 @@ export interface Finding {
   required?: number;
 }
 
-const round = (n: number) => Math.round(n * 100) / 100;
+// Rounded down, so a ratio just under the minimum never reads as meeting it (4.497 is 4.49, not 4.5).
+export const round = (n: number) => Math.floor(n * 100) / 100;
 
 function isLargeText(fontSize: number, weight: number): boolean {
   return fontSize >= 24 || (fontSize >= 18.66 && weight >= 700);
