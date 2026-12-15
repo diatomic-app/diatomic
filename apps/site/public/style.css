@@ -72,6 +72,25 @@ main {
   background: var(--purple);
 }
 
+.version {
+  font:
+    0.75rem / 1 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.25rem 0.55rem;
+  text-decoration: none;
+}
+
+.version:hover {
+  color: var(--fg);
+  border-color: var(--purple);
+}
+
 .name {
   font-weight: 600;
   font-size: 1.15rem;

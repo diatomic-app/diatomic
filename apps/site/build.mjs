@@ -37,4 +37,13 @@ for (const name of ["install.sh", "install.ps1"]) {
     .digest("hex");
   writeFileSync(join(out, `${name}.sha256`), `${hash}  ${name}\n`);
 }
-console.log("site built to", out);
+// The released version, from the CLI package, so the home page always shows what npm serves.
+const { version } = JSON.parse(
+  readFileSync(join(here, "..", "..", "packages", "cli", "package.json"), "utf8"),
+);
+for (const name of readdirSync(out)) {
+  if (!name.endsWith(".html")) continue;
+  const file = join(out, name);
+  writeFileSync(file, readFileSync(file, "utf8").replaceAll("{{version}}", version));
+}
+console.log(`site built to ${out} (v${version})`);
