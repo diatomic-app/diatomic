@@ -50,12 +50,20 @@ function post(
 }
 
 describe("canvas page", () => {
-  it("has the four sidebar panels and a frame per component", async () => {
+  it("has the frames panel, the audit panel and a frame per component", async () => {
     const root = await workspace();
     await addComment(root, { slug: "button", x: 10, y: 20, text: "Too <b>bold</b>" });
     const html = renderGallery(await loadWorkspace(root), { live: true });
-    for (const panel of ["library", "components", "comments", "layout"])
-      expect(html).toContain(`data-panel="${panel}"`);
+    expect(html).toContain('id="find"');
+    expect(html).toContain('data-group="components"');
+    expect(html).toContain('data-select="icon-button"');
+    expect(html).toContain('<span id="status" data-spec-errors="0" data-total="5">5 frames</span>');
+    expect(html).toContain('id="inspector"');
+    expect(html).toContain('id="stepper"');
+    // With nothing selected, the audit panel shows the library, comments and layout.
+    const overview = html.slice(html.indexOf('<template id="overview">'));
+    for (const part of ["<h3>Library</h3>", "<h3>Comments", "<h3>Layout</h3>", "data-arrange"])
+      expect(overview).toContain(part);
     expect(html.match(/class="frame"/g)).toHaveLength(5);
     expect(html).toContain('data-slug="icon-button"');
     expect(html).toContain('class="cpin"');
@@ -70,7 +78,7 @@ describe("canvas page", () => {
     expect(html).toContain("<title>Diatomic · &#60;acme&#62;</title>");
     expect(html).toContain('<span class="proj-name">&#60;acme&#62;</span>');
     expect(html).toContain('<span class="proj-branch">feat/x</span>');
-    expect(renderGallery(ws)).not.toContain('class="proj-badge"');
+    expect(renderGallery(ws)).not.toContain('class="proj-name"');
   });
 });
 
