@@ -10,6 +10,20 @@
   words.
 -->
 
+## 0.6.0 · 2026-12-16
+
+Diatomic no longer needs Node.js to install, and the preview keeps up as you click around.
+
+- Install with one line, or with Homebrew, without Node.js. `diatomic setup` points your agent at
+  that install.
+- Preview frames grow and shrink as you open accordions, menus and dialogs, and menus and dialogs
+  drawn in a portal are no longer cut off. Neighbouring frames move out of the way.
+- `component_data` works out what a component or page needs from your app's source (props, route
+  params, query values and data) and drafts an example to render it with.
+- Rule sets in `diatomic/rules/` let you make the accessibility checks stricter than WCAG AA.
+- New entry points let Diatomic's design tools run on hosts without Node.js or Vite, such as a hosted
+  MCP server.
+
 ## 0.5.0 · 2026-12-14
 
 Diatomic now connects to your agent in one command, and the preview looks much more like your
