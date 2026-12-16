@@ -86,8 +86,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   function pos(f) { return { x: parseFloat(f.style.left) || 0, y: parseFloat(f.style.top) || 0 }; }
 
-  // Frames with a saved position go there; the rest flow by the chosen arrangement.
-  function place() {
+  // Frames with a saved position go there; the rest flow by the chosen arrangement. With ease,
+  // frames that move because another one grew slide to their new place instead of jumping.
+  function place(ease) {
+    const from = ease && !calm() ? new Map(frames().map((f) => [f, pos(f)])) : null;
     let x = 0, y = 0, rowH = 0, cx = 0, cy = 0;
     const saved = Object.values(layout.frames);
     // Rows as wide as makes the whole grid about the canvas's shape, so Fit shows it large.
@@ -110,6 +112,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       // Keep auto-placed frames clear of the ones the user placed by hand.
       if (saved.length) q.y += bottom + 400;
       f.style.left = q.x + "px"; f.style.top = q.y + "px";
+    }
+    if (!from) return;
+    for (const [f, p] of from) {
+      const q = pos(f);
+      const dx = p.x - q.x, dy = p.y - q.y;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      f.animate(
+        [{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "none" }],
+        { duration: 200, easing: EASE },
+      );
     }
   }
 
@@ -640,6 +652,73 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // Each live frame reports its size and findings once its component renders.
   const liveFindings = new Map();
   let replaceTimer = 0;
+  let keepSlug = "";
+  const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const EASE = "cubic-bezier(0.2, 0, 0, 1)";
+
+  // Size a live frame to its content. The iframe takes its new size at once, so the content
+  // inside never sees an in-between window, and the frame around it eases from the old size to
+  // the new one. Returns whether the size changed.
+  function resizeFrame(frame, iframe, width, height) {
+    const w = Math.max(240, Math.min(2400, (width || 0) + 2));
+    const h = Math.max(40, Math.min(4000, height || 0));
+    const ow = parseFloat(iframe.style.width) || iframe.offsetWidth;
+    const oh = parseFloat(iframe.style.height) || iframe.offsetHeight;
+    if (Math.abs(ow - w) < 1 && Math.abs(oh - h) < 1) return false;
+    const body = iframe.parentElement;
+    const before = body.getBoundingClientRect();
+    iframe.style.width = w + "px";
+    iframe.style.height = h + "px";
+    if (!calm() && frame.offsetParent && before.height > 0 && !drag) {
+      const after = body.getBoundingClientRect();
+      body.animate(
+        [
+          { width: before.width / view.z + "px", height: before.height / view.z + "px", overflow: "hidden" },
+          { width: after.width / view.z + "px", height: after.height / view.z + "px", overflow: "hidden" },
+        ],
+        { duration: 200, easing: EASE },
+      );
+    }
+    return true;
+  }
+
+  // Pan, and zoom out if it has to, so a frame the person is using stays on screen. Nothing
+  // moves while it's already in view.
+  function keepInView(slug) {
+    const f = frames().find((x) => x.dataset.slug === slug);
+    if (!f) return;
+    const r = canvas.getBoundingClientRect();
+    const p = pos(f);
+    const pad = 48;
+    const box = { x: p.x, y: p.y - 28, w: f.offsetWidth, h: f.offsetHeight + 28 };
+    const left = view.x + box.x * view.z, top = view.y + box.y * view.z;
+    const right = left + box.w * view.z, bottom = top + box.h * view.z;
+    if (left >= pad && top >= pad && right <= r.width - pad && bottom <= r.height - pad) return;
+    let z = view.z;
+    const fits = Math.min((r.width - pad * 2) / box.w, (r.height - pad * 2) / box.h);
+    if (fits < z) z = Math.max(MIN_Z, fits);
+    const sw = box.w * z, sh = box.h * z;
+    let x = view.x + (z === view.z ? 0 : (left - view.x) - box.x * z);
+    let y = view.y + (z === view.z ? 0 : (top - view.y) - box.y * z);
+    // Move just far enough: the frame's far edge in, then its near edge if it's still out.
+    const sx = x + box.x * z, sy = y + box.y * z;
+    if (sx + sw > r.width - pad) x -= sx + sw - (r.width - pad);
+    if (sx < pad) x += pad - sx;
+    if (sy + sh > r.height - pad) y -= sy + sh - (r.height - pad);
+    if (sy < pad) y += pad - sy;
+    glide({ z: z, x: x, y: y });
+  }
+
+  // Change the view with a short ease, unless the person asked for less motion.
+  function glide(next) {
+    view = next;
+    if (calm()) { apply(); return; }
+    world.style.transition = "transform 240ms " + EASE;
+    canvas.style.transition = "background-position 240ms " + EASE + ", background-size 240ms " + EASE;
+    apply();
+    clearTimeout(glide.timer);
+    glide.timer = setTimeout(() => { world.style.transition = ""; canvas.style.transition = ""; }, 260);
+  }
   window.addEventListener("message", (e) => {
     const msg = e.data;
     if (!msg || (msg.type !== "diatomic:frame" && msg.type !== "diatomic:focus")) return;
@@ -649,17 +728,28 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     // A page that loaded after the device toggle changed takes the chosen size.
     if (iframe.closest(".frame").dataset.kind === "page" && msg.width !== deviceSize().width) sendDevice(iframe);
     if (msg.mode && msg.mode !== mode) sendMode(iframe);
-    iframe.style.height = Math.max(40, Math.min(4000, msg.height || 0)) + "px";
-    iframe.style.width = Math.max(240, Math.min(2400, (msg.width || 0) + 2)) + "px";
     const frame = iframe.closest(".frame");
+    const resized = resizeFrame(frame, iframe, msg.width, msg.height);
     liveFindings.set(frame.dataset.slug, (msg.errors || []).concat(msg.findings || []));
     showLiveFindings(frame);
+    // The person opened or closed something in this frame: keep it in view once it settles.
+    if (resized && msg.interactive) keepSlug = frame.dataset.slug;
     // Frames that grew push the auto-placed ones along.
     clearTimeout(replaceTimer);
     replaceTimer = setTimeout(() => {
       if (drag) return;
-      place();
-      if (autoFit) fit(frames());
+      // Lay out by the frames' new sizes, so wait for any that are still easing to them.
+      const easing = frames().flatMap((f) => {
+        const body = f.querySelector(".frame-body");
+        return body ? body.getAnimations() : [];
+      });
+      Promise.all(easing.map((a) => a.finished.catch(() => {}))).then(() => {
+        if (drag) return;
+        place(true);
+        if (autoFit) fit(frames());
+        else if (keepSlug) keepInView(keepSlug);
+        keepSlug = "";
+      });
     }, 60);
     if (frame.dataset.slug === selected) renderInspector();
   });
@@ -827,7 +917,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es.onmessage = reload;
       es.addEventListener("agent", (e) => onAgent(JSON.parse(e.data)));
       es.addEventListener("changed", (e) => { const slugs = JSON.parse(e.data).slugs; openFrames(slugs); markEditing(slugs, "Updated", 2200); });
-      es.addEventListener("open", (e) => { const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
+      // EventSource fires its own "open" event, with no data, when it connects.
+      es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
       es.onerror = () => { es.close(); setTimeout(connect, 1000); };
     };
     connect();

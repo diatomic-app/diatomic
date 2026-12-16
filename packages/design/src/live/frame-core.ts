@@ -121,6 +121,26 @@ const COMPONENT_VIEWPORT = 480;
 type Size = { width: number; height: number };
 let history: { size: Size; viewport: Size; at: number }[] = [];
 let frozen: Size | undefined;
+/** When the person last clicked, typed or dragged inside the frame. */
+let interactedAt = Number.NEGATIVE_INFINITY;
+/** How long after an interaction a size change counts as the person's doing, not a loop. */
+const INTERACTION_MS = 1500;
+
+/**
+ * The person did something in the frame (opened an accordion, a menu, a dialog). Whatever size
+ * the content takes next is theirs, so forget any size the loop guard had settled on: the frame
+ * may grow or shrink again.
+ */
+export function noteInteraction(at: number = performance.now()): void {
+  interactedAt = at;
+  frozen = undefined;
+  history = [];
+}
+
+/** Whether the person interacted with the frame just now. */
+export function interactedRecently(at: number = performance.now()): boolean {
+  return at - interactedAt < INTERACTION_MS;
+}
 
 /**
  * The size to give a component frame. Fitting a frame to its content can feed back: content
@@ -151,6 +171,7 @@ export function stableSize(
     Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1;
   // Flipping fast (a loop runs every ~66ms), not a person toggling something twice.
   const flips =
+    !interactedRecently(at) &&
     last !== undefined &&
     before !== undefined &&
     at - before.at < 1000 &&
@@ -175,6 +196,99 @@ export function stableHeight(height: number, viewport = window.innerHeight): num
 export function resetStableHeight(): void {
   history = [];
   frozen = undefined;
+  interactedAt = Number.NEGATIVE_INFINITY;
+}
+
+type Box = {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+  width: number;
+  height: number;
+};
+
+/** Room left around an overlay that is placed by the window, such as a centred dialog. */
+const OVERLAY_MARGIN = 32;
+/** Room past the far edge of a menu or popover. */
+const ANCHORED_MARGIN = 8;
+
+/**
+ * Whether an overlay sits where its trigger is (a menu, a popover, a tooltip), so its far edge
+ * is what the frame must reach. Overlays placed by the window instead (a centred dialog, a toast
+ * pinned to a corner) move when the frame resizes, so only their size counts.
+ */
+function anchored(el: Element, position: string, box: Box, viewport: Size): boolean {
+  if (position === "absolute") return true;
+  if (el.hasAttribute("data-radix-popper-content-wrapper")) return true;
+  // Centred in the window, like most dialogs: it moves as the frame grows.
+  const centred =
+    Math.abs(box.top - (viewport.height - box.bottom)) <= 2 &&
+    Math.abs(box.left - (viewport.width - box.right)) <= 2;
+  if (centred) return false;
+  const style = (el as HTMLElement).style;
+  // Placed by script next to its trigger (Floating UI, Popper): an inline top or transform.
+  return style?.top !== "" || style?.transform !== "";
+}
+
+/**
+ * The size a component frame needs: its content, plus any overlay it opened. Menus, popovers
+ * and dialogs are often drawn outside the content (in a portal on the body, or positioned
+ * absolutely), so they don't make the content any bigger, and without this the frame would cut
+ * them off.
+ */
+export function contentSize(
+  grid: Box,
+  overlays: { box: Box; position: string; el: Element }[],
+  viewport: Size,
+): Size {
+  let width = grid.width;
+  let height = grid.height;
+  for (const { box, position, el } of overlays) {
+    if (box.width < 1 || box.height < 1) continue;
+    // A backdrop is exactly the window's size, whatever that is, so it says nothing about the room
+    // the content needs. (A dialog bigger than the frame is not a backdrop.)
+    if (Math.abs(box.width - viewport.width) <= 2 && Math.abs(box.height - viewport.height) <= 2)
+      continue;
+    if (anchored(el, position, box, viewport)) {
+      // A little room past its edge, so its shadow and border aren't cut off.
+      width = Math.max(width, box.right - grid.left + ANCHORED_MARGIN);
+      height = Math.max(height, box.bottom - grid.top + ANCHORED_MARGIN);
+    } else {
+      width = Math.max(width, box.width + OVERLAY_MARGIN * 2);
+      height = Math.max(height, box.height + OVERLAY_MARGIN * 2);
+    }
+  }
+  return { width: Math.ceil(width), height: Math.ceil(height) };
+}
+
+/** Whether an element sits inside an ancestor that clips its overflow. */
+function clipped(el: Element): boolean {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const style = getComputedStyle(p);
+    if (style.overflowX !== "visible" || style.overflowY !== "visible") return true;
+    if (style.position === "fixed") return false;
+  }
+  return false;
+}
+
+/** Overlays shown in the frame right now: anything positioned out of the normal flow. */
+function overlaysIn(root: HTMLElement): { box: Box; position: string; el: Element }[] {
+  const found: { box: Box; position: string; el: Element }[] = [];
+  const all = document.body.getElementsByTagName("*");
+  // A component frame holds a handful of elements; stop early on a huge one rather than stall.
+  for (let i = 0; i < all.length && i < 3000; i++) {
+    const el = all[i] as Element;
+    if (el === root || el.tagName === "SCRIPT" || el.tagName === "STYLE") continue;
+    const style = getComputedStyle(el);
+    if (style.position !== "fixed" && style.position !== "absolute") continue;
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    // Inside something that clips it (a carousel, a scroll area), a bigger frame wouldn't show
+    // it anyway.
+    if (style.position === "absolute" && clipped(el)) continue;
+    found.push({ box: el.getBoundingClientRect(), position: style.position, el });
+  }
+  return found;
 }
 
 export function startReporting(root: HTMLElement, errors: string[], notes: string[] = []): void {
@@ -190,15 +304,16 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     findings.push(...contrastProblems(root));
     const grid = (root.firstElementChild ?? root).getBoundingClientRect();
     // A page shows in a browser-sized window and scrolls inside it; a component frame fits its
-    // content.
+    // content, and any menu or dialog it opened.
     const page = Boolean(root.querySelector(".dt-page"));
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
     parent.postMessage(
       {
         type: "diatomic:frame",
         // The content's own size: the page's would include the frame's current size.
-        ...(page
-          ? device
-          : stableSize({ width: Math.ceil(grid.width), height: Math.ceil(grid.height) })),
+        ...(page ? device : stableSize(contentSize(grid, overlaysIn(root), viewport), viewport)),
+        // The person made this change, so the canvas keeps the frame in view.
+        interactive: interactedRecently(),
         findings: [...new Set(findings)],
         errors,
         mode: currentMode(),
@@ -212,6 +327,18 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     timer = window.setTimeout(report, 60);
   };
   later();
+  // Clicking, typing or dragging can open, move or expand content, often after an animation, so
+  // measure again right away and once it has settled.
+  const interacted = () => {
+    noteInteraction();
+    later();
+    window.setTimeout(later, 350);
+  };
+  for (const type of ["pointerdown", "pointerup", "keydown", "keyup"])
+    document.addEventListener(type, interacted, true);
+  // Overlays open in a portal on the body, outside the content the ResizeObserver watches.
+  new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("animationend", later);
   // Double-clicking a frame's content focuses the frame on the canvas, as on its title.
   document.addEventListener("dblclick", () => parent.postMessage({ type: "diatomic:focus" }, "*"));
   window.addEventListener("load", later);
