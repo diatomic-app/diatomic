@@ -29,9 +29,6 @@ const STATE_LABEL: Record<string, string> = {
 const errorsOf = (comp: LoadedComponent) =>
   comp.findings.filter((f) => f.severity === "error").length;
 
-const FRAME_ICON =
-  '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 0.5v11M9 0.5v11M0.5 3h11M0.5 9h11"/></svg>';
-
 function slugOf(comp: LoadedComponent): string {
   return comp.spec?.slug ?? comp.file.replace(/\.json$/, "").replace(/[^a-z0-9-]/gi, "-");
 }
@@ -46,7 +43,7 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
     )
     .join("");
   if (!comp.spec) {
-    return `<div class="frame broken" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(comp.file)}" data-kind="invalid"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(comp.file)}</span></div><div class="frame-body"><p class="err">${escapeHtml(comp.error ?? "")}</p>${commentPins}</div></div>`;
+    return `<div class="frame broken" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(comp.file)}" data-kind="invalid"><div class="frame-title"><span class="fname">${escapeHtml(comp.file)}</span></div><div class="frame-body"><p class="err">${escapeHtml(comp.error ?? "")}</p>${commentPins}</div></div>`;
   }
   const spec = comp.spec;
   const t = ws.tokens;
@@ -130,7 +127,7 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
   const source = spec.source
     ? `<p class="src">From <code>${escapeHtml(spec.source.file)}</code>${sourceProps(spec)}</p>`
     : "";
-  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(spec.name)}</span>${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<b class="count">${errorsOf(comp)}</b>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
+  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"><div class="frame-title"><span class="fname">${escapeHtml(spec.name)}</span>${spec.source ? `<code class="path">${escapeHtml(spec.source.file)}</code>` : ""}${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<b class="count">${errorsOf(comp)}</b>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
 }
 
 /**
@@ -158,7 +155,7 @@ function liveFrame(
   const body = error
     ? `<pre class="err">${escapeHtml(error)}</pre>`
     : `<iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe><ol class="findings" data-live-findings></ol>`;
-  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title">${FRAME_ICON}<span>${escapeHtml(c.name)}</span>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
+  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
 /**
@@ -190,25 +187,52 @@ function library(ws: Workspace, project?: LiveBuild): string {
 <h3>${own.length ? "Your colors" : "Colors"}</h3>${source}<ul class="swatches">${colors}</ul>`;
 }
 
-function commentsPanel(ws: Workspace): string {
-  const names = new Map(ws.components.map((c) => [slugOf(c), c.spec?.name ?? c.file]));
+function commentsPanel(ws: Workspace, names: Map<string, string>): string {
   const open = ws.comments.filter((c) => !c.resolved);
   const resolved = ws.comments.filter((c) => c.resolved);
   const item = (c: Comment) =>
     `<li><button data-comment="${escapeHtml(c.id)}" class="citem${c.resolved ? " resolved" : ""}"><span class="who">${escapeHtml(c.author)} · ${escapeHtml(names.get(c.slug) ?? c.slug)}</span><span class="what">${escapeHtml(c.text)}</span>${c.replies?.length ? `<span class="dim">${c.replies.length} ${c.replies.length === 1 ? "reply" : "replies"}</span>` : ""}</button></li>`;
-  const findings = ws.components
-    .filter((c) => c.findings.length > 0)
-    .map(
-      (c) =>
-        `<li><button data-select="${escapeHtml(slugOf(c))}" class="citem row" title="${escapeHtml(c.findings[0]?.message ?? "")}"><span class="what">${escapeHtml(c.spec?.name ?? c.file)}</span><span class="count">${c.findings.length}</span></button></li>`,
-    )
-    .join("");
   const none = !open.length && !resolved.length;
-  return `${none ? '<p class="dim empty">No comments yet.</p>' : `<ul class="comments">${open.map(item).join("")}</ul>`}${resolved.length ? `<details class="sub"><summary>${resolved.length} resolved</summary><ul class="comments">${resolved.map(item).join("")}</ul></details>` : ""}${findings ? `<h3>Accessibility</h3><ul class="comments">${findings}</ul>` : ""}`;
+  return `${none ? '<p class="empty">No comments yet. Press <kbd>C</kbd>, then click a frame.</p>' : `<ul class="comments">${open.map(item).join("")}</ul>`}${resolved.length ? `<details class="sub"><summary>${resolved.length} resolved</summary><ul class="comments">${resolved.map(item).join("")}</ul></details>` : ""}`;
 }
 
-function panel(id: string, title: string, count: string, body: string): string {
-  return `<section class="panel" data-panel="${id}"><h2><button class="panel-toggle" aria-expanded="true">${title}${count ? ` <span class="dim">${count}</span>` : ""}</button></h2><div class="panel-body">${body}</div></section>`;
+/** The arrangement controls and shortcuts, shown when no frame is selected. */
+const LAYOUT = `<div class="row-ctl"><div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><button class="icon-btn" data-action="reset" title="Reset positions" aria-label="Reset positions">↺</button></div><details class="sub"><summary>Shortcuts</summary><dl class="keys"><dt>Find a frame</dt><dd><kbd>⌘K</kbd></dd><dt>Previous, next frame</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd><dt>Hide frames, audit</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd><dt>Move a frame</dt><dd>Drag its name</dd><dt>Pan</dt><dd>Scroll, or <kbd>Space</kbd> + drag</dd><dt>Zoom</dt><dd>⌘/Ctrl + scroll</dd><dt>Fit all</dt><dd><kbd>⇧1</kbd></dd><dt>Zoom to selection</dt><dd><kbd>⇧2</kbd></dd><dt>100%</dt><dd><kbd>⇧0</kbd></dd><dt>Comment</dt><dd><kbd>C</kbd></dd></dl></details>`;
+
+const ICON_LEFT_PANEL =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M7 3.5v11"/></svg>';
+const ICON_RIGHT_PANEL =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M11 3.5v11"/></svg>';
+const ICON_SEARCH =
+  '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="4.3"/><path d="M9.2 9.2l3.3 3.3"/></svg>';
+const ICON_PREV =
+  '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3L4.5 7l4 4"/></svg>';
+const ICON_NEXT =
+  '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3l4 4-4 4"/></svg>';
+
+interface Row {
+  slug: string;
+  name: string;
+  title?: string;
+  /** A problem count known before the frame renders, or "!" for a broken one. */
+  badge?: string;
+}
+
+/** A group in the frames panel. Rows past the limit fold under "N more". */
+function group(id: string, title: string, rows: Row[], limit: number, mono = false): string {
+  if (!rows.length) return "";
+  const items = rows
+    .map(
+      (r, i) =>
+        `<li${i >= limit ? ' class="extra"' : ""}><button class="frow" data-select="${escapeHtml(r.slug)}"${r.title ? ` title="${escapeHtml(r.title)}"` : ""}><span class="name${mono ? " mono" : ""}">${escapeHtml(r.name)}</span><span class="slot"><b class="badge"${r.badge ? "" : " hidden"}>${escapeHtml(r.badge ?? "")}</b></span></button></li>`,
+    )
+    .join("");
+  const extra = rows.length - limit;
+  const more =
+    extra > 0
+      ? `<button class="more" data-action="more" data-more="${limit ? `${extra} more` : `Show ${extra}`}">${limit ? `${extra} more` : `Show ${extra}`}</button>`
+      : "";
+  return `<section class="group" data-group="${id}"><h2><span>${title}</span><span class="n">${rows.length}</span></h2><ul>${items}</ul>${more}</section>`;
 }
 
 export function renderGallery(
@@ -231,48 +255,38 @@ export function renderGallery(
   const project = options.project?.components ?? [];
   const t = ws.tokens;
   const c = t.color;
-  const total = ws.components.reduce((n, comp) => n + errorsOf(comp), 0);
-  const openComments = ws.comments.filter((x) => !x.resolved);
-  const layers = ws.components
-    .map((comp) => {
-      const n = errorsOf(comp);
-      return `<li><button data-select="${escapeHtml(slugOf(comp))}">${FRAME_ICON}<span>${escapeHtml(comp.spec?.name ?? comp.file)}</span><span class="dim">${comp.spec?.kind ?? "invalid"}</span>${n ? `<b class="count">${n}</b>` : comp.error ? '<b class="count">!</b>' : ""}</button></li>`;
-    })
-    .join("");
-  const appLayer = (comp: LiveComponent) =>
-    `<li><button data-select="${escapeHtml(comp.slug)}" title="${escapeHtml(comp.file)}">${FRAME_ICON}<span>${escapeHtml(comp.name)}</span><span class="dim">${comp.route ? "page" : comp.stories ? "stories" : "app"}</span>${comp.error ? '<b class="count">!</b>' : ""}</button></li>`;
-  const pageLayers = project
-    .filter((c) => c.route)
-    .map(appLayer)
-    .join("");
-  const appLayers = project
-    .filter((c) => !c.route)
-    .map(appLayer)
-    .join("");
+  const appRow = (comp: LiveComponent): Row => ({
+    slug: comp.slug,
+    name: comp.name,
+    title: comp.file,
+    ...(comp.error ? { badge: "!" } : {}),
+  });
+  const pageRows = project.filter((x) => x.route).map(appRow);
+  const appRows = project.filter((x) => !x.route).map(appRow);
+  const specRows: Row[] = ws.components.map((comp) => {
+    const n = errorsOf(comp);
+    return {
+      slug: slugOf(comp),
+      name: comp.spec?.name ?? comp.file,
+      ...(n ? { badge: String(n) } : comp.error ? { badge: "!" } : {}),
+    };
+  });
   const count = ws.components.length + project.length;
-  const side = [
-    panel("library", "Library", "", library(ws, options.project)),
-    panel(
-      "components",
-      "Components",
-      String(count),
-      count
-        ? `${pageLayers ? `<h3>Pages</h3><ul class="layers">${pageLayers}</ul>` : ""}${appLayers ? `<h3>From your project</h3><ul class="layers">${appLayers}</ul>` : ""}${layers ? `${appLayers ? "<h3>Designed in Diatomic</h3>" : ""}<ul class="layers">${layers}</ul>` : ""}`
-        : `<p class="hint">No components yet. Ask the agent to make one, or add a JSON spec to <code>${escapeHtml(ws.root)}/components/</code>.</p>`,
-    ),
-    panel(
-      "comments",
-      "Comments",
-      openComments.length ? String(openComments.length) : "",
-      commentsPanel(ws),
-    ),
-    panel(
-      "layout",
-      "Layout",
-      "",
-      `<div class="row"><div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><button class="tool icon" data-action="reset" title="Reset positions" aria-label="Reset positions">↺</button></div><div class="row spread"><span id="open-count" class="dim"></span><button class="link" id="open-toggle" data-action="show-all">Show all</button></div><details class="sub"><summary>Shortcuts</summary><dl class="keys"><dt>Move a frame</dt><dd>Drag its name</dd><dt>Pan</dt><dd>Scroll, or <kbd>Space</kbd> + drag</dd><dt>Zoom</dt><dd>${"⌘"}/Ctrl + scroll</dd><dt>Fit all</dt><dd><kbd>⇧1</kbd></dd><dt>Zoom to selection</dt><dd><kbd>⇧2</kbd></dd><dt>100%</dt><dd><kbd>⇧0</kbd></dd><dt>Comment</dt><dd><kbd>C</kbd></dd></dl></details>`,
-    ),
-  ].join("");
+  const withErrors = ws.components.filter((comp) => errorsOf(comp) > 0 || comp.error).length;
+  const groups = count
+    ? `${group("pages", "Pages", pageRows, 4, true)}${group("project", "From your project", appRows, 6)}${group(appRows.length || pageRows.length ? "designed" : "components", appRows.length || pageRows.length ? "Designed in Diatomic" : "Components", specRows, appRows.length || pageRows.length ? 0 : 12)}`
+    : `<p class="hint">No frames yet. Ask your agent to make a component, or add a JSON spec to <code>${escapeHtml(ws.root)}/components/</code>.</p>`;
+  const fileErrors = [...ws.fileErrors, ...(options.frameError ? [options.frameError] : [])]
+    .map((e) => `<span class="err" title="${escapeHtml(e)}">${escapeHtml(e)}</span>`)
+    .join("");
+  const status = `${count} ${count === 1 ? "frame" : "frames"}${withErrors ? ` · <button type="button" class="problems" data-next-problem title="Show the next frame with problems">${withErrors} with problems</button>` : ""}`;
+  const side = `<div class="find">${ICON_SEARCH}<input id="find" type="search" placeholder="Find a frame" aria-label="Find a frame" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd></div><nav class="groups" aria-label="Frames">${groups}</nav><div class="side-foot"><span id="status" data-spec-errors="${withErrors}" data-total="${count}">${status}</span><kbd title="Hide this panel">[</kbd></div>${fileErrors ? `<div class="file-errors">${fileErrors}</div>` : ""}`;
+  const names = new Map<string, string>([
+    ...ws.components.map((x) => [slugOf(x), x.spec?.name ?? x.file] as [string, string]),
+    ...project.map((x) => [x.slug, x.name] as [string, string]),
+  ]);
+  const openComments = ws.comments.filter((x) => !x.resolved);
+  const overview = `<section class="ins-sec"><h3>Library</h3>${library(ws, options.project)}</section><section class="ins-sec"><h3>Comments${openComments.length ? ` <span class="n">${openComments.length}</span>` : ""}</h3>${commentsPanel(ws, names)}</section><section class="ins-sec"><h3>Layout</h3>${LAYOUT}</section>`;
   const appFrames = options.project
     ? project
         .map((comp) =>
@@ -302,11 +316,20 @@ export function renderGallery(
   const componentCss = ws.components
     .flatMap((comp) => (comp.spec ? [exportComponentCss(comp.spec, t)] : []))
     .join("\n");
-  const status = `${total ? `<button type="button" class="problems" data-next-problem title="Show the next frame with problems"><b class="count">${total}</b> accessibility ${total === 1 ? "problem" : "problems"}</button>` : "✓ No accessibility problems"}${[...ws.fileErrors, ...(options.frameError ? [options.frameError] : [])].map((e) => ` · <span class="err">${escapeHtml(e)}</span>`).join("")}`;
   // Layout and comments as data for the script. resolveTheme keeps fontFamily free of markup, so
   // it goes into the CSS as is. "<" is escaped so the JSON can't close its tag.
   const specs = Object.fromEntries(
     ws.components.flatMap((comp) => (comp.spec ? [[comp.spec.slug, comp.spec]] : [])),
+  );
+  const findings = Object.fromEntries(
+    ws.components.map((comp) => [
+      slugOf(comp),
+      comp.findings.map((f) => ({
+        instance: f.instance,
+        message: f.message,
+        severity: f.severity,
+      })),
+    ]),
   );
   const data = JSON.stringify({
     project: options.projectKey ?? options.projectName ?? "",
@@ -314,6 +337,7 @@ export function renderGallery(
     layout: ws.layout,
     comments: ws.comments,
     specs,
+    findings,
     theme: t.theme,
     contrast: {
       text: ws.rules.thresholds.textContrast,
@@ -327,6 +351,7 @@ export function renderGallery(
         {
           props: comp.props,
           parts: comp.parts,
+          ...(comp.route ? { route: comp.route } : {}),
           ...(comp.stories ? { stories: comp.stories } : {}),
         },
       ]),
@@ -334,142 +359,169 @@ export function renderGallery(
   }).replace(/</g, "\\u003c");
 
   const title = options.projectName ? `Diatomic · ${escapeHtml(options.projectName)}` : "Diatomic";
-  const projectBadge = options.projectName
-    ? `<span class="proj-badge"><span class="proj-name">${escapeHtml(options.projectName)}</span>${options.branch ? `<span class="proj-branch">${escapeHtml(options.branch)}</span>` : ""}</span>`
+  const projectLabel = options.projectName
+    ? `<span class="slash" aria-hidden="true">/</span><span class="proj"><span class="proj-name">${escapeHtml(options.projectName)}</span>${options.branch ? `<span class="proj-branch">${escapeHtml(options.branch)}</span>` : ""}</span>`
     : "";
+  const hasApp = pageRows.length + appRows.length > 0;
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><script>try{if(localStorage.getItem("dt-ui")==="dark")document.documentElement.dataset.ui="dark"}catch{}</script><style>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><script>try{if(localStorage.getItem("dt-ui")==="dark")document.documentElement.dataset.ui="dark";var p=JSON.parse(localStorage.getItem("dt-panels")||"{}");document.documentElement.classList.toggle("no-side",p.side===false);document.documentElement.classList.toggle("no-inspector",p.inspector===false)}catch{}</script><style>
+:root{--ink:#16161d;--ink2:#3f3e48;--mute:#6e6d78;--mute2:#8a8994;--faint:#a9a8b2;--line:#ececef;--field:#f5f5f7;--hover:#f1f1f4;--panel:#fff;--accent:#9b6bff;--accent-ink:#6b3fd9;--accent-tint:#f3f0ff;--warn:#ea580c;--warn-ink:#c2410c;--warn-tint:#fff1e8;--warn-bg:#fff6f0;--ok:#16a34a;--canvas:#f7f7f8;--dot:#dcdbe0;--btn:#16161d;--btn-ink:#fff;--btn-hover:#2c2c36;--shadow:0 1px 2px #14141e0d,0 12px 32px #14141e0f;--sans:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+html[data-ui=dark]{--ink:#ececef;--ink2:#c9c8cf;--mute:#a3a2ac;--mute2:#8a8994;--faint:#6e6d78;--line:#2a2a31;--field:#24242b;--hover:#2a2a32;--panel:#18181d;--accent-ink:#c3a8ff;--accent-tint:#9b6bff29;--warn-ink:#fdba74;--warn-tint:#ea580c2e;--warn-bg:#ea580c17;--canvas:#111114;--dot:#2c2c34;--btn:#ececef;--btn-ink:#16161d;--btn-hover:#fff;--shadow:0 1px 2px #0006,0 12px 32px #0008;color-scheme:dark}
 *{box-sizing:border-box}html,body{height:100%}
-body{margin:0;display:grid;grid-template-rows:48px 1fr;grid-template-columns:264px 1fr 296px;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1e1f22;background:#fff;overflow:hidden}
-.bar{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;border-bottom:1px solid #e6e6e9;background:#fff;z-index:3}
-.bar h1{font-size:14px;margin:0 6px 0 0;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.logo{display:inline-flex;gap:3px}.logo i{width:7px;height:7px;border-radius:1.5px;background:#2bd67b}.logo i+i{background:#9b6bff}.bar .sep{flex:1}.bar .dim{color:#6b6e76}
-.proj-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:6px;background:#f4f4f6;border:1px solid #e6e6e9;font-size:12px;max-width:280px}.proj-name{font-weight:600;color:#1e1f22;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.proj-branch{font:11px ui-monospace,monospace;color:#6b6e76;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.proj-branch::before{content:"⎇ ";opacity:.7}
-.tool,.btn{font:inherit;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px;cursor:pointer;color:inherit}
-.tool,.btn,.seg button,.layers button,.citem,.problems,.kebab,.menu button{transition:background-color .15s ease,color .15s ease}
-@media (prefers-reduced-motion:reduce){.tool,.btn,.seg button,.layers button,.citem,.problems,.kebab,.menu button{transition:none}}
-.tool:hover,.btn:hover{background:#f1f1f3}.btn{border-color:#dcdde1}
-.tool[aria-pressed=true]{background:#e5f4ff;color:#0b6fd6}
-.ui-theme{display:inline-flex;align-items:center;padding:6px}
-#zoom-level{min-width:48px;text-align:center}
-.side{overflow:auto;border-right:1px solid #e6e6e9;background:#fff}
-.panel{border-bottom:1px solid #eeeef0}.panel h2{margin:0;font-size:12px}
-.panel-toggle{all:unset;box-sizing:border-box;display:flex;gap:6px;align-items:center;width:100%;padding:12px 16px 10px;font-weight:600;font-size:12px;cursor:pointer}
-.panel-toggle::before{content:"▾";color:#8a8d94;width:10px}.panel.closed .panel-toggle::before{content:"▸"}
-.panel.closed .panel-body{display:none}.panel-body{padding:0 16px 16px}
-.panel h3{font-size:11px;font-weight:600;color:#6b6e76;margin:16px 0 8px}.panel h3:first-child{margin-top:4px}
-ul{list-style:none;margin:0;padding:0}.dim{color:#6b6e76}
-.facts{display:grid;grid-template-columns:64px 1fr;gap:6px 8px;margin:0}.facts dt{color:#6b6e76}.facts dd{margin:0;display:flex;gap:6px;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dot{width:12px;height:12px;border-radius:3px;border:1px solid #0002;flex:none}
-.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px}.sw{display:grid;gap:4px;font-size:10.5px;color:#6b6e76;line-height:1.2}.sw span{height:32px;border-radius:6px;box-shadow:inset 0 0 0 1px #0000001a}.sw code{font-family:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.spaces{display:grid;gap:4px}.sp{display:flex;gap:8px;align-items:center}.sp span{height:8px;background:#0d99ff55;border-radius:2px}
-.types{display:grid;gap:2px}.ty{display:flex;gap:8px;align-items:baseline}.ty span{font-family:${t.theme.fontFamily};line-height:1.1}
-.links{display:flex;gap:10px;margin:12px 0 0}.links a{color:#0b6fd6}
-.layers button,.citem{all:unset;box-sizing:border-box;display:flex;gap:8px;align-items:center;width:100%;min-height:30px;padding:5px 8px;border-radius:6px;cursor:pointer}.layers{margin:0 -8px}.layers .dim{font-size:11px}
-.layers button:hover,.citem:hover{background:#f1f1f3}.layers button[aria-current=true]{background:#e5f4ff;color:#0b6fd6}
-.layers span:nth-of-type(1){flex:1}
-.citem{display:grid;gap:2px}.citem .who{font-size:11px;color:#6b6e76}.citem.resolved .what{text-decoration:line-through;color:#8a8d94}
-.hint{color:#6b6e76;font-size:12px;line-height:1.5;margin:8px 0}.empty{padding:6px 8px}
-kbd{font:11px ui-monospace,monospace;border:1px solid #dcdde1;border-bottom-width:2px;border-radius:4px;padding:0 4px}
-.seg{display:inline-flex;border:1px solid #dcdde1;border-radius:6px;overflow:hidden;margin:4px 0 8px}.seg button{font:inherit;border:0;background:none;padding:4px 10px;cursor:pointer}.seg button[aria-pressed=true]{background:#e5f4ff;color:#0b6fd6;font-weight:600}
-.count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:${c.danger};color:${c.onDanger};font-size:11px;text-align:center;font-weight:700}
-.err{color:${c.danger}}
-.canvas{position:relative;overflow:hidden;background-color:#f0f0f2;background-image:radial-gradient(#c9cad0 1px,transparent 1px);touch-action:none;cursor:default}
+body{margin:0;display:grid;grid-template-rows:52px minmax(0,1fr);grid-template-columns:256px minmax(0,1fr) 320px;font:13px/1.45 var(--sans);color:var(--ink);background:var(--panel);overflow:hidden;-webkit-font-smoothing:antialiased}
+html.no-side body{grid-template-columns:0 minmax(0,1fr) 320px}html.no-inspector body{grid-template-columns:256px minmax(0,1fr) 0}html.no-side.no-inspector body{grid-template-columns:0 minmax(0,1fr) 0}
+html.no-side .side,html.no-inspector .inspector{visibility:hidden;overflow:hidden;border:0}
+button{font:inherit;color:inherit}ul{list-style:none;margin:0;padding:0}
+kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border-radius:4px;padding:1px 5px}
+:is(.icon-btn,.text-btn,.dark-btn,.zoom button,.frow,.more,.seg button,.stepper button,.chip-btn,.ghost-btn,.send,.citem,.comment,.problems,.kebab,.menu button,.link,.btn){transition:background-color .15s ease,color .15s ease}
+@media (prefers-reduced-motion:reduce){:is(.icon-btn,.text-btn,.dark-btn,.zoom button,.frow,.more,.seg button,.stepper button,.chip-btn,.ghost-btn,.send,.citem,.comment,.problems,.kebab,.menu button,.link,.btn){transition:none}}
+:is(button,input,textarea,select,summary,a):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+.bar{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 12px 0 16px;border-bottom:1px solid var(--line);background:var(--panel);z-index:3;min-width:0}
+.brand{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}.logo{display:inline-flex;gap:3px}.logo i{width:9px;height:9px;border-radius:2px;background:#2bd67b}.logo i+i{background:#9b6bff}
+.slash{color:#c9c8cf;font-size:15px}.proj{display:flex;align-items:baseline;gap:8px;min-width:0}.proj-name{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.proj-branch{font:12px var(--mono);color:var(--mute2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.bar .sep{flex:1}.actions{display:flex;align-items:center;gap:6px}
+.icon-btn{all:unset;box-sizing:border-box;width:30px;height:30px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:var(--mute);cursor:pointer;flex:none;font-size:15px}
+.icon-btn:hover,.text-btn:hover,.zoom button:hover{background:var(--hover);color:var(--ink)}
+.icon-btn[data-action=toggle-inspector][aria-pressed=true]{background:var(--accent-tint);color:var(--accent-ink)}
+.text-btn{all:unset;box-sizing:border-box;padding:7px 12px;border-radius:8px;font-weight:500;cursor:pointer;white-space:nowrap}
+.text-btn[aria-pressed=true]{background:var(--accent-tint);color:var(--accent-ink)}
+.dark-btn{all:unset;box-sizing:border-box;padding:7px 14px;border-radius:8px;background:var(--btn);color:var(--btn-ink);font-weight:500;cursor:pointer;white-space:nowrap}.dark-btn:hover{background:var(--btn-hover)}
+.zoom{display:flex;align-items:center;gap:2px;padding:0 4px}.zoom button{all:unset;box-sizing:border-box;height:28px;border-radius:6px;text-align:center;cursor:pointer}.zoom button[data-action]{width:26px;font-size:15px;color:var(--mute)}#zoom-level{width:46px;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--field);gap:2px}.seg button{all:unset;box-sizing:border-box;padding:4px 9px;border-radius:6px;font-size:12px;font-weight:500;color:var(--mute);cursor:pointer}.seg button:hover:not([aria-pressed=true]){color:var(--ink)}.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px #14141e14}
+.agent-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;border-radius:999px;background:var(--accent-tint);color:var(--accent-ink);font-weight:500;font-size:12px;white-space:nowrap}.agent-pill[hidden]{display:none}
+.agent-pill i{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:dt-pulse 1s ease-in-out infinite}
+@keyframes dt-pulse{50%{opacity:.35;transform:scale(.8)}}
+
+.side{display:flex;flex-direction:column;gap:18px;padding:14px 10px 12px;border-right:1px solid var(--line);background:var(--panel);overflow:hidden;min-height:0}
+.find{display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:8px;background:var(--field);color:var(--mute2);flex:none}
+.find input{all:unset;flex:1;min-width:0;padding:8px 0;color:var(--ink)}.find input::placeholder{color:var(--mute2)}.find input::-webkit-search-cancel-button{display:none}
+.find:focus-within{box-shadow:0 0 0 2px var(--accent)}.find:focus-within kbd{display:none}.find kbd{background:none;padding:0}
+.groups{flex:1;overflow:auto;display:flex;flex-direction:column;gap:18px;margin:0 -10px;padding:0 10px;min-height:0}
+.group h2{display:flex;justify-content:space-between;margin:0;padding:0 10px 6px;font-size:12px;font-weight:500;color:var(--mute2)}.group h2 .n{font-weight:400;color:var(--faint)}
+.group ul{display:flex;flex-direction:column;gap:1px}
+.frow{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:6px 10px;line-height:16px;border-radius:7px;cursor:pointer}
+.frow:hover{background:var(--hover)}.frow[aria-current=true]{background:var(--accent-tint);color:var(--accent-ink);font-weight:500}
+.frow .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mono{font-family:var(--mono)}
+.slot{width:22px;display:flex;justify-content:flex-end;flex:none}
+.badge,.count{display:inline-block;min-width:18px;padding:1px 6px;border-radius:999px;background:var(--warn-tint);color:var(--warn-ink);font:500 11px/14px var(--sans);text-align:center}.badge[hidden],.count[hidden]{display:none}
+.group:not(.open) li.extra:not(.current){display:none}.side.searching li{display:block!important}.side.searching li[hidden]{display:none!important}.side.searching .more{display:none}.side.searching .group.none{display:none}
+.more{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;line-height:16px;border-radius:7px;color:var(--mute2);cursor:pointer}.more:hover{background:var(--hover);color:var(--ink)}
+.side-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 10px 0;border-top:1px solid var(--line);font-size:12px;color:var(--mute2);flex:none;white-space:nowrap}
+.problems{all:unset;cursor:pointer;color:var(--warn-ink);border-radius:5px;padding:1px 4px;margin:-1px -4px}.problems:hover{background:var(--warn-tint)}
+.file-errors{display:grid;gap:4px;padding:0 10px;font-size:12px}.file-errors .err{color:var(--warn-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint{color:var(--mute);font-size:12px;line-height:1.5;margin:6px 10px}
+
+.canvas{position:relative;overflow:hidden;background-color:var(--canvas);background-image:radial-gradient(var(--dot) 1px,transparent 1px);touch-action:none;cursor:default}
 .canvas.grab{cursor:grab}.canvas.panning{cursor:grabbing}.canvas.commenting .frame-body{cursor:crosshair}
+/* While commenting, a cover over each live frame takes the click, which the frame would keep. */
+.canvas.commenting .frame.app .frame-body::after{content:"";position:absolute;inset:0;z-index:1}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 .frame{position:absolute;font-family:${t.theme.fontFamily}}
-.frame-title{position:absolute;bottom:100%;left:0;max-width:calc(100% / var(--inv,1));transform:scale(var(--inv,1));transform-origin:0 100%;display:flex;gap:6px;align-items:center;padding:0 0 8px;font:500 12px/1.2 ui-sans-serif,system-ui,sans-serif;color:#6b6e76;white-space:nowrap;cursor:move;user-select:none}.frame-title>span:first-of-type{overflow:hidden;text-overflow:ellipsis;min-width:4ch}.frame-title svg{flex:none}
-.frame.selected .frame-title{color:#0d99ff}
-.frame-body{position:relative;min-width:320px;background:${c.surface};border-radius:4px;box-shadow:0 0 0 1px #0000000f,0 2px 8px #00000012;padding:24px}
-.frame.selected .frame-body{box-shadow:0 0 0 2px #0d99ff,0 1px 3px #0000001a}
+.frame-title{position:absolute;bottom:100%;left:0;max-width:calc(100% / var(--inv,1));transform:scale(var(--inv,1));transform-origin:0 100%;display:flex;gap:8px;align-items:center;padding:0 0 12px;font:500 13px/16px var(--sans);color:var(--mute);white-space:nowrap;cursor:move;user-select:none}
+.frame-title .fname{overflow:hidden;text-overflow:ellipsis;min-width:4ch;flex:none;max-width:60%}.frame-title .path{font:400 12px/16px var(--mono);color:var(--mute2);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.frame.selected .frame-title{color:var(--accent-ink)}
+.frame-body{position:relative;min-width:320px;background:${c.surface};border-radius:10px;box-shadow:var(--shadow);padding:36px}
+.frame.selected .frame-body{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
 .frame.broken .frame-body{min-width:320px}
-.src{font:12px/1.4 ui-sans-serif,system-ui,sans-serif;color:#6b6e76;margin:0 0 12px;max-width:640px}.src code{color:#1e1f22}
+.src{font:12px/1.4 var(--sans);color:#6e6d78;margin:0 0 16px;max-width:640px}.src code{color:#16161d}
 table{border-collapse:separate;border-spacing:8px;margin:-8px}
-th{font:600 11px ui-sans-serif,system-ui,sans-serif;color:#6b6e76;text-align:left;white-space:nowrap}
+th{font:500 11px var(--sans);color:#8a8994;text-align:left;white-space:nowrap}
 td{border:1px dashed #dcdde1;border-radius:6px;padding:14px;vertical-align:middle}
-td.bad{border:2px solid ${c.danger}}.cell{position:relative;display:inline-block}
-.pin{position:absolute;top:-13px;right:-13px;width:20px;height:20px;border-radius:50%;font:700 11px/20px system-ui;text-align:center;color:#fff;background:${c.danger};box-shadow:0 0 0 2px #fff}
+td.bad{border:1.5px dashed var(--warn)}.cell{position:relative;display:inline-block}
+.pin{position:absolute;top:-13px;right:-13px;width:20px;height:20px;border-radius:50%;font:600 11px/20px var(--sans);text-align:center;color:#fff;background:var(--warn);box-shadow:0 0 0 2px #fff}
 .pin.warning{background:#b54708}
-.findings{font:12px/1.5 ui-sans-serif,system-ui,sans-serif;margin:16px 0 0;padding-left:18px;list-style:decimal;max-width:640px}.findings .warning{color:#7a3e00}
-.ok{font:12px ui-sans-serif,system-ui,sans-serif;color:#067647;margin:14px 0 0}
-.cpin{position:absolute;transform:translate(-4px,-100%) scale(var(--inv,1));transform-origin:0 100%;min-width:24px;height:24px;padding:0 6px;border:0;border-radius:12px 12px 12px 2px;background:#ffc700;color:#1e1f22;font:700 11px/24px system-ui;cursor:pointer;box-shadow:0 1px 3px #0003}
-.cpin.active{background:#0d99ff;color:#fff}
+.frame .findings,.frame .ok{display:none}
+.cpin{position:absolute;transform:translate(-4px,-100%) scale(var(--inv,1));transform-origin:0 100%;min-width:24px;height:24px;padding:0 6px;border:0;border-radius:12px 12px 12px 2px;background:#ffc700;color:#16161d;font:600 11px/24px var(--sans);cursor:pointer;box-shadow:0 1px 3px #0003}
+.cpin.active{background:var(--accent);color:#fff}
 .dt-input::placeholder{color:var(--ph)}
-.inspector{overflow:auto;border-left:1px solid #e6e6e9;background:#fff;padding:0 0 24px}
-.inspector h2{font-size:13px;margin:0;padding:16px 16px 4px;display:flex;gap:6px;align-items:baseline}.inspector h2 .dim{font-weight:400;font-size:12px}
-.inspector h3{font-size:11px;font-weight:600;color:#6b6e76;margin:12px 0 0;padding:14px 16px 8px;border-top:1px solid #eeeef0}
-.field{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;padding:4px 16px}
-.field>span{color:#6b6e76;font-size:12px}
-.field input[type=text],.field input[type=number],.field select{font:inherit;width:100%;border:1px solid #e1e2e6;border-radius:5px;padding:4px 6px;background:#fff;min-width:0}
-.field input:focus,.field select:focus{outline:2px solid #0d99ff;outline-offset:-1px;border-color:transparent}
-.slider{display:grid;grid-template-columns:1fr 56px;gap:6px;align-items:center}.slider input[type=range]{width:100%;accent-color:#0d99ff}
-.chips{display:flex;flex-wrap:wrap;gap:4px}.chips label{display:inline-flex}.chips input{position:absolute;opacity:0;pointer-events:none}
-.chips span{padding:3px 8px;border:1px solid #e1e2e6;border-radius:12px;font-size:12px;cursor:pointer}.chips input:checked+span{background:#1e1f22;color:#fff;border-color:#1e1f22}.chips input:focus-visible+span{outline:2px solid #0d99ff}
-.color{display:grid;grid-template-columns:28px 1fr;gap:6px}.color input[type=color]{width:28px;height:28px;padding:0;border:1px solid #e1e2e6;border-radius:5px;background:none}
-.switch{display:flex;gap:8px;align-items:center;padding:6px 14px;font-size:12px;cursor:pointer}
-.inspector .note{color:#6b6e76;font-size:12px;line-height:1.5;padding:4px 16px;margin:4px 0}.inspector .note code{font-size:11px;word-break:break-all}.inspector .findings{margin:4px 16px 0;padding-left:16px}
-.more{border-top:1px solid #eeeef0;margin-top:12px}.more summary{cursor:pointer;padding:12px 16px 8px;font-size:11px;font-weight:600;color:#6b6e76}.inspector .bad{color:${c.danger}}
-.pop{position:absolute;z-index:4;width:280px;background:#fff;border-radius:10px;box-shadow:0 4px 24px #0003,0 0 0 1px #0000000f;padding:10px;font-size:13px}
-.pop[hidden]{display:none}.pop textarea{width:100%;min-height:64px;font:inherit;border:1px solid #dcdde1;border-radius:6px;padding:6px;resize:vertical}
-.pop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}.pop .msg{margin:0 0 8px}.pop .msg b{font-size:11px;color:#6b6e76;display:block}
-.primary{background:#0d99ff;color:#fff;border-color:#0d99ff}.primary:hover{background:#0b87e0}
-.kebab{all:unset;order:2;cursor:pointer;padding:0 4px;border-radius:4px;color:#8a8d94;line-height:16px;opacity:0}.frame:hover .kebab,.frame.selected .kebab,.kebab:focus-visible{opacity:1}.kebab:hover{background:#0000000f;color:#1e1f22}
-.tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#e5f4ff;color:#0b6fd6}
-table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:2px solid ${c.danger}}
-.menu{position:fixed;z-index:5;min-width:190px;background:#1e1f22;color:#fff;border-radius:8px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
-#toast{position:fixed;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast[hidden]{display:none}
-.count[hidden]{display:none}
-.frame[hidden]{display:none}
-.panel-body .row{display:flex;align-items:center;gap:6px;margin:0 0 8px}.panel-body .row.spread{justify-content:space-between;white-space:nowrap}p.empty{margin:0;padding:0 0 4px}.panel-body .row .seg{margin:0}
-.tool.icon{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:15px}
-.link{all:unset;cursor:pointer;color:#0b6fd6;font-size:12px;padding:2px 6px;border-radius:5px;transition:background-color .15s ease}.link:hover{background:#e5f4ff}
-details.sub{margin:4px 0 0}details.sub summary{cursor:pointer;color:#6b6e76;font-size:12px;padding:2px 0;list-style-position:inside}
-.keys{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:8px 0 0;font-size:12px}.keys dt{color:#6b6e76}.keys dd{margin:0;text-align:right}
-.citem.row{display:flex;justify-content:space-between;gap:8px}.citem.row .what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-html[data-ui=dark] .link{color:#7cc6ff}html[data-ui=dark] .link:hover{background:#0d99ff2e}html[data-ui=dark] :is(details.sub summary,.keys dt){color:#a0a3ab}
-html[data-ui=dark] .frame-body{color:#1e1f22}body[data-mode=dark] .frame.app .frame-body{color:#e6e6e9}iframe.live-frame{color-scheme:light}body[data-mode=dark] iframe.live-frame{color-scheme:dark}body[data-mode=dark] .frame.app .frame-body{background:#0b0b0d}
-html[data-ui=dark] body{color:#e6e6e9;background:#1e1f22;color-scheme:dark}
-html[data-ui=dark] :is(.bar,.side,.inspector){background:#26272b;border-color:#38393e}
-html[data-ui=dark] :is(.panel,.inspector h3,.more){border-color:#34353a}
-html[data-ui=dark] :is(.dim,.bar .dim,.panel h3,.facts dt,.hint,.sw,.field>span,.src,.frame-title,.inspector h3,.citem .who,th,.panel-toggle::before,.proj-branch,.inspector .note,.more summary){color:#a0a3ab}
-html[data-ui=dark] .proj-badge{background:#303136;border-color:#3a3b40}html[data-ui=dark] :is(.proj-name,.src code){color:#e6e6e9}
-html[data-ui=dark] :is(.tool:hover,.btn:hover,.layers button:hover,.citem:hover,.seg button:hover:not([aria-pressed=true])){background:#35363b}
-html[data-ui=dark] :is(.btn,.seg,kbd,.field input[type=text],.field input[type=number],.field select,.pop textarea){border-color:#45464c}
-html[data-ui=dark] .seg button{color:inherit}html[data-ui=dark] .seg button[aria-pressed=true]{background:#0d99ff2e;color:#7cc6ff}
-html[data-ui=dark] .layers button[aria-current=true]{background:#0d99ff2e;color:#7cc6ff}
-html[data-ui=dark] .canvas{background-color:#18191b;background-image:radial-gradient(#34353a 1px,transparent 1px)}
-html[data-ui=dark] :is(.field input,.field select,.pop textarea){background:#1e1f22;color:inherit}
-html[data-ui=dark] .pop{background:#2a2b2f;color:#e6e6e9}html[data-ui=dark] .pop .msg b{color:#a0a3ab}
-html[data-ui=dark] .problems:hover{background:#ffffff14}html[data-ui=dark] .kebab:hover{background:#ffffff14;color:#e6e6e9}
-html[data-ui=dark] .links a{color:#7cc6ff}html[data-ui=dark] .agent-pill{color:#c3a8ff}html[data-ui=dark] .sw span{box-shadow:inset 0 0 0 1px #ffffff1f}
-html[data-ui=dark] .frame.selected .frame-title{color:#4db5ff}html[data-ui=dark] .tool[aria-pressed=true]{background:#0d99ff2e;color:#7cc6ff}
-.seg button:hover:not([aria-pressed=true]){background:#f1f1f3}.bar .seg{margin:0 4px 0 0}
-[data-select].closed span:first-of-type{opacity:.6}
-.problems{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-radius:12px;color:inherit}
-.problems:hover{background:rgba(0,0,0,.06)}
-.problems:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.agent-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;border-radius:999px;background:#9b6bff1f;color:#6d3fe0;font-weight:600;font-size:12px}.agent-pill[hidden]{display:none}
-.agent-pill i{width:7px;height:7px;border-radius:50%;background:#9b6bff;animation:dt-pulse 1s ease-in-out infinite}
-@keyframes dt-pulse{50%{opacity:.35;transform:scale(.8)}}
-.frame.editing .frame-body{outline:2px solid #9b6bff;outline-offset:0;box-shadow:0 0 0 calc(6px * var(--inv,1)) #9b6bff2e;transition:box-shadow .2s}
-.frame.editing .frame-title{color:#6d3fe0}.frame.editing .frame-title::after{order:1;content:attr(data-edit-label);margin-left:6px;padding:1px 6px;border-radius:999px;background:#9b6bff;color:#fff;font-size:10px;font-weight:600}
-@media (prefers-reduced-motion:reduce){.agent-pill i{animation:none}}.frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;width:320px;height:120px;background:transparent}
+.kebab{all:unset;cursor:pointer;padding:0 4px;border-radius:4px;color:var(--mute2);line-height:16px;opacity:0}.frame:hover .kebab,.frame.selected .kebab,.kebab:focus-visible{opacity:1}.kebab:hover{background:var(--hover);color:var(--ink)}
+.tag{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--accent-tint);color:var(--accent-ink)}
+table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:1.5px dashed var(--warn)}
+.frame.editing .frame-body{box-shadow:0 0 0 2px var(--accent),0 0 0 calc(8px * var(--inv,1)) #9b6bff2e,var(--shadow);transition:box-shadow .2s}
+.frame.editing .frame-title{color:var(--accent-ink)}.frame.editing .frame-title::after{content:attr(data-edit-label);padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:500}
+@media (prefers-reduced-motion:reduce){.agent-pill i{animation:none}}
+.frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;border-radius:10px;width:320px;height:120px;background:transparent}
 .frame[data-kind=page] .live-frame{width:1282px;height:800px}
-.frame.app .findings:empty{display:none}.frame.app pre.err{margin:12px;white-space:pre-wrap;max-width:480px;font:12px/1.4 ui-monospace,monospace}
-.menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;border-radius:5px;cursor:pointer;font-size:12px}.menu button:hover{background:#0d99ff}
+.frame.app pre.err{margin:16px;white-space:pre-wrap;max-width:480px;font:12px/1.5 var(--mono);color:var(--warn-ink)}
+.stepper{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px;border-radius:10px;background:var(--panel);box-shadow:0 1px 2px #14141e0f,0 6px 20px #14141e14;z-index:2;white-space:nowrap}
+.stepper button{all:unset;box-sizing:border-box;height:30px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.stepper button:hover{background:var(--hover)}
+.stepper [data-action=prev],.stepper [data-action=next]{width:32px}#step-pos{padding:0 8px;color:var(--mute);font-variant-numeric:tabular-nums}#step-pos b{color:var(--ink);font-weight:500}
+.stepper i{width:1px;height:18px;background:var(--line)}#open-toggle{padding:0 10px}
+.hint-pill{position:absolute;left:50%;top:20px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:#16161de6;color:#fff;font-size:12px;white-space:nowrap;z-index:2;pointer-events:none;transition:opacity .3s}.hint-pill kbd{background:#ffffff24;color:#fff}.hint-pill[hidden]{display:block;opacity:0}
+
+.inspector{display:flex;flex-direction:column;gap:24px;padding:18px 20px 16px;border-left:1px solid var(--line);background:var(--panel);overflow:auto;min-height:0}
+.ins-head{display:flex;flex-direction:column;gap:6px}.ins-head h2{margin:0;font-size:18px;line-height:22px;font-weight:600;letter-spacing:-.015em;overflow-wrap:anywhere}
+.lede{margin:0;color:var(--mute);font-size:13px;line-height:19px}.lede code{font:12px var(--mono);overflow-wrap:anywhere}
+.ins-sec{display:flex;flex-direction:column;gap:10px}.ins-sec h3,.sec-head{margin:0;font-size:12px;font-weight:500;color:var(--mute2);display:flex;justify-content:space-between;align-items:baseline}.sec-head h3{margin:0;font:inherit}.sec-head span{font-weight:400}.sec-head kbd{background:none;padding:0;color:var(--ink2)}
+.finding{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:10px;background:var(--warn-bg)}
+.f-row{display:flex;gap:10px;align-items:flex-start}.f-row svg{flex:none;margin-top:1px}.f-title{margin:0;font-size:14px;line-height:18px;font-weight:500;overflow-wrap:anywhere}.f-detail{margin:3px 0 0;color:var(--mute);line-height:19px;overflow-wrap:anywhere}
+.f-actions{display:flex;gap:6px;padding-left:26px}
+.chip-btn{all:unset;box-sizing:border-box;padding:5px 10px;border-radius:7px;background:var(--panel);font-size:12px;font-weight:500;cursor:pointer}.chip-btn:hover{background:var(--hover)}
+.ghost-btn{all:unset;box-sizing:border-box;padding:5px 10px;border-radius:7px;color:var(--mute);font-size:12px;font-weight:500;cursor:pointer}.ghost-btn:hover{background:#14141e0a;color:var(--ink)}
+.pass{display:flex;gap:10px;align-items:center;margin:0;padding:2px 14px;color:var(--ink2)}.pass svg{flex:none}
+.comment{all:unset;box-sizing:border-box;display:flex;gap:10px;width:100%;padding:6px 8px;margin:0 -8px;border-radius:8px;cursor:pointer;width:calc(100% + 16px)}.comment:hover{background:var(--hover)}
+.avatar{width:22px;height:22px;border-radius:50%;background:#e7f9ef;color:#15803d;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
+.c-body{display:flex;flex-direction:column;gap:2px;min-width:0}.c-text{line-height:19px;overflow-wrap:anywhere}.c-meta{font-size:12px;color:var(--mute2)}
+.empty{margin:0;color:var(--mute);font-size:13px}
+.grow{flex:1}
+.ask{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:12px;background:var(--field);flex:none}
+.ask textarea{all:unset;box-sizing:border-box;width:100%;min-height:20px;max-height:160px;line-height:19px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);field-sizing:content}.ask textarea::placeholder{color:var(--mute2)}
+.ask:focus-within{box-shadow:0 0 0 2px var(--accent)}.ask textarea:focus-visible{outline:0}
+.ask-row{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--mute)}
+.send{all:unset;box-sizing:border-box;width:26px;height:26px;border-radius:7px;background:var(--btn);color:var(--btn-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}.send:hover{background:var(--btn-hover)}
+.tweak{border-top:1px solid var(--line);padding-top:12px;flex:none}.tweak>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-weight:500;color:var(--mute);border-radius:6px}.tweak>summary::-webkit-details-marker{display:none}
+.tweak>summary::before{content:"";width:0;height:0;border-style:solid;border-width:4px 0 4px 6px;border-color:transparent transparent transparent var(--mute2);transition:transform .15s}.tweak[open]>summary::before{transform:rotate(90deg)}
+.tweak>summary span:first-child{flex:1}.tweak>summary .dim{font-weight:400;font-size:12px;color:var(--faint)}.tweak>summary:hover{color:var(--ink)}
+.tweak-body{padding-top:8px}.tweak-body h4{font-size:12px;font-weight:500;color:var(--mute2);margin:14px 0 4px}
+.field{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:center;padding:4px 0}
+.field>span{color:var(--mute);font-size:12px}
+.field input[type=text],.field input[type=number],.field select{font:inherit;width:100%;border:0;border-radius:6px;padding:5px 7px;background:var(--field);color:inherit;min-width:0}
+.field input:focus,.field select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.slider{display:grid;grid-template-columns:1fr 56px;gap:6px;align-items:center}.slider input[type=range]{width:100%;accent-color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chips label{display:inline-flex}.chips input{position:absolute;opacity:0;pointer-events:none}
+.chips span,.chip{padding:3px 8px;border-radius:999px;background:var(--field);font-size:12px;cursor:pointer}.chip{cursor:default}.chips input:checked+span{background:var(--accent-tint);color:var(--accent-ink);font-weight:500}.chips input:focus-visible+span{outline:2px solid var(--accent)}
+.color{display:grid;grid-template-columns:28px 1fr;gap:6px}.color input[type=color]{width:28px;height:28px;padding:0;border:0;border-radius:6px;background:none}
+.switch{display:flex;gap:8px;align-items:center;padding:6px 0;font-size:12px;cursor:pointer}
+.note{color:var(--mute);font-size:12px;line-height:1.5;margin:4px 0}.note code{font-size:11px;word-break:break-all}.bad{color:var(--warn-ink)}
+.more-fields{margin-top:8px}.more-fields summary{cursor:pointer;font-size:12px;color:var(--mute2);padding:4px 0}
+.facts{display:grid;grid-template-columns:64px 1fr;gap:6px 8px;margin:0}.facts dt{color:var(--mute)}.facts dd{margin:0;display:flex;gap:6px;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:12px;height:12px;border-radius:3px;box-shadow:inset 0 0 0 1px #0002;flex:none}
+.ins-sec h3+.facts{margin-top:2px}.ins-sec .facts+h3{margin-top:6px}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px}.sw{display:grid;gap:4px;font-size:11px;color:var(--mute);line-height:1.2}.sw span{height:32px;border-radius:6px;box-shadow:inset 0 0 0 1px #0000001a}.sw code{font-family:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inspector .hint{margin:0}.comments{display:flex;flex-direction:column;gap:2px}
+.citem{all:unset;box-sizing:border-box;display:grid;gap:2px;width:100%;padding:6px 8px;border-radius:7px;cursor:pointer}.citem:hover{background:var(--hover)}.citem .who{font-size:12px;color:var(--mute2)}.citem.resolved .what{text-decoration:line-through;color:var(--mute2)}
+.row-ctl{display:flex;align-items:center;gap:6px}
+details.sub summary{cursor:pointer;color:var(--mute);font-size:12px;padding:2px 0}
+.keys{display:grid;grid-template-columns:1fr auto;gap:6px 8px;margin:8px 0 0;font-size:12px}.keys dt{color:var(--mute)}.keys dd{margin:0;text-align:right}
+.btn{all:unset;box-sizing:border-box;padding:6px 12px;border-radius:7px;background:var(--field);font-weight:500;cursor:pointer}.btn:hover{background:var(--hover)}
+.primary,.btn.primary{background:var(--btn);color:var(--btn-ink)}.btn.primary:hover{background:var(--btn-hover)}
+.pop{position:absolute;z-index:4;width:280px;background:var(--panel);border-radius:12px;box-shadow:0 4px 24px #0003,0 0 0 1px #0000000f;padding:12px;font-size:13px}
+.pop[hidden]{display:none}.pop textarea{width:100%;min-height:64px;font:inherit;border:0;border-radius:8px;padding:8px;background:var(--field);color:inherit;resize:vertical}
+.pop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}.pop .msg{margin:0 0 8px}.pop .msg b{font-size:12px;font-weight:500;color:var(--mute2);display:block}
+.menu{position:fixed;z-index:5;min-width:190px;background:#1e1e24;color:#fff;border-radius:10px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
+.menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 10px;border-radius:6px;cursor:pointer;font-size:13px}.menu button:hover,.menu button:focus-visible{background:#ffffff1f;outline:0}
+#toast{position:fixed;z-index:6;left:50%;bottom:84px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast.ok{background:#16161d}#toast[hidden]{display:none}
+.frame[hidden]{display:none}
+.err{color:var(--warn-ink)}
+html[data-ui=dark] .frame-body{color:#16161d}body[data-mode=dark] .frame.app .frame-body{color:#e6e6e9;background:#0b0b0d}iframe.live-frame{color-scheme:light}body[data-mode=dark] iframe.live-frame{color-scheme:dark}
+html[data-ui=dark] .slash{color:#4a4a52}html[data-ui=dark] .seg button[aria-pressed=true]{background:#3a3a43}html[data-ui=dark] .avatar{background:#15803d33;color:#86efac}
+html[data-ui=dark] .ghost-btn:hover{background:#ffffff12}
 </style><style>
 :root{--dt-font-family:${t.theme.fontFamily};--dt-radius:${t.radius}px}
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}">
-<header class="bar"><h1><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</h1>${projectBadge}<span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span id="status" class="dim" data-spec-errors="${total}">${status}</span><span class="sep"></span><span id="selection" class="dim"></span>
-${pageLayers || appLayers ? MODE_TOGGLE : ""}${pageLayers ? DEVICE_TOGGLE : ""}<button class="tool" data-action="comment" aria-pressed="false" title="Comment (C)">💬 Comment</button>
-<button class="btn primary" data-action="export-menu" aria-haspopup="menu">Export ▾</button>
-<button class="tool ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg></button><button class="tool" data-action="zoom-out" title="Zoom out (-)">−</button><button class="tool" id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button class="tool" data-action="zoom-in" title="Zoom in (+)">+</button><button class="tool" data-action="zoom-fit" title="Fit all (⇧1)">Fit</button></header>
-<aside class="side" id="side">${side}</aside>
+<header class="bar"><button class="icon-btn" data-action="toggle-side" aria-pressed="true" aria-label="Frames panel" title="Frames panel ([)">${ICON_LEFT_PANEL}</button><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</span>${projectLabel}<span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span class="sep"></span>
+<div class="actions">${hasApp ? MODE_TOGGLE : ""}${pageRows.length ? DEVICE_TOGGLE : ""}<div class="zoom"><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button><button class="icon-btn" data-action="toggle-inspector" aria-pressed="true" aria-label="Audit panel" title="Audit panel (])">${ICON_RIGHT_PANEL}</button></div></header>
+<aside class="side" id="side" aria-label="Frames">${side}</aside>
 <main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${appFrames}${frames}</div>
+<div class="hint-pill" id="panels-hint" role="status" hidden>Panels hidden · <kbd>[</kbd> frames · <kbd>]</kbd> audit · double-click a frame to audit it</div>
+<div class="stepper" id="stepper"><button data-action="prev" aria-label="Previous frame" title="Previous frame (←)">${ICON_PREV}</button><span id="step-pos" aria-live="polite"></span><button data-action="next" aria-label="Next frame" title="Next frame (→)">${ICON_NEXT}</button><i aria-hidden="true"></i><button id="open-toggle" data-action="show-all">All frames</button></div>
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
 <div class="pop" id="thread" hidden></div>
 <div class="menu" id="menu" role="menu" hidden></div></main>
-<aside class="inspector" id="inspector" aria-label="Inspector"></aside>
+<aside class="inspector" id="inspector" aria-label="Audit"></aside>
+<template id="overview">${overview}</template>
 <script type="application/json" id="layout-data">${data}</script>
 <script>${CANVAS_SCRIPT}</script>
 </body></html>`;

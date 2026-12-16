@@ -31,7 +31,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.z + ")";
     // Frame names and comment pins stay the same size on screen, like in Figma.
     world.style.setProperty("--inv", String(Math.min(4, 1 / view.z)));
-    const step = 24 * view.z;
+    const step = 20 * view.z;
     canvas.style.backgroundSize = step + "px " + step + "px";
     canvas.style.backgroundPosition = view.x + "px " + view.y + "px";
     const zoom = $("#zoom-level");
@@ -61,15 +61,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const f = allFrames().find((x) => x.dataset.slug === b.dataset.select);
       b.classList.toggle("closed", !!f && !isShown(f));
     }
-    const n = $("#open-count");
-    if (n) {
-      const app = allFrames().filter((f) => f.classList.contains("app"));
-      n.textContent = data.showAll ? "All " + app.length + " shown" : app.filter(isShown).length + " of " + app.length + " shown";
-      // One link: show everything, or go back to only the selected frame.
-      const t = $("#open-toggle");
-      const all = data.showAll || app.every(isShown);
-      if (t) { t.dataset.action = all ? "show-selected" : "show-all"; t.textContent = all ? "Only selected" : "Show all"; }
+    // One button: show everything, or go back to only the selected frame.
+    const app = allFrames().filter((f) => f.classList.contains("app"));
+    const t = $("#open-toggle");
+    const all = data.showAll || app.every(isShown);
+    if (t) {
+      t.hidden = !app.length;
+      t.dataset.action = all ? "show-selected" : "show-all";
+      t.textContent = all ? "Only this frame" : "All frames";
+      t.title = all ? "Show only the selected frame" : "Show all " + app.length + " frames from your project";
     }
+    updateStepper();
   }
   function openFrames(slugs) {
     let changed = false;
@@ -163,11 +165,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     sessionStorage.setItem("dt-selected", selected);
     if (slug) openFrames([slug]);
     for (const f of allFrames()) f.classList.toggle("selected", f.dataset.slug === selected);
-    for (const b of $$("[data-select]")) b.setAttribute("aria-current", b.dataset.select === selected ? "true" : "false");
-    const info = $("#selection");
+    for (const b of $$("[data-select]")) {
+      const on = b.dataset.select === selected;
+      b.setAttribute("aria-current", on ? "true" : "false");
+      // The selected row stays in sight even when its group is folded.
+      const li = b.closest("li");
+      if (li) li.classList.toggle("current", on);
+    }
     const f = allFrames().find((x) => x.dataset.slug === selected);
-    if (info) info.textContent = f ? f.dataset.name + " · " + f.dataset.kind : "";
     if (focus && f) { autoFit = false; fit([f], 1); }
+    updateStepper();
     renderInspector();
   }
 
@@ -198,7 +205,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }, { passive: false });
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".pop, .menu")) return;
+    if (e.target.closest(".pop, .menu, .stepper")) return;
     const title = e.target.closest(".frame-title");
     const frame = e.target.closest(".frame");
     if (e.target.closest(".cpin") || e.target.closest(".kebab")) return;
@@ -256,7 +263,27 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   document.addEventListener("keydown", (e) => {
     if (e.target.closest && e.target.closest("#composer") && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitDraft(); return; }
     if (e.target.closest && e.target.closest("#composer") && e.key === "Escape") { setCommenting(false); return; }
+    if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+      e.preventDefault();
+      if (!panels.side) setPanel("side", true);
+      const input = $("#find");
+      if (input) { input.focus(); input.select(); }
+      return;
+    }
+    if (e.target.id === "find" && (e.key === "Escape" || e.key === "Enter")) {
+      // Enter jumps to the first match; either key clears the search.
+      const first = e.key === "Enter" ? $$("#side li:not([hidden]) [data-select]")[0] : null;
+      e.target.value = ""; filterFrames();
+      if (first) select(first.dataset.select, true);
+      e.target.blur();
+      return;
+    }
     if (typing(e.target)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) { /* leave browser shortcuts alone */ }
+    else if (e.key === "[") { setPanel("side", !panels.side); return; }
+    else if (e.key === "]") { setPanel("inspector", !panels.inspector); return; }
+    else if (e.key === "ArrowLeft" && !e.shiftKey) { step(-1); return; }
+    else if (e.key === "ArrowRight" && !e.shiftKey) { step(1); return; }
     if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setCommenting(!commenting); return; }
     if (e.code === "Space") { spaceDown = true; canvas.classList.add("grab"); if (e.target === document.body) e.preventDefault(); }
     else if (e.shiftKey && e.key === "!") fit(frames());
@@ -280,7 +307,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (it && it.run) it.run();
       return;
     }
-    const t = e.target.closest("[data-action],[data-select],[data-arrange],[data-comment],.panel-toggle");
+    const t = e.target.closest("[data-action],[data-select],[data-arrange],[data-comment]");
     if (!t) return;
     if (t.dataset.action === "frame-menu") {
       const f = t.closest(".frame");
@@ -306,7 +333,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     if (t.dataset.comment) {
       const c = comments.find((x) => x.id === t.dataset.comment);
-      if (c && t.classList.contains("citem")) {
+      if (c && (t.classList.contains("citem") || t.classList.contains("comment"))) {
         const f = frames().find((x) => x.dataset.slug === c.slug);
         if (f) { select(c.slug); fit([f], 1); }
       }
@@ -317,14 +344,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else if (t.dataset.arrange) {
       layout = { arrange: t.dataset.arrange, frames: {} };
       place(); fit(frames()); save(); syncArrange();
-    } else if (t.classList.contains("panel-toggle")) {
-      const panel = t.closest(".panel");
-      const open = panel.classList.toggle("closed") ? "0" : "1";
-      sessionStorage.setItem("dt-panel-" + panel.dataset.panel, open);
-      t.setAttribute("aria-expanded", open === "1" ? "true" : "false");
     } else {
       const a = t.dataset.action;
-      if (a === "zoom-in") zoomCenter(1.2);
+      if (a === "toggle-side") setPanel("side", !panels.side);
+      else if (a === "toggle-inspector") setPanel("inspector", !panels.inspector);
+      else if (a === "more") { const g = t.closest(".group"); setGroup(g, !g.classList.contains("open")); }
+      else if (a === "prev") step(-1);
+      else if (a === "next") step(1);
+      else if (a === "copy-fix") copy(fixes[Number(t.dataset.i)] || "", "Fix prompt copied. Paste it to your agent.");
+      else if (a === "show-me") { const f = frames().find((x) => x.dataset.slug === selected); if (f) { autoFit = false; fit([f], 1); } }
+      else if (a === "zoom-in") zoomCenter(1.2);
       else if (a === "zoom-out") zoomCenter(1 / 1.2);
       else if (a === "zoom-fit") fit(frames());
       else if (a === "show-all") { data.showAll = true; open = new Set(allFrames().filter((f) => f.classList.contains("app")).map((f) => f.dataset.slug)); saveOpen(); applyOpen(); place(); fit(frames()); }
@@ -394,6 +423,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // A save that fails must say so: otherwise a drag, comment or edit looks saved when it isn't.
   let toastTimer = 0;
   function saveFailed(error) {
+    toast("Couldn't save: " + ((error && error.message) || "the preview server didn't answer"), false);
+  }
+  function toast(message, ok) {
     let t = $("#toast");
     if (!t) {
       t = document.createElement("div");
@@ -401,10 +433,12 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       t.setAttribute("role", "alert");
       document.body.appendChild(t);
     }
-    t.textContent = "Couldn't save: " + ((error && error.message) || "the preview server didn't answer");
+    t.textContent = message;
+    t.className = ok ? "ok" : "";
+    t.setAttribute("role", ok ? "status" : "alert");
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
+    toastTimer = setTimeout(() => { t.hidden = true; }, ok ? 2400 : 6000);
   }
 
 
@@ -486,6 +520,68 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     return "<select data-k=\"" + name + "\">" + (inherit ? "<option value=\"\"" + (value ? "" : " selected") + ">theme (" + esc(inherit) + ")</option>" : "") + opts.join("") + (value && !known ? "<option selected value=\"" + esc(value) + "\">" + esc(value) + "</option>" : "") + "</select>";
   }
 
+  // ---- Audit panel ---------------------------------------------------------------------------
+  // The selected frame's checks, comments, a prompt for your agent and, folded away, the
+  // controls to tweak it by hand. With nothing selected: the library, all comments and layout.
+  const WARN_ICON = "<svg aria-hidden=true width=16 height=16 viewBox='0 0 16 16'><circle cx=8 cy=8 r=7 fill='#ea580c'/><rect x=7.25 y=4 width=1.5 height=5 rx=.75 fill='#fff'/><circle cx=8 cy=11.3 r=.9 fill='#fff'/></svg>";
+  const PASS_ICON = "<svg aria-hidden=true width=16 height=16 viewBox='0 0 16 16' fill=none stroke='#16a34a' stroke-width=1.6 stroke-linecap=round stroke-linejoin=round><path d='M3.5 8.5l3 3 6-6.5'/></svg>";
+  const SEND_ICON = "<svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=none stroke=currentColor stroke-width=1.5 stroke-linecap=round stroke-linejoin=round><path d='M6 10V2M2.5 5.5L6 2l3.5 3.5'/></svg>";
+  let fixes = [];
+  let askDraft = "";
+  let askFor = "";
+
+  function ago(iso) {
+    const s = (Date.now() - Date.parse(iso)) / 1000;
+    if (!(s >= 0)) return "";
+    if (s < 60) return "now";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    if (s < 86400) return Math.floor(s / 3600) + "h";
+    return Math.floor(s / 86400) + "d";
+  }
+  function head(title, lede) {
+    return "<div class=ins-head><h2>" + esc(title) + "</h2><p class=lede>" + lede + "</p></div>";
+  }
+  function checks(items, pass, name, file) {
+    fixes = items.map((f) => "Fix this accessibility problem in " + name + (file ? " (" + file + ")" : "") + ": " +
+      f.title + (f.detail ? " " + f.detail : "") + ". Keep the change small, then check it in the Diatomic preview.");
+    return "<section class=ins-sec><h3>Checks</h3>" + items.map((f, i) =>
+      "<div class=finding><div class=f-row>" + WARN_ICON + "<div><p class=f-title>" + esc(f.title) + "</p>" +
+      (f.detail ? "<p class=f-detail>" + esc(f.detail) + "</p>" : "") + "</div></div>" +
+      "<div class=f-actions><button class=chip-btn data-action=copy-fix data-i=" + i + ">Copy fix prompt</button>" +
+      "<button class=ghost-btn data-action=show-me>Show me</button></div></div>").join("") +
+      (pass ? "<p class=pass>" + PASS_ICON + esc(pass) + "</p>" : "") + "</section>";
+  }
+  function commentList(slug) {
+    const list = comments.filter((c) => c.slug === slug && !c.resolved);
+    return "<section class=ins-sec><div class=sec-head><h3>Comments</h3><span>Press <kbd>C</kbd> to add</span></div>" +
+      (list.length ? list.map((c) => "<button class=comment data-comment=\"" + esc(c.id) + "\"><span class=avatar aria-hidden=true>" +
+        esc((c.author || "?").charAt(0).toUpperCase()) + "</span><span class=c-body><span class=c-text>" + esc(c.text) +
+        "</span><span class=c-meta>" + esc(c.author) + (ago(c.createdAt) ? " · " + ago(c.createdAt) : "") +
+        (c.replies && c.replies.length ? " · " + c.replies.length + (c.replies.length === 1 ? " reply" : " replies") : "") +
+        "</span></span></button>").join("") : "<p class=empty>No comments on this frame yet.</p>") + "</section>";
+  }
+  function ask(name) {
+    if (askFor !== selected) { askDraft = ""; askFor = selected; }
+    return "<div class=grow></div><form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
+      "<div class=ask-row><span>Copies a prompt with this frame</span><button type=submit class=send aria-label=\"Copy prompt\" title=\"Copy prompt (⌘↵)\">" + SEND_ICON + "</button></div></form>";
+  }
+  function tweak(hint, body) {
+    const open = sessionStorage.getItem("dt-tweak") === "1";
+    return "<details class=tweak id=tweak" + (open ? " open" : "") + "><summary><span>Tweak by hand</span><span class=dim>" + esc(hint) + "</span></summary><div class=tweak-body>" + body + "</div></details>";
+  }
+  function themeFields(theme) {
+    return "<h4>Colour</h4>" + field("Brand", "<span class=color><input type=color data-k=seed value=\"" + esc(theme.seed) + "\" aria-label=\"Brand colour\">" + text("seed", theme.seed) + "</span>") +
+      "<h4>Shape</h4>" + field("Radius", slider("radius", theme.radius, 0, 24, 1, "px")) +
+      "<h4>Motion</h4>" + field("Duration", slider("motionDuration", theme.motionDuration, 0, 600, 10, "ms")) +
+      field("Easing", easingSelect("motionEasing", theme.motionEasing)) +
+      "<details class=more-fields><summary>Type and spacing</summary>" +
+      field("Grid", slider("spacingBase", theme.spacingBase, 2, 12, 1, "px")) +
+      field("Body text", slider("typeBase", theme.typeBase, 12, 22, 1, "px")) +
+      field("Type ratio", slider("typeRatio", theme.typeRatio, 1.05, 1.6, 0.005)) +
+      field("Font", text("fontFamily", theme.fontFamily)) +
+      "<p class=note>The agent takes sizes from these. You rarely need to change them.</p></details>";
+  }
+
   function renderInspector() {
     const el = $("#inspector");
     if (!el) return;
@@ -495,54 +591,106 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (app) {
       const list = liveFindings.get(selected) || [];
       const info = (data.app || {})[selected] || {};
-      el.innerHTML = "<h2>" + esc(app.dataset.name) + " <span class=dim>" + (info.route ? "page" : info.stories ? "stories" : "from your project") + "</span></h2>" +
-        "<p class=note>Rendered from <code>" + esc(app.dataset.file) + "</code>" + (info.stories ? " using <code>" + esc(info.stories) + "</code>" : "") + " with your project's CSS. Edit the source, or ask the agent to, and it updates here.</p>" +
-        (info.props && Object.keys(info.props).length ? "<h3>Variants</h3>" + Object.keys(info.props).map((k) => field(k, "<span class=chips>" + info.props[k].map((v) => "<span class=chip>" + esc(v) + "</span>").join("") + "</span>")).join("") : "") +
-        (info.parts && info.parts.length ? "<h3>Parts</h3><p class=note>" + info.parts.map(esc).join(", ") + "</p>" : "") +
-        "<h3>Checks</h3>" + (list.length ? "<ol class=findings>" + list.map((f) => "<li class=error>" + esc(f) + "</li>").join("") + "</ol>" : "<p class=note>✓ Text contrast passes, and it renders.</p>");
+      const name = app.dataset.name, file = app.dataset.file;
+      const lede = info.route
+        ? "A page from your project, rendered with your CSS. Ask your agent for changes and they show up here."
+        : "From your project, rendered with your CSS. Ask your agent for changes and they show up here.";
+      const loaded = liveFindings.has(selected);
+      const pass = !loaded ? "Checking…" : list.length ? "Everything else passes and renders" : "Text contrast passes, and it renders";
+      const props = info.props && Object.keys(info.props).length
+        ? "<h4>Variants</h4>" + Object.keys(info.props).map((k) => field(k, "<span class=chips>" + info.props[k].map((v) => "<span class=chip>" + esc(v) + "</span>").join("") + "</span>")).join("") : "";
+      const parts = info.parts && info.parts.length ? "<h4>Parts</h4><p class=note>" + info.parts.map(esc).join(", ") + "</p>" : "";
+      el.innerHTML = head(name, lede) + checks(list.map((f) => ({ title: f })), pass, name, file) + commentList(selected) + ask(name) +
+        tweak(props ? "variants, parts" : "source", props + parts + "<p class=note>Rendered from <code>" + esc(file) + "</code>" +
+          (info.stories ? " using <code>" + esc(info.stories) + "</code>" : "") + ". Edit the source, or ask your agent to, and it updates here.</p>");
       el.dataset.target = selected;
       return;
     }
     if (!spec) {
+      const tpl = $("#overview");
       const hasApp = frames().some((f) => f.classList.contains("app"));
-      el.innerHTML = "<h2>Theme</h2><p class=note>" + (hasApp
-        ? "For components designed in Diatomic. Your project's own components use your CSS: edit it, or ask the agent to."
-        : "Select a frame to edit a component. Changes save to diatomic/ and every frame updates.") + "</p>" +
-        "<h3>Color</h3>" + field("Brand", "<span class=color><input type=color data-k=seed value=\"" + esc(theme.seed) + "\" aria-label=\"Brand color\">" + text("seed", theme.seed) + "</span>") +
-        "<h3>Shape</h3>" + field("Radius", slider("radius", theme.radius, 0, 24, 1, "px")) +
-        "<h3>Motion</h3>" + field("Duration", slider("motionDuration", theme.motionDuration, 0, 600, 10, "ms")) +
-        field("Easing", easingSelect("motionEasing", theme.motionEasing)) +
-        "<details class=more><summary>Type and spacing</summary>" +
-        field("Grid", slider("spacingBase", theme.spacingBase, 2, 12, 1, "px")) +
-        field("Body text", slider("typeBase", theme.typeBase, 12, 22, 1, "px")) +
-        field("Type ratio", slider("typeRatio", theme.typeRatio, 1.05, 1.6, 0.005)) +
-        field("Font", text("fontFamily", theme.fontFamily)) +
-        "<p class=note>The agent takes sizes from these. You rarely need to change them.</p></details>";
+      fixes = [];
+      el.innerHTML = head("Overview", hasApp
+        ? "Select a frame to audit it. These colours come from your project."
+        : "Select a frame to audit it, or tweak the theme every component here uses.") +
+        (tpl ? tpl.innerHTML : "") + "<div class=grow></div>" +
+        tweak("radius, colour, motion", (hasApp ? "<p class=note>For components designed in Diatomic. Your project's own components use your CSS.</p>" : "") + themeFields(theme));
       el.dataset.target = "theme";
+      syncArrange();
       return;
     }
     const kind = data.kinds[spec.kind];
     const m = spec.motion || {};
     const expanded = layout.expanded.indexOf(selected) >= 0;
+    const found = (data.findings || {})[selected] || [];
+    const total = spec.variants.intent.length * spec.variants.size.length * spec.states.length;
+    const flagged = new Set(found.map((f) => f.instance)).size;
+    const label = (inst) => inst === "*" ? spec.name : inst.split("/").filter((p) => p && p !== "default").join(" · ") || spec.name;
     let content = field(spec.kind === "card" ? "Title" : spec.kind === "input" ? "Label" : "Text", text("label", spec.label));
     if (spec.kind === "input") content += field("Placeholder", text("placeholder", spec.placeholder)) + field("Help", text("description", spec.description));
     if (spec.kind === "card") content += field("Body", text("description", spec.description));
     if (spec.kind === "button") content += field("Icon", "<select data-k=icon>" + ["none", "leading", "trailing", "only"].map((o) => "<option" + (spec.icon === o ? " selected" : "") + ">" + o + "</option>").join("") + "</select>");
-    el.innerHTML = "<h2>" + esc(spec.name) + " <span class=dim>" + spec.kind + "</span></h2>" +
-      (spec.source ? "<p class=note>From " + esc(spec.source.file) + "</p>" : "") +
-      "<label class=switch><input type=checkbox data-k=expanded" + (expanded ? " checked" : "") + "> Show all states on the canvas</label>" +
-      "<h3>Content</h3>" + content +
-      "<h3>Variants</h3>" + field("Intent", chips("intent", kind.intents, spec.variants.intent)) +
-      field("Size", chips("size", kind.sizes, spec.variants.size)) +
-      field("States", chips("states", kind.states, spec.states)) +
-      "<h3>Motion</h3>" + field("Duration", slider("m.duration", m.duration != null ? m.duration : theme.motionDuration, 0, 600, 10, "ms")) +
-      field("Easing", easingSelect("m.easing", m.easing || "", theme.motionEasing)) +
-      field("Press scale", slider("m.pressScale", m.pressScale != null ? m.pressScale : (spec.kind === "button" ? 0.98 : 1), 0.8, 1.05, 0.005)) +
-      field("Hover lift", slider("m.hoverLift", m.hoverLift != null ? m.hoverLift : (spec.kind === "card" ? 2 : 0), 0, 8, 1, "px")) +
-      "<p class=note><button class=btn data-action=reset-motion>Use theme motion</button></p>" +
-      "<p class=\"note bad\" id=inspector-error></p>";
+    const file = spec.source ? spec.source.file : "";
+    el.innerHTML = head(spec.name, (file ? "From <code>" + esc(file) + "</code>. " : "Designed in Diatomic. ") + "Ask your agent for changes, or tweak it by hand below.") +
+      checks(found.map((f) => ({ title: label(f.instance), detail: f.message })),
+        total - flagged > 0 ? (flagged ? (total - flagged) + " other variants pass" : "All " + total + " variants pass") : "", spec.name, file) +
+      commentList(selected) + ask(spec.name) +
+      tweak("radius, colour, motion",
+        "<label class=switch><input type=checkbox data-k=expanded" + (expanded ? " checked" : "") + "> Show all states on the canvas</label>" +
+        "<h4>Content</h4>" + content +
+        "<h4>Variants</h4>" + field("Intent", chips("intent", kind.intents, spec.variants.intent)) +
+        field("Size", chips("size", kind.sizes, spec.variants.size)) +
+        field("States", chips("states", kind.states, spec.states)) +
+        "<h4>Motion</h4>" + field("Duration", slider("m.duration", m.duration != null ? m.duration : theme.motionDuration, 0, 600, 10, "ms")) +
+        field("Easing", easingSelect("m.easing", m.easing || "", theme.motionEasing)) +
+        field("Press scale", slider("m.pressScale", m.pressScale != null ? m.pressScale : (spec.kind === "button" ? 0.98 : 1), 0.8, 1.05, 0.005)) +
+        field("Hover lift", slider("m.hoverLift", m.hoverLift != null ? m.hoverLift : (spec.kind === "card" ? 2 : 0), 0, 8, 1, "px")) +
+        "<p class=note><button class=btn data-action=reset-motion>Use theme motion</button></p>" +
+        "<p class=\"note bad\" id=inspector-error></p>");
     el.dataset.target = selected;
   }
+
+  // Copy text for the person's agent, and say so.
+  function copy(textToCopy, done) {
+    if (!textToCopy) return;
+    const ok = () => toast(done, true);
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(textToCopy).then(ok, () => fallback());
+    else fallback();
+    function fallback() {
+      const ta = document.createElement("textarea");
+      ta.value = textToCopy; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); ok(); } catch { toast("Couldn't copy. Select the text and copy it yourself.", false); }
+      ta.remove();
+    }
+  }
+  function askPrompt() {
+    const f = allFrames().find((x) => x.dataset.slug === selected);
+    const spec = data.specs[selected];
+    const name = f ? f.dataset.name : spec ? spec.name : "";
+    const file = f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : "";
+    return askDraft.trim() + "\n\nThis is about " + name + (file ? " (" + file + ")" : "") +
+      ", open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
+  }
+  document.addEventListener("submit", (e) => {
+    if (e.target.id !== "ask") return;
+    e.preventDefault();
+    if (!askDraft.trim()) { e.target.querySelector("textarea").focus(); return; }
+    copy(askPrompt(), "Prompt copied. Paste it to your agent.");
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.closest && e.target.closest("#ask")) askDraft = e.target.value;
+    if (e.target.id === "find") filterFrames();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest && e.target.closest("#ask") && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      e.target.closest("#ask").requestSubmit();
+    }
+  });
+  document.addEventListener("toggle", (e) => {
+    if (e.target.id === "tweak") sessionStorage.setItem("dt-tweak", e.target.open ? "1" : "0");
+  }, true);
 
   function fail(message) {
     const e = $("#inspector-error");
@@ -593,23 +741,100 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     for (const b of $$("[data-arrange]")) b.setAttribute("aria-pressed", b.dataset.arrange === layout.arrange ? "true" : "false");
   }
 
-  function restorePanels() {
-    for (const p of $$(".panel")) {
-      const open = sessionStorage.getItem("dt-panel-" + p.dataset.panel);
-      if (open === "0") { p.classList.add("closed"); }
-      const t = p.querySelector(".panel-toggle");
-      if (t) t.setAttribute("aria-expanded", p.classList.contains("closed") ? "false" : "true");
+  // ---- Frames panel and panels -------------------------------------------------------------
+  // Long groups fold under "N more"; the search shows every match. "[" and "]" hide the frames
+  // and audit panels, kept for every project in this browser.
+  function setGroup(g, on) {
+    if (!g) return;
+    g.classList.toggle("open", on);
+    sessionStorage.setItem("dt-group-" + g.dataset.group, on ? "1" : "0");
+    const more = g.querySelector(".more");
+    if (more) more.textContent = on ? "Show less" : more.dataset.more;
+  }
+  function restoreGroups() {
+    for (const g of $$("#side .group")) if (sessionStorage.getItem("dt-group-" + g.dataset.group) === "1") setGroup(g, true);
+  }
+  function filterFrames() {
+    const input = $("#find");
+    const q = input ? input.value.trim().toLowerCase() : "";
+    const side = $("#side");
+    side.classList.toggle("searching", !!q);
+    for (const g of $$("#side .group")) {
+      let any = false;
+      for (const li of Array.from(g.querySelectorAll("li"))) {
+        const b = li.querySelector("[data-select]");
+        const hit = !q || (b.textContent + " " + (b.title || "")).toLowerCase().indexOf(q) >= 0;
+        li.hidden = !hit;
+        any = any || hit;
+      }
+      g.classList.toggle("none", !any);
     }
+  }
+  let panels = Object.assign({ side: true, inspector: true }, JSON.parse(localStorage.getItem("dt-panels") || "{}"));
+  let hintTimer = 0;
+  function setPanel(which, on) {
+    // Keep the frames where they are on screen while the canvas changes size.
+    const before = canvas.getBoundingClientRect().left;
+    panels[which] = on;
+    localStorage.setItem("dt-panels", JSON.stringify(panels));
+    applyPanels();
+    view.x += before - canvas.getBoundingClientRect().left;
+    apply();
+    const hint = $("#panels-hint");
+    if (hint) {
+      hint.hidden = panels.side || panels.inspector;
+      clearTimeout(hintTimer);
+      if (!hint.hidden) hintTimer = setTimeout(() => { hint.hidden = true; }, 5000);
+    }
+  }
+  function applyPanels() {
+    document.documentElement.classList.toggle("no-side", !panels.side);
+    document.documentElement.classList.toggle("no-inspector", !panels.inspector);
+    const s = $("[data-action=toggle-side]"), i = $("[data-action=toggle-inspector]");
+    if (s) { s.setAttribute("aria-pressed", panels.side ? "true" : "false"); s.title = (panels.side ? "Hide" : "Show") + " frames ([)"; }
+    if (i) { i.setAttribute("aria-pressed", panels.inspector ? "true" : "false"); i.title = (panels.inspector ? "Hide" : "Show") + " audit (])"; }
+  }
+
+  // ---- Stepper -------------------------------------------------------------------------------
+  // Steps through the frames in the frames panel's order. While you look at one frame at a
+  // time, stepping swaps it for the next; with more open, it adds the next one.
+  function order() {
+    const have = new Set(allFrames().map((f) => f.dataset.slug));
+    return $$("#side [data-select]").map((b) => b.dataset.select).filter((s) => have.has(s));
+  }
+  function step(d) {
+    const o = order();
+    if (!o.length) return;
+    let i = o.indexOf(selected);
+    i = i < 0 ? (d > 0 ? 0 : o.length - 1) : (i + d + o.length) % o.length;
+    const slug = o[i];
+    const target = allFrames().find((f) => f.dataset.slug === slug);
+    const shownApp = frames().filter((f) => f.classList.contains("app"));
+    if (target && target.classList.contains("app") && !data.showAll && shownApp.length <= 1) {
+      open = new Set([slug]); saveOpen(); applyOpen(); place();
+    }
+    select(slug, true);
+  }
+  function updateStepper() {
+    const el = $("#step-pos");
+    if (!el) return;
+    const o = order();
+    const i = o.indexOf(selected);
+    el.innerHTML = i >= 0 ? "<b>" + (i + 1) + "</b> of " + o.length : o.length + (o.length === 1 ? " frame" : " frames");
   }
 
   function init(first) {
-    restorePanels();
+    applyPanels();
+    restoreGroups();
+    filterFrames();
     syncArrange();
     applyOpen();
     place();
     if (first && !view) fit(frames());
     else apply();
     select(frames().some((f) => f.dataset.slug === selected) ? selected : "");
+    for (const f of allFrames()) if (liveFindings.has(f.dataset.slug)) showLiveFindings(f);
+    updateStatus();
     if (!frames().length && allFrames().length) select(allFrames()[0].dataset.slug, false);
     // ?open=<file or name>: show that frame first (diatomic preview src/components/button.tsx).
     const want = first ? new URLSearchParams(location.search).get("open") : null;
@@ -751,8 +976,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         keepSlug = "";
       });
     }, 60);
-    if (frame.dataset.slug === selected) renderInspector();
+    if (frame.dataset.slug === selected && !busy()) renderInspector();
   });
+  // Don't redraw the audit panel under someone typing or dragging a slider in it.
+  function busy() {
+    const a = document.activeElement;
+    return !!(a && a.closest && a.closest("#inspector") && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  }
 
   // ---- Device size ---------------------------------------------------------------------------
   // Pages show in a desktop, tablet or mobile window, chosen in the header; kept per project in
@@ -820,18 +1050,21 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (ol) ol.innerHTML = list.map((f) => "<li class=error>" + esc(f) + "</li>").join("");
     const n = frame.querySelector("[data-live-count]");
     if (n) { n.hidden = list.length === 0; n.textContent = String(list.length); }
+    const row = $$("#side [data-select]").find((b) => b.dataset.select === frame.dataset.slug);
+    const badge = row && row.querySelector(".badge");
+    if (badge && frame.classList.contains("app") && badge.textContent !== "!") { badge.hidden = list.length === 0; badge.textContent = String(list.length); }
     updateStatus();
   }
 
   function updateStatus() {
     const st = $("#status");
     if (!st) return;
-    let total = Number(st.dataset.specErrors || 0);
-    for (const list of liveFindings.values()) total += list.length;
-    const rest = Array.from(st.querySelectorAll(".err")).map((e) => " · " + e.outerHTML).join("");
-    st.innerHTML = (total
-      ? "<button type=button class=problems data-next-problem title='Show the next frame with problems'><b class=count>" + total + "</b> " + (total === 1 ? "problem" : "problems") + "</button>"
-      : "✓ No problems found") + rest;
+    let n = Number(st.dataset.specErrors || 0);
+    for (const list of liveFindings.values()) if (list.length) n++;
+    const total = Number(st.dataset.total || allFrames().length);
+    st.innerHTML = total + (total === 1 ? " frame" : " frames") + (n
+      ? " · <button type=button class=problems data-next-problem title='Show the next frame with problems'>" + n + " with problems</button>"
+      : "");
   }
 
   // The problem count steps through the frames that have problems, one per click.
@@ -892,12 +1125,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     pending = false;
     fetch(location.pathname).then((r) => r.text()).then((html) => {
       const d = new DOMParser().parseFromString(html, "text/html");
-      for (const id of ["side", "status", "layout-data"]) {
+      const q = $("#find") ? $("#find").value : "";
+      const groupsOpen = $$("#side .group.open").map((g) => g.dataset.group);
+      for (const id of ["side", "overview", "layout-data"]) {
         const next = d.getElementById(id), cur = document.getElementById(id);
         if (next && cur) cur.innerHTML = next.innerHTML;
       }
-      const spec = d.getElementById("status");
-      if (spec) $("#status").dataset.specErrors = spec.dataset.specErrors || "0";
+      if ($("#find")) $("#find").value = q;
+      for (const g of $$("#side .group")) if (groupsOpen.indexOf(g.dataset.group) >= 0) setGroup(g, true);
       swapFrames(d.getElementById("world"));
       applyEditing();
       data = JSON.parse($("#layout-data").textContent);
@@ -933,7 +1168,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
   canvas.addEventListener("dblclick", (e) => {
     const frame = e.target.closest(".frame");
-    if (frame) select(frame.dataset.slug, true);
+    if (!frame) return;
+    if (!panels.inspector) setPanel("inspector", true);
+    select(frame.dataset.slug, true);
   });
   $("#inspector").addEventListener("input", onInspectorInput);
   $("#inspector").addEventListener("change", (e) => { if (e.target.tagName === "SELECT" || e.target.type === "checkbox") onInspectorInput(e); });
