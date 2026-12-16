@@ -277,6 +277,83 @@ describe("frame sizing", () => {
     expect(stableSize(B, view, 2000)).toEqual(B);
     expect(stableSize(A, view, 4000)).toEqual(A);
   });
+
+  it("lets a frame grow and shrink when the person opens and closes something quickly", async () => {
+    const { noteInteraction, resetStableHeight, stableSize } = await import("./frame-core.js");
+    resetStableHeight();
+    const view = { width: 320, height: 120 };
+    const closed = { width: 320, height: 120 };
+    const open = { width: 320, height: 360 };
+    expect(stableSize(closed, view, 0)).toEqual(closed);
+    noteInteraction(100);
+    expect(stableSize(open, view, 150)).toEqual(open);
+    noteInteraction(400);
+    // Back to the first size within a second: a loop would freeze here, a person mustn't.
+    expect(stableSize(closed, { width: 320, height: 360 }, 450)).toEqual(closed);
+    noteInteraction(700);
+    expect(stableSize(open, view, 750)).toEqual(open);
+  });
+
+  it("unfreezes a frame the loop guard stopped once the person interacts", async () => {
+    const { noteInteraction, resetStableHeight, stableHeight } = await import("./frame-core.js");
+    resetStableHeight();
+    expect(stableHeight(160, 120)).toBe(160);
+    expect(stableHeight(200, 160)).toBe(480);
+    noteInteraction();
+    expect(stableHeight(700, 480)).toBe(700);
+  });
+
+  it("makes room for menus and dialogs drawn outside the content", async () => {
+    const { contentSize } = await import("./frame-core.js");
+    const box = (left: number, top: number, width: number, height: number) => ({
+      left,
+      top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+    });
+    const el = (attrs: Record<string, string> = {}, style: Record<string, string> = {}) =>
+      ({
+        hasAttribute: (name: string) => name in attrs,
+        style: { top: "", transform: "", ...style },
+      }) as unknown as Element;
+    const grid = box(0, 0, 200, 40);
+    const viewport = { width: 202, height: 40 };
+    // No overlays: just the content.
+    expect(contentSize(grid, [], viewport)).toEqual({ width: 200, height: 40 });
+    // A menu opened under its trigger: the frame reaches the menu's bottom edge.
+    const menu = el(
+      { "data-radix-popper-content-wrapper": "" },
+      { transform: "translate(0, 44px)" },
+    );
+    expect(
+      contentSize(grid, [{ box: box(0, 44, 180, 220), position: "fixed", el: menu }], viewport),
+    ).toEqual({
+      width: 200,
+      height: 272,
+    });
+    // A centred dialog and its full-window backdrop: room for the dialog, the backdrop ignored.
+    const dialog = el();
+    const backdrop = el();
+    expect(
+      contentSize(
+        grid,
+        [
+          { box: box(0, 0, 202, 40), position: "fixed", el: backdrop },
+          { box: box(-100, -150, 400, 340), position: "fixed", el: dialog },
+        ],
+        viewport,
+      ),
+    ).toEqual({ width: 464, height: 404 });
+    // Hidden or empty overlays don't count.
+    expect(
+      contentSize(grid, [{ box: box(0, 0, 0, 0), position: "absolute", el: el() }], viewport),
+    ).toEqual({
+      width: 200,
+      height: 40,
+    });
+  });
 });
 
 describe("global styles", () => {
