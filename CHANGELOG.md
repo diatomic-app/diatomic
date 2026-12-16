@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+### Changed
+
+- The preview's main screen is redesigned (ALL-155). A frames panel on the left lists pages and components with search (⌘K) and problem counts. An audit panel on the right shows the selected frame's checks, its comments, a box that copies a prompt for your agent, and "Tweak by hand" for the old inspector controls. A stepper at the bottom moves between frames (← →), and `[` and `]` hide the two panels.
+
+### Fixed
+
+- Commenting on the project's own (live) components works. The frame's iframe used to take the click.
+
+## [0.6.0] - 2026-12-16
+
 ### Added
 
 - The hosted MCP server (`apps/mcp`): the four stateless design tools over Streamable HTTP at `/mcp` on Cloudflare Workers, with per-IP rate limiting, logs that hold no tool arguments or results, `/healthz` and OpenAI's domain challenge. Not deployed yet. New entry points `@diatomic-app/design/core`, `@diatomic-app/agent/design-tools` and `@diatomic-app/cli/mcp-core` let it run without Node.js or Vite (ALL-139).
@@ -14,6 +26,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Preview frames follow their content as you interact: opening an accordion, menu or dialog grows the frame and closing it shrinks it back. Menus, popovers and dialogs drawn in a portal count toward the frame's size, neighbouring frames slide out of the way, and the canvas keeps the frame in view, respecting reduced motion (ALL-149).
 - Stable APIs are now listed on the docs' Stability page: the component spec format, the DTCG token export, MCP tool names and arguments, workspace files and CLI commands. The rest is experimental (ALL-133).
 - Component specs are saved with `specVersion: 1`. Specs without one read as version 1; a spec from a newer Diatomic is refused with a message to update.
 - Releases use Changesets: each pull request that changes a package adds one (`pnpm changeset`), CI checks it, and `pnpm version-packages` writes the versions and package changelogs.

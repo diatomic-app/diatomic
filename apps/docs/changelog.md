@@ -10,6 +10,18 @@
   words.
 -->
 
+## 0.7.0 · 2026-12-16
+
+The preview has a new main screen, built so you can go through your frames one at a time and fix
+what you find.
+
+- A frames panel on the left lists your pages and components, with search (⌘K) and a problem count
+  on each.
+- An audit panel on the right shows the selected frame's checks and comments, and a box that copies
+  a prompt for your agent. "Tweak by hand" opens the old inspector controls.
+- A stepper at the bottom moves between frames with ← and →, and `[` and `]` hide the two panels.
+- Commenting on your project's own components works now. Before, the click went to the component.
+
 ## 0.6.0 · 2026-12-16
 
 Diatomic no longer needs Node.js to install, and the preview keeps up as you click around.
