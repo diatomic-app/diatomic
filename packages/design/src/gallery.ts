@@ -373,7 +373,8 @@ html[data-ui=dark]{--ink:#ececef;--ink2:#c9c8cf;--mute:#a3a2ac;--mute2:#8a8994;-
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;display:grid;grid-template-rows:52px minmax(0,1fr);grid-template-columns:256px minmax(0,1fr) 320px;font:13px/1.45 var(--sans);color:var(--ink);background:var(--panel);overflow:hidden;-webkit-font-smoothing:antialiased}
 html.no-side body{grid-template-columns:0 minmax(0,1fr) 320px}html.no-inspector body{grid-template-columns:256px minmax(0,1fr) 0}html.no-side.no-inspector body{grid-template-columns:0 minmax(0,1fr) 0}
-html.no-side .side,html.no-inspector .inspector{visibility:hidden;overflow:hidden;border:0}
+html.no-side .side,html.no-inspector .inspector{visibility:hidden;overflow:hidden;border:0;padding:0;pointer-events:none}
+@media (max-width:960px){body,html.no-side body{grid-template-columns:minmax(0,1fr) 320px}html.no-inspector body,html.no-side.no-inspector body{grid-template-columns:minmax(0,1fr) 0}.side{position:fixed;left:0;top:52px;bottom:0;width:256px;z-index:4;box-shadow:var(--shadow)}html.no-side .side{width:0}html:not(.no-side) .stepper{left:calc(50% + 128px);max-width:calc(100% - 272px)}}
 button{font:inherit;color:inherit}ul{list-style:none;margin:0;padding:0}
 kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border-radius:4px;padding:1px 5px}
 :is(.icon-btn,.text-btn,.dark-btn,.zoom button,.frow,.more,.seg button,.stepper button,.chip-btn,.ghost-btn,.send,.citem,.comment,.problems,.kebab,.menu button,.link,.btn){transition:background-color .15s ease,color .15s ease}
@@ -415,7 +416,7 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 .file-errors{display:grid;gap:4px;padding:0 10px;font-size:12px}.file-errors .err{color:var(--warn-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hint{color:var(--mute);font-size:12px;line-height:1.5;margin:6px 10px}
 
-.canvas{position:relative;overflow:hidden;background-color:var(--canvas);background-image:radial-gradient(var(--dot) 1px,transparent 1px);touch-action:none;cursor:default}
+.canvas{position:relative;overflow:hidden;overflow:clip;background-color:var(--canvas);background-image:radial-gradient(var(--dot) 1px,transparent 1px);touch-action:none;cursor:default}
 .canvas.grab{cursor:grab}.canvas.panning{cursor:grabbing}.canvas.commenting .frame-body{cursor:crosshair}
 /* While commenting, a cover over each live frame takes the click, which the frame would keep. */
 .canvas.commenting .frame.app .frame-body::after{content:"";position:absolute;inset:0;z-index:1}
@@ -447,7 +448,7 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;border-radius:10px;width:320px;height:120px;background:transparent}
 .frame[data-kind=page] .live-frame{width:1282px;height:800px}
 .frame.app pre.err{margin:16px;white-space:pre-wrap;max-width:480px;font:12px/1.5 var(--mono);color:var(--warn-ink)}
-.stepper{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px;border-radius:10px;background:var(--panel);box-shadow:0 1px 2px #14141e0f,0 6px 20px #14141e14;z-index:2;white-space:nowrap}
+.stepper{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 16px);overflow-x:auto;scrollbar-width:none;display:flex;align-items:center;gap:4px;padding:4px;border-radius:10px;background:var(--panel);box-shadow:0 1px 2px #14141e0f,0 6px 20px #14141e14;z-index:2;white-space:nowrap}
 .stepper button{all:unset;box-sizing:border-box;height:30px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.stepper button:hover{background:var(--hover)}
 .stepper [data-action=prev],.stepper [data-action=next]{width:32px}#step-pos{padding:0 8px;color:var(--mute);font-variant-numeric:tabular-nums}#step-pos b{color:var(--ink);font-weight:500}
 .stepper i{width:1px;height:18px;background:var(--line)}#open-toggle{padding:0 10px}

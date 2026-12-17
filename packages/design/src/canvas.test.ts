@@ -93,6 +93,23 @@ describe("canvas page", () => {
     const connectedHtml = renderGallery(ws, { agent: { connected: true, busy: false } });
     expect(connectedHtml).toContain('"agent":{"connected":true,"busy":false}');
   });
+
+  it("closes the side menu on focus and avoids title/panel overlap", async () => {
+    const html = renderGallery(await loadWorkspace(await workspace()));
+    expect(html).toContain("function focusFrame(slug)");
+    expect(html).toContain('if (panels.side) setPanel("side", false)');
+    expect(html).toContain("layout.frames[lastDragged] = pos(drag.frame)");
+    expect(html).toContain("x0 < b.x + b.w + 24");
+    expect(html).toContain(
+      "html.no-side .side,html.no-inspector .inspector{visibility:hidden;overflow:hidden;border:0;padding:0;pointer-events:none}",
+    );
+    expect(html).toContain("@media (max-width:960px)");
+    expect(html).toContain("overflow:hidden;overflow:clip");
+    expect(html).toContain("max-width:calc(100% - 16px)");
+    const scriptStart = html.lastIndexOf("<script>") + "<script>".length;
+    const scriptEnd = html.lastIndexOf("</script>");
+    expect(() => new Function(html.slice(scriptStart, scriptEnd))).not.toThrow();
+  });
 });
 
 describe("layout and comments on disk", () => {
