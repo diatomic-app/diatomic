@@ -1,6 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { type PreviewServer, startPreview } from "@diatomic-app/design";
+import {
+  type AgentPrompt,
+  type AgentStatus,
+  type PreviewServer,
+  startPreview,
+} from "@diatomic-app/design";
 
 export interface PreviewManager {
   url(): string | undefined;
@@ -8,6 +13,8 @@ export interface PreviewManager {
   ensure(): Promise<void>;
   /** Pass the agent's tool calls to the open page, so the frames it's changing light up. */
   activity(activity: { tool: string; args: unknown; done: boolean }): void;
+  /** Update the agent connection/busy status shown in the preview UI. */
+  setAgentStatus(status: AgentStatus): void;
   close(): Promise<void>;
 }
 
@@ -23,10 +30,13 @@ export function createPreviewManager(options: {
   open: boolean;
   /** A component or page to show first: its file or name. */
   focus?: string;
+  onPrompt?: (input: AgentPrompt) => void | Promise<void>;
+  agentStatus?: () => AgentStatus;
   log: (line: string) => void;
 }): PreviewManager {
   let server: PreviewServer | undefined;
   let starting: Promise<void> | undefined;
+  let latestStatus: AgentStatus | undefined;
   const manager: PreviewManager = {
     url: () => server?.url,
     ensure() {
@@ -37,7 +47,14 @@ export function createPreviewManager(options: {
             root: options.root,
             port: options.port,
             host: options.host,
+            ...(options.onPrompt ? { onPrompt: options.onPrompt } : {}),
+            ...(options.agentStatus
+              ? { agentStatus: options.agentStatus }
+              : latestStatus
+                ? { agentStatus: () => latestStatus as AgentStatus }
+                : {}),
           });
+          if (latestStatus) server.setAgentStatus(latestStatus);
           options.log(`Preview: ${server.url}`);
           if (options.open)
             openInBrowser(
@@ -55,6 +72,10 @@ export function createPreviewManager(options: {
     },
     activity(activity) {
       server?.agentActivity(activity);
+    },
+    setAgentStatus(status) {
+      latestStatus = status;
+      server?.setAgentStatus(status);
     },
     async close() {
       await server?.close();

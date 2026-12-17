@@ -250,6 +250,8 @@ export function renderGallery(
     recent?: string[];
     /** Keeps which frames are open apart per project. */
     projectKey?: string;
+    /** Whether a live agent is connected to accept prompts directly from the preview. */
+    agent?: { connected: boolean; busy?: boolean; label?: string };
   } = {},
 ): string {
   const project = options.project?.components ?? [];
@@ -339,6 +341,7 @@ export function renderGallery(
     specs,
     findings,
     theme: t.theme,
+    agent: options.agent ?? { connected: false },
     contrast: {
       text: ws.rules.thresholds.textContrast,
       large: ws.rules.thresholds.largeTextContrast,
@@ -441,7 +444,7 @@ td.bad{border:1.5px dashed var(--warn)}.cell{position:relative;display:inline-bl
 table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:1.5px dashed var(--warn)}
 .frame.editing .frame-body{box-shadow:0 0 0 2px var(--accent),0 0 0 calc(8px * var(--inv,1)) #9b6bff2e,var(--shadow);transition:box-shadow .2s}
 .frame.editing .frame-title{color:var(--accent-ink)}.frame.editing .frame-title::after{content:attr(data-edit-label);padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:500}
-@media (prefers-reduced-motion:reduce){.agent-pill i{animation:none}}
+@media (prefers-reduced-motion:reduce){.agent-pill i,.ask-status i{animation:none}}
 .frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;border-radius:10px;width:320px;height:120px;background:transparent}
 .frame[data-kind=page] .live-frame{width:1282px;height:800px}
 .frame.app pre.err{margin:16px;white-space:pre-wrap;max-width:480px;font:12px/1.5 var(--mono);color:var(--warn-ink)}
@@ -469,8 +472,14 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .ask{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:12px;background:var(--field);flex:none}
 .ask textarea{all:unset;box-sizing:border-box;width:100%;min-height:20px;max-height:160px;line-height:19px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);field-sizing:content}.ask textarea::placeholder{color:var(--mute2)}
 .ask:focus-within{box-shadow:0 0 0 2px var(--accent)}.ask textarea:focus-visible{outline:0}
-.ask-row{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--mute)}
-.send{all:unset;box-sizing:border-box;width:26px;height:26px;border-radius:7px;background:var(--btn);color:var(--btn-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}.send:hover{background:var(--btn-hover)}
+.ask-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute)}
+.ask-status{display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1}
+.ask-status span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ask-status i{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:none}
+.ask-status[data-connected=true]{color:var(--ink2)}.ask-status[data-connected=true] i{background:var(--ok)}
+.ask-status[data-busy=true] i{background:var(--accent);animation:dt-pulse 1s ease-in-out infinite}
+.send{all:unset;box-sizing:border-box;width:26px;height:26px;border-radius:7px;background:var(--btn);color:var(--btn-ink);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}.send:hover{background:var(--btn-hover)}
+.send:disabled{opacity:.45;cursor:default}
 .tweak{border-top:1px solid var(--line);padding-top:12px;flex:none}.tweak>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-weight:500;color:var(--mute);border-radius:6px}.tweak>summary::-webkit-details-marker{display:none}
 .tweak>summary::before{content:"";width:0;height:0;border-style:solid;border-width:4px 0 4px 6px;border-color:transparent transparent transparent var(--mute2);transition:transform .15s}.tweak[open]>summary::before{transform:rotate(90deg)}
 .tweak>summary span:first-child{flex:1}.tweak>summary .dim{font-weight:400;font-size:12px;color:var(--faint)}.tweak>summary:hover{color:var(--ink)}

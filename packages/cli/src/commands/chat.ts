@@ -33,12 +33,48 @@ export async function chat(
   }
   const savedKey = credentialSource(config) === "saved" ? config.anthropicApiKey : undefined;
 
+  let agent: Agent | undefined;
+  let closed = false;
+  let runningPreviewPrompt = false;
+  let rlRef: ReturnType<typeof createInterface> | undefined;
   const preview = createPreviewManager({
     root,
     port: options.previewPort,
     host: "127.0.0.1",
     open: options.open && process.stdout.isTTY === true && options.prompt === undefined,
     log: (line) => process.stdout.write(`${cyan(line)}\n`),
+    ...(options.prompt === undefined
+      ? {
+          agentStatus: () => ({
+            connected: Boolean(agent) && !closed,
+            busy: Boolean(agent?.isRunning || runningPreviewPrompt),
+          }),
+          onPrompt: async ({ prompt }) => {
+            if (!agent || closed) return;
+            if (agent.isRunning) {
+              agent.steer(prompt);
+              process.stdout.write(dim("\n(from preview: steered the running agent)\n"));
+              return;
+            }
+            runningPreviewPrompt = true;
+            preview.setAgentStatus({ connected: true, busy: true });
+            process.stdout.write(`\n${bold("›")} ${prompt}\n`);
+            try {
+              await agent.prompt(prompt);
+              process.stdout.write(`${dim(usageLine(agent.messages))}\n`);
+            } catch (error) {
+              process.stdout.write(`${red((error as Error).message)}\n`);
+            } finally {
+              runningPreviewPrompt = false;
+              preview.setAgentStatus({ connected: !closed, busy: false });
+              if (!closed && rlRef) {
+                rlRef.setPrompt(bold("› "));
+                rlRef.prompt();
+              }
+            }
+          },
+        }
+      : {}),
   });
   if (options.preview && options.prompt === undefined && workspaceExists(root))
     await preview.ensure();
@@ -58,7 +94,11 @@ export async function chat(
   // The preview lights up the frames the agent is changing, while it changes them.
   const running = new Map<string, { tool: string; args: unknown }>();
   const showActivity = (event: AgentEvent) => {
-    if (event.type === "tool_execution_start") {
+    if (event.type === "agent_start") {
+      preview.setAgentStatus({ connected: true, busy: true });
+    } else if (event.type === "agent_end") {
+      preview.setAgentStatus({ connected: !closed, busy: false });
+    } else if (event.type === "tool_execution_start") {
       running.set(event.toolCallId, { tool: event.toolName, args: event.args });
       preview.activity({ tool: event.toolName, args: event.args, done: false });
     } else if (event.type === "tool_execution_end") {
@@ -93,14 +133,13 @@ export async function chat(
     output: process.stdout,
     terminal: interactive,
   });
+  rlRef = rl;
 
   // Lines go to whoever waits for one (the prompt loop or an approval question). In a terminal,
   // a line typed while the agent works, with nobody waiting, steers the agent instead. Piped
   // input is always handled line by line, in order.
   const queued: string[] = [];
   let waiter: ((line: string | undefined) => void) | undefined;
-  let closed = false;
-  let agent: Agent | undefined;
   const nextLine = (): Promise<string | undefined> => {
     if (queued.length > 0) return Promise.resolve(queued.shift());
     if (closed) return Promise.resolve(undefined);
@@ -148,6 +187,7 @@ export async function chat(
   });
   agent.subscribe(renderer.handle);
   agent.subscribe(showActivity);
+  preview.setAgentStatus({ connected: true, busy: false });
   const chat = agent;
 
   const home = process.env.HOME;
@@ -198,6 +238,8 @@ export async function chat(
     }
   }
   rl.close();
+  preview.setAgentStatus({ connected: false });
+  await preview.close();
   process.stdout.write("\n");
   return 0;
 }

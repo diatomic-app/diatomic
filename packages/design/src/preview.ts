@@ -26,6 +26,19 @@ import {
   updateComment,
 } from "./workspace.js";
 
+export interface AgentPrompt {
+  prompt: string;
+  slug?: string;
+  name?: string;
+  file?: string;
+}
+
+export interface AgentStatus {
+  connected: boolean;
+  busy?: boolean;
+  label?: string;
+}
+
 export interface PreviewOptions {
   /** The workspace folder (…/diatomic). */
   root: string;
@@ -38,6 +51,10 @@ export interface PreviewOptions {
    * the workspace's parent folder. Pass false to show only the workspace's specs.
    */
   project?: string | false;
+  /** Called when the user submits a prompt from the preview UI's ask box. */
+  onPrompt?: (input: AgentPrompt) => void | Promise<void>;
+  /** Initial or current agent connection state; defaults to `{ connected: Boolean(onPrompt) }`. */
+  agentStatus?: () => AgentStatus;
 }
 
 export interface PreviewServer {
@@ -47,6 +64,8 @@ export interface PreviewServer {
    * done false when a tool starts and true when it ends.
    */
   agentActivity(activity: { tool: string; args: unknown; done: boolean }): void;
+  /** Push updated agent connection/busy status to open preview pages. */
+  setAgentStatus(status: AgentStatus): void;
   close(): Promise<void>;
 }
 
@@ -54,6 +73,8 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const host = options.host ?? "127.0.0.1";
   await mkdir(options.root, { recursive: true });
   const clients = new Set<ServerResponse>();
+  let status: AgentStatus = options.agentStatus?.() ?? { connected: Boolean(options.onPrompt) };
+  const currentStatus = (): AgentStatus => options.agentStatus?.() ?? status;
   const notify = () => {
     for (const client of clients) client.write("data: changed\n\n");
   };
@@ -141,6 +162,35 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           });
           return send(res, 200, "application/json", JSON.stringify(comment));
         }
+        if (url.pathname === "/api/prompt") {
+          const b = (body ?? {}) as {
+            prompt?: unknown;
+            slug?: unknown;
+            name?: unknown;
+            file?: unknown;
+          };
+          const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
+          if (!prompt) throw new BadRequest("Prompt must be a non-empty string");
+          if (!options.onPrompt) {
+            return send(
+              res,
+              503,
+              "application/json",
+              JSON.stringify({ error: "No agent is connected" }),
+            );
+          }
+          const input: AgentPrompt = {
+            prompt,
+            ...(typeof b.slug === "string" && b.slug ? { slug: b.slug } : {}),
+            ...(typeof b.name === "string" && b.name ? { name: b.name } : {}),
+            ...(typeof b.file === "string" && b.file ? { file: b.file } : {}),
+          };
+          const wasBusy = Boolean(currentStatus().busy);
+          Promise.resolve()
+            .then(() => options.onPrompt?.(input))
+            .catch(() => {});
+          return send(res, 202, "application/json", JSON.stringify({ ok: true, queued: wasBusy }));
+        }
         return send(res, 404, "text/plain", "Not found");
       }
       switch (url.pathname) {
@@ -156,6 +206,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
               projectName: info.name,
               projectKey: projectRoot || dirname(options.root),
               ...(info.branch ? { branch: info.branch } : {}),
+              agent: currentStatus(),
             }),
           );
         }
@@ -166,6 +217,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             connection: "keep-alive",
           });
           res.write(": connected\n\n");
+          res.write(`event: status\ndata: ${JSON.stringify(currentStatus())}\n\n`);
           clients.add(res);
           req.on("close", () => clients.delete(res));
           return;
@@ -269,6 +321,10 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         (a.spec as { name?: unknown } | undefined)?.name ?? a.name ?? a.component ?? undefined;
       if (typeof name === "string") files.push(`components/${slugify(name)}.json`);
       void slugsFor(files).then((slugs) => emit("agent", { tool, slugs, done }));
+    },
+    setAgentStatus(next) {
+      status = next;
+      emit("status", next);
     },
     close: async () => {
       clearTimeout(timer);
