@@ -1,5 +1,16 @@
 # @diatomic-app/design
 
+## 0.8.0
+
+### Minor Changes
+
+- d09b103: Show live agent connection/busy status in the preview ask box, add `POST /api/prompt` and `/events` `status` updates on `PreviewServer`, and connect the `diatomic` interactive chat agent so users can prompt or steer directly from the preview UI (falling back to copying prompts when offline).
+
+### Patch Changes
+
+- 6200f40: Fix preview component overlap and side-menu focus behavior: collapse the left side menu when focusing a frame, re-fit live frames after async resize, save only the dragged frame instead of freezing all frames at placeholder sizes, resolve overlapping frame positions in `place()`, prevent `.frame-title` overlap at low zoom, and keep `.side` and `.stepper` responsive without scrolling `.canvas`.
+- b4e18f3: Show starter components only when no renderable components were found in the project (across React, Vue, Svelte, Solid, and Preact), and prune untouched starter specs on re-setup or import while keeping edited specs.
+
 ## 0.7.0
 
 ### Minor Changes

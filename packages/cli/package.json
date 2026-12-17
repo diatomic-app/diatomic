@@ -1,6 +1,6 @@
 {
   "name": "@diatomic-app/cli",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Diatomic: design with an agent, previewed live in your browser. The diatomic command, its chat and its MCP server.",
   "type": "module",
   "license": "MIT",

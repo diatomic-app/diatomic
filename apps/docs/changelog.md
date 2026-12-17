@@ -10,6 +10,14 @@
   words.
 -->
 
+## 0.8.0 · 2026-12-16
+
+The preview focuses cleanly on your own components and connects directly to your Diatomic chat agent.
+
+- The ask box in the audit panel now shows whether a live agent is connected or offline (`Agent connected`, `Agent working…`, or `Agent offline · copies prompt`) and sends prompts straight to `diatomic` chat when connected.
+- Clicking a frame in the side menu or on the canvas closes the side menu and centers the frame cleanly, while overlapping frames and dragged layouts automatically reflow without colliding.
+- Projects with React, Vue, Svelte, Solid, or Preact components no longer get starter components mixed into the sidebar, and untouched starters are cleaned up automatically.
+
 ## 0.7.0 · 2026-12-16
 
 The preview has a new main screen, built so you can go through your frames one at a time and fix

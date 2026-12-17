@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
+### Added
+
+- Preview ask box shows live agent connection and busy status (`Agent connected`, `Agent working…`, or `Agent offline · copies prompt`), adds `POST /api/prompt` and `/events` `status` updates on `PreviewServer`, and connects the `diatomic` interactive chat CLI so prompts run or steer the agent directly (falling back to copying when offline) (ALL-167).
+
+### Fixed
+
+- Preview frame placement and side-menu interactions: selecting a frame in the side menu or on the canvas collapses the left side menu before focusing, newly opened live frames re-fit once sized, dragging saves only the moved frame instead of freezing all frames at placeholder coordinates, `place()` resolves overlapping frames, `.frame-title` stays clear at low zoom, and `.side` / `.stepper` stay responsive without scrolling `.canvas` (ALL-166).
+- Preview workspace setup shows starter components only when no renderable components are found across any supported framework (React, Vue, Svelte, Solid, Preact) and prunes untouched starter specs on re-setup or import while keeping edited specs (ALL-152).
+
 ## [0.7.0] - 2026-12-16
 
 ### Changed
