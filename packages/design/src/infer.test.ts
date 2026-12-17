@@ -4,7 +4,13 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeScan, parseColor, parseLength, scanProject } from "./infer.js";
 import { resolveTheme } from "./theme.js";
-import { importProject, loadWorkspace, saveComponent, setupWorkspace } from "./workspace.js";
+import {
+  importProject,
+  initWorkspace,
+  loadWorkspace,
+  saveComponent,
+  setupWorkspace,
+} from "./workspace.js";
 
 async function project(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "diatomic-infer-"));
@@ -152,6 +158,29 @@ describe("importing into the workspace", () => {
     const result = await importProject(root, ws);
     expect(result.removed).toEqual(["Button"]);
     expect((await loadWorkspace(ws)).components.map((c) => c.spec?.name)).toEqual(["Mine"]);
+  });
+
+  it("omits starters for Vue/Svelte projects and prunes untouched starters on re-setup or import", async () => {
+    const svelte = await project({
+      "package.json": JSON.stringify({ dependencies: { svelte: "^5.0.0" } }),
+      "src/lib/Card.svelte": "<script>export let title = 'Hi';</script><div>{title}</div>",
+    });
+    const freshWs = join(svelte, "diatomic");
+    await setupWorkspace(svelte, freshWs);
+    expect((await loadWorkspace(freshWs)).components).toEqual([]);
+
+    // Existing workspace with untouched starters + one edited starter: prunes only untouched ones.
+    const existing = await project({
+      "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+      "src/components/Pill.vue": "<template><span>Hi</span></template>",
+    });
+    const existingWs = join(existing, "diatomic");
+    await initWorkspace(existingWs);
+    await saveComponent(existingWs, { name: "Badge", kind: "badge", label: "Custom" });
+    await setupWorkspace(existing, existingWs);
+    expect((await loadWorkspace(existingWs)).components.map((c) => c.spec?.name)).toEqual([
+      "Badge",
+    ]);
   });
 });
 
