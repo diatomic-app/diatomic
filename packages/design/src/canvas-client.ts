@@ -10,7 +10,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   const $$ = (s) => Array.from(document.querySelectorAll(s));
   const canvas = $("#canvas");
   const world = $("#world");
-  const GAP = 96, MIN_Z = 0.1, MAX_Z = 4;
+  const GAP = 120, MIN_Z = 0.1, MAX_Z = 4;
   let data = JSON.parse($("#layout-data").textContent);
   let layout = data.layout;
   let comments = data.comments;
@@ -30,7 +30,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function apply() {
     world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.z + ")";
     // Frame names and comment pins stay the same size on screen, like in Figma.
-    world.style.setProperty("--inv", String(Math.min(4, 1 / view.z)));
+    // Cap inverse scale at 3 so a 28px title (max 84px in world space) never overlaps the row above.
+    world.style.setProperty("--inv", String(Math.min(3, 1 / view.z)));
     const step = 20 * view.z;
     canvas.style.backgroundSize = step + "px " + step + "px";
     canvas.style.backgroundPosition = view.x + "px " + view.y + "px";
@@ -88,18 +89,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   function pos(f) { return { x: parseFloat(f.style.left) || 0, y: parseFloat(f.style.top) || 0 }; }
 
-  // Frames with a saved position go there; the rest flow by the chosen arrangement. With ease,
-  // frames that move because another one grew slide to their new place instead of jumping.
+  // Frames with a saved position go there; the rest flow by the chosen arrangement. Any frames
+  // that collide (for example, after a live frame grows) are nudged clear so none overlap.
+  let lastDragged = "";
   function place(ease) {
     const from = ease && !calm() ? new Map(frames().map((f) => [f, pos(f)])) : null;
     let x = 0, y = 0, rowH = 0, cx = 0, cy = 0;
-    const saved = Object.values(layout.frames);
     // Rows as wide as makes the whole grid about the canvas's shape, so Fit shows it large.
     const r = canvas.getBoundingClientRect();
     let area = 0;
     for (const f of frames()) area += (f.offsetWidth + GAP) * (f.offsetHeight + GAP);
     const MAX_ROW = Math.max(900, Math.sqrt(area * (r.width / Math.max(1, r.height))) * 1.05);
-    const bottom = saved.length ? Math.max.apply(null, saved.map((p) => p.y)) : 0;
     for (const f of frames()) {
       const p = layout.frames[f.dataset.slug];
       if (p) { f.style.left = p.x + "px"; f.style.top = p.y + "px"; continue; }
@@ -111,9 +111,35 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         if (x > 0 && x + w > MAX_ROW) { x = 0; y += rowH + GAP; rowH = 0; }
         q = { x: x, y: y }; x += w + GAP; rowH = Math.max(rowH, h);
       }
-      // Keep auto-placed frames clear of the ones the user placed by hand.
-      if (saved.length) q.y += bottom + 400;
       f.style.left = q.x + "px"; f.style.top = q.y + "px";
+    }
+    const ordered = frames().slice().sort((a, b) => {
+      if (a.dataset.slug === lastDragged) return -1;
+      if (b.dataset.slug === lastDragged) return 1;
+      const ap = layout.frames[a.dataset.slug] ? 0 : 1;
+      const bp = layout.frames[b.dataset.slug] ? 0 : 1;
+      return ap - bp;
+    });
+    const placed = [];
+    for (const f of ordered) {
+      let x0 = parseFloat(f.style.left) || 0;
+      let y0 = parseFloat(f.style.top) || 0;
+      const w0 = f.offsetWidth, h0 = f.offsetHeight;
+      for (let pass = 0; pass < 24; pass++) {
+        let hit = null;
+        for (const b of placed) {
+          if (x0 < b.x + b.w + 24 && x0 + w0 + 24 > b.x && y0 < b.y + b.h + 48 && y0 + h0 + 48 > b.y) {
+            hit = b;
+            break;
+          }
+        }
+        if (!hit) break;
+        if (x0 > hit.x + 10 && layout.arrange !== "column") x0 = hit.x + hit.w + GAP;
+        else y0 = hit.y + hit.h + GAP;
+      }
+      f.style.left = x0 + "px";
+      f.style.top = y0 + "px";
+      placed.push({ x: x0, y: y0, w: w0, h: h0 });
     }
     if (!from) return;
     for (const [f, p] of from) {
@@ -132,7 +158,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const f of list) {
       const p = pos(f);
-      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y - 28);
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y - 40);
       x1 = Math.max(x1, p.x + f.offsetWidth); y1 = Math.max(y1, p.y + f.offsetHeight);
     }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -173,9 +199,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (li) li.classList.toggle("current", on);
     }
     const f = allFrames().find((x) => x.dataset.slug === selected);
+    focusAfterResize = focus && f && f.classList.contains("app") && !liveSized.has(selected) ? selected : "";
     if (focus && f) { autoFit = false; fit([f], 1); }
     updateStepper();
     renderInspector();
+  }
+  function focusFrame(slug) {
+    if (panels.side) setPanel("side", false);
+    select(slug, true);
   }
 
   function save() {
@@ -199,6 +230,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     autoFit = false;
+    focusAfterResize = "";
     const r = canvas.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
     else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
@@ -220,15 +252,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       return;
     }
     if (e.button === 1 || spaceDown || (!frame && e.button === 0)) {
+      focusAfterResize = "";
       drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
       canvas.classList.add("panning");
       if (!frame && !spaceDown && e.button === 0) select("");
     } else if (title && e.button === 0) {
       const p = pos(frame);
-      drag = { kind: "move", frame: frame, sx: e.clientX, sy: e.clientY, fx: p.x, fy: p.y, moved: false };
+      drag = { kind: "move", frame: frame, sx: e.clientX, sy: e.clientY, fx: p.x, fy: p.y, moved: false, wasSelected: selected === frame.dataset.slug };
       select(frame.dataset.slug);
     } else if (frame) {
-      select(frame.dataset.slug);
+      if (panels.side || selected !== frame.dataset.slug) focusFrame(frame.dataset.slug);
       return;
     } else return;
     canvas.setPointerCapture(e.pointerId);
@@ -248,10 +281,15 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
 
   function endDrag() {
-    if (drag && drag.kind === "move" && drag.moved) {
-      // Pin every frame where it is now, so moving one doesn't reflow the others.
-      for (const f of frames()) layout.frames[f.dataset.slug] = pos(f);
-      save();
+    if (drag && drag.kind === "move") {
+      if (drag.moved) {
+        // Save only the dragged frame; auto-placed frames keep reflowing around it.
+        lastDragged = drag.frame.dataset.slug;
+        layout.frames[lastDragged] = pos(drag.frame);
+        save();
+      } else if (panels.side || !drag.wasSelected) {
+        focusFrame(drag.frame.dataset.slug);
+      }
     }
     drag = null;
     canvas.classList.remove("panning");
@@ -274,7 +312,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       // Enter jumps to the first match; either key clears the search.
       const first = e.key === "Enter" ? $$("#side li:not([hidden]) [data-select]")[0] : null;
       e.target.value = ""; filterFrames();
-      if (first) select(first.dataset.select, true);
+      if (first) focusFrame(first.dataset.select);
       e.target.blur();
       return;
     }
@@ -340,7 +378,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       showThread(t.dataset.comment);
       return;
     }
-    if (t.dataset.select) select(t.dataset.select, true);
+    if (t.dataset.select) focusFrame(t.dataset.select);
     else if (t.dataset.arrange) {
       layout = { arrange: t.dataset.arrange, frames: {} };
       place(); fit(frames()); save(); syncArrange();
@@ -778,8 +816,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     panels[which] = on;
     localStorage.setItem("dt-panels", JSON.stringify(panels));
     applyPanels();
-    view.x += before - canvas.getBoundingClientRect().left;
-    apply();
+    if (autoFit) fit(frames());
+    else { view.x += before - canvas.getBoundingClientRect().left; apply(); }
     const hint = $("#panels-hint");
     if (hint) {
       hint.hidden = panels.side || panels.inspector;
@@ -876,6 +914,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   // Each live frame reports its size and findings once its component renders.
   const liveFindings = new Map();
+  const liveSized = new Set();
+  let focusAfterResize = "";
   let replaceTimer = 0;
   let keepSlug = "";
   const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -949,11 +989,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (!msg || (msg.type !== "diatomic:frame" && msg.type !== "diatomic:focus")) return;
     const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
     if (!iframe) return;
-    if (msg.type === "diatomic:focus") { select(iframe.closest(".frame").dataset.slug, true); return; }
+    if (msg.type === "diatomic:focus") {
+      if (!panels.inspector) setPanel("inspector", true);
+      focusFrame(iframe.closest(".frame").dataset.slug);
+      return;
+    }
     // A page that loaded after the device toggle changed takes the chosen size.
     if (iframe.closest(".frame").dataset.kind === "page" && msg.width !== deviceSize().width) sendDevice(iframe);
     if (msg.mode && msg.mode !== mode) sendMode(iframe);
     const frame = iframe.closest(".frame");
+    liveSized.add(frame.dataset.slug);
     const resized = resizeFrame(frame, iframe, msg.width, msg.height);
     liveFindings.set(frame.dataset.slug, (msg.errors || []).concat(msg.findings || []));
     showLiveFindings(frame);
@@ -972,7 +1017,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         if (drag) return;
         place(true);
         if (autoFit) fit(frames());
-        else if (keepSlug) keepInView(keepSlug);
+        else if (focusAfterResize) {
+          const target = frames().find((x) => x.dataset.slug === focusAfterResize);
+          focusAfterResize = "";
+          if (target) fit([target], 1);
+        } else if (keepSlug) keepInView(keepSlug);
         keepSlug = "";
       });
     }, 60);
@@ -1170,7 +1219,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const frame = e.target.closest(".frame");
     if (!frame) return;
     if (!panels.inspector) setPanel("inspector", true);
-    select(frame.dataset.slug, true);
+    focusFrame(frame.dataset.slug);
   });
   $("#inspector").addEventListener("input", onInspectorInput);
   $("#inspector").addEventListener("change", (e) => { if (e.target.tagName === "SELECT" || e.target.type === "checkbox") onInspectorInput(e); });
