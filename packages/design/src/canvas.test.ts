@@ -80,6 +80,19 @@ describe("canvas page", () => {
     expect(html).toContain('<span class="proj-branch">feat/x</span>');
     expect(renderGallery(ws)).not.toContain('class="proj-name"');
   });
+
+  it("renders agent connection status in the ask box and accepts valid script syntax", async () => {
+    const ws = await loadWorkspace(await workspace());
+    const offlineHtml = renderGallery(ws);
+    expect(offlineHtml).toContain("Agent offline · copies prompt");
+    expect(offlineHtml).toContain("Agent connected");
+    const scriptStart = offlineHtml.lastIndexOf("<script>") + "<script>".length;
+    const scriptEnd = offlineHtml.lastIndexOf("</script>");
+    expect(() => new Function(offlineHtml.slice(scriptStart, scriptEnd))).not.toThrow();
+
+    const connectedHtml = renderGallery(ws, { agent: { connected: true, busy: false } });
+    expect(connectedHtml).toContain('"agent":{"connected":true,"busy":false}');
+  });
 });
 
 describe("layout and comments on disk", () => {
@@ -182,6 +195,45 @@ describe("preview API", () => {
       expect(rebind.status).toBe(403);
       const missing = await post(server.url, "/api/comments/nope", { resolved: true });
       expect(missing.status).toBe(400);
+
+      const noAgent = await post(server.url, "/api/prompt", { prompt: "Make it rounder" });
+      expect(noAgent.status).toBe(503);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("dispatches prompts to a connected agent and rejects empty ones", async () => {
+    const root = await workspace();
+    const received: Array<{ prompt: string; slug?: string; name?: string; file?: string }> = [];
+    const server = await startPreview({
+      root,
+      port: 0,
+      onPrompt: (input) => {
+        received.push(input);
+      },
+    });
+    try {
+      const bad = await post(server.url, "/api/prompt", { prompt: "   " });
+      expect(bad.status).toBe(400);
+
+      const ok = await post(server.url, "/api/prompt", {
+        prompt: "Make the primary button taller",
+        slug: "button",
+        name: "Button",
+        file: "src/Button.tsx",
+      });
+      expect(ok.status).toBe(202);
+      expect(JSON.parse(ok.text)).toEqual({ ok: true, queued: false });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(received).toEqual([
+        {
+          prompt: "Make the primary button taller",
+          slug: "button",
+          name: "Button",
+          file: "src/Button.tsx",
+        },
+      ]);
     } finally {
       await server.close();
     }

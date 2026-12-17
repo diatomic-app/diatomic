@@ -529,6 +529,49 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let fixes = [];
   let askDraft = "";
   let askFor = "";
+  let agentState = data.agent || { connected: false };
+  function askStatusMeta() {
+    if (agentState.connected && agentState.busy) {
+      return {
+        text: agentState.label || "Agent working…",
+        title: "Agent is running — submitting steers it before its next step",
+        actionLabel: "Steer agent",
+        actionTitle: "Send to steer agent (↵ or ⌘↵)",
+      };
+    }
+    if (agentState.connected) {
+      return {
+        text: agentState.label || "Agent connected",
+        title: "Connected to your Diatomic agent — prompts run directly",
+        actionLabel: "Send prompt",
+        actionTitle: "Send to your agent (↵ or ⌘↵)",
+      };
+    }
+    return {
+      text: "Agent offline · copies prompt",
+      title: "No live agent connected — submit to copy a prompt with this frame",
+      actionLabel: "Copy prompt",
+      actionTitle: "Copy prompt (↵ or ⌘↵)",
+    };
+  }
+  function syncAskStatus() {
+    const form = $("#ask");
+    if (!form) return;
+    const m = askStatusMeta();
+    const st = form.querySelector(".ask-status");
+    if (st) {
+      st.dataset.connected = agentState.connected ? "true" : "false";
+      st.dataset.busy = agentState.connected && agentState.busy ? "true" : "false";
+      st.title = m.title;
+      const span = st.querySelector("span");
+      if (span) span.textContent = m.text;
+    }
+    const btn = form.querySelector(".send");
+    if (btn) {
+      btn.setAttribute("aria-label", m.actionLabel);
+      btn.title = m.actionTitle;
+    }
+  }
 
   function ago(iso) {
     const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -562,8 +605,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   function ask(name) {
     if (askFor !== selected) { askDraft = ""; askFor = selected; }
+    const m = askStatusMeta();
     return "<div class=grow></div><form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
-      "<div class=ask-row><span>Copies a prompt with this frame</span><button type=submit class=send aria-label=\"Copy prompt\" title=\"Copy prompt (⌘↵)\">" + SEND_ICON + "</button></div></form>";
+      "<div class=ask-row><span class=ask-status data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span></span>" +
+      "<button type=submit class=send aria-label=\"" + esc(m.actionLabel) + "\" title=\"" + esc(m.actionTitle) + "\">" + SEND_ICON + "</button></div></form>";
   }
   function tweak(hint, body) {
     const open = sessionStorage.getItem("dt-tweak") === "1";
@@ -664,26 +709,65 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       ta.remove();
     }
   }
-  function askPrompt() {
+  function askContext() {
     const f = allFrames().find((x) => x.dataset.slug === selected);
     const spec = data.specs[selected];
-    const name = f ? f.dataset.name : spec ? spec.name : "";
-    const file = f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : "";
-    return askDraft.trim() + "\n\nThis is about " + name + (file ? " (" + file + ")" : "") +
+    return {
+      name: f ? f.dataset.name : spec ? spec.name : "",
+      file: f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : "",
+    };
+  }
+  function askPrompt() {
+    const ctx = askContext();
+    return askDraft.trim() + "\n\nThis is about " + ctx.name + (ctx.file ? " (" + ctx.file + ")" : "") +
       ", open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
   }
   document.addEventListener("submit", (e) => {
     if (e.target.id !== "ask") return;
     e.preventDefault();
-    if (!askDraft.trim()) { e.target.querySelector("textarea").focus(); return; }
-    copy(askPrompt(), "Prompt copied. Paste it to your agent.");
+    const ta = e.target.querySelector("textarea");
+    if (!askDraft.trim()) { if (ta) ta.focus(); return; }
+    const text = askPrompt();
+    if (!agentState.connected) {
+      copy(text, "Prompt copied. Paste it to your agent.");
+      return;
+    }
+    const btn = e.target.querySelector(".send");
+    const ctx = askContext();
+    if (btn) btn.disabled = true;
+    fetch("/api/prompt", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: text, slug: selected, name: ctx.name, file: ctx.file }),
+    }).then((r) => {
+      if (r.ok) return r.json().then((res) => ({ ok: true, res: res }));
+      return r.text().then((msg) => ({ ok: false, status: r.status, msg: msg }));
+    }).then((out) => {
+      if (btn) btn.disabled = false;
+      if (out.ok) {
+        askDraft = "";
+        if (ta) ta.value = "";
+        toast(out.res && out.res.queued ? "Sent to steer your agent." : "Sent to your agent.", true);
+      } else if (out.status === 503) {
+        agentState = { connected: false };
+        syncAskStatus();
+        copy(text, "Agent disconnected — prompt copied instead.");
+      } else {
+        toast("Couldn't send prompt: " + (out.msg || "HTTP " + out.status), false);
+      }
+    }).catch(() => {
+      if (btn) btn.disabled = false;
+      agentState = { connected: false };
+      syncAskStatus();
+      copy(text, "Agent disconnected — prompt copied instead.");
+    });
   });
   document.addEventListener("input", (e) => {
     if (e.target.closest && e.target.closest("#ask")) askDraft = e.target.value;
     if (e.target.id === "find") filterFrames();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest && e.target.closest("#ask") && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    if (e.target.closest && e.target.closest("#ask") && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       e.target.closest("#ask").requestSubmit();
     }
@@ -1138,6 +1222,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       data = JSON.parse($("#layout-data").textContent);
       layout = data.layout;
       comments = data.comments;
+      if (data.agent) { agentState = data.agent; syncAskStatus(); }
       init(false);
       const active = document.activeElement;
       if (!(active && active.closest && active.closest("#inspector"))) renderInspector();
@@ -1151,10 +1236,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es = new EventSource("/events");
       es.onmessage = reload;
       es.addEventListener("agent", (e) => onAgent(JSON.parse(e.data)));
+      es.addEventListener("status", (e) => { agentState = JSON.parse(e.data) || { connected: false }; syncAskStatus(); });
       es.addEventListener("changed", (e) => { const slugs = JSON.parse(e.data).slugs; openFrames(slugs); markEditing(slugs, "Updated", 2200); });
       // EventSource fires its own "open" event, with no data, when it connects.
       es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
-      es.onerror = () => { es.close(); setTimeout(connect, 1000); };
+      es.onerror = () => { if (agentState.connected) { agentState = { connected: false }; syncAskStatus(); } es.close(); setTimeout(connect, 1000); };
     };
     connect();
   }
