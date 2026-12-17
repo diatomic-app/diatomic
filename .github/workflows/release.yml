@@ -69,8 +69,16 @@ jobs:
             exit 1
           fi
       - name: Publish
-        # Provenance needs a public repository.
-        run: pnpm -r --filter "./packages/*" publish --access public --no-git-checks ${{ github.event.repository.private == false && '--provenance' || '' }}
+        # Pack with pnpm so workspace:* resolves, then publish directly with npm so OIDC works cleanly.
+        run: |
+          for pkg in @diatomic-app/design @diatomic-app/agent @diatomic-app/cli; do
+            rm -rf /tmp/diatomic-tarballs && mkdir -p /tmp/diatomic-tarballs
+            pnpm --filter "$pkg" pack --pack-destination /tmp/diatomic-tarballs
+            if ! npm publish /tmp/diatomic-tarballs/*.tgz --access public --loglevel verbose; then
+              grep -iE "oidc|auth|404|403|401" ~/.npm/_logs/*-debug-*.log 2>/dev/null | tail -n 30 || true
+              exit 1
+            fi
+          done
       - name: Tag the release
         run: |
           version=$(node -p "require('./packages/cli/package.json').version")
