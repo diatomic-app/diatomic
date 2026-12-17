@@ -1,5 +1,19 @@
 # @diatomic-app/cli
 
+## 0.8.0
+
+### Minor Changes
+
+- d09b103: Show live agent connection/busy status in the preview ask box, add `POST /api/prompt` and `/events` `status` updates on `PreviewServer`, and connect the `diatomic` interactive chat agent so users can prompt or steer directly from the preview UI (falling back to copying prompts when offline).
+
+### Patch Changes
+
+- Updated dependencies [d09b103]
+- Updated dependencies [6200f40]
+- Updated dependencies [b4e18f3]
+  - @diatomic-app/design@0.8.0
+  - @diatomic-app/agent@0.8.0
+
 ## 0.7.0
 
 ### Patch Changes
