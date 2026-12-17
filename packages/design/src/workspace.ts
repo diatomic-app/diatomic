@@ -7,6 +7,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { checkComponent, type Finding } from "./a11y.js";
+import { ADAPTERS } from "./frameworks.js";
 import { type ProjectScan, scanProject } from "./infer.js";
 import { type LoadedRules, loadRules } from "./rule-sets.js";
 import { type ComponentSpec, type NormalizedSpec, normalizeSpec } from "./spec.js";
@@ -352,6 +353,55 @@ export const STARTER_COMPONENTS: ComponentSpec[] = [
   { name: "Badge", kind: "badge", label: "New" },
 ];
 
+function canonicalSpec(spec: ComponentSpec): string {
+  const { slug: _slug, ...rest } = normalizeSpec(spec);
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sort)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([k, val]) => [k, sort(val)]),
+          )
+        : v;
+  return JSON.stringify(sort(rest));
+}
+
+const STARTER_KEYS = new Set(STARTER_COMPONENTS.map(canonicalSpec));
+const STARTER_FILES = new Set(STARTER_COMPONENTS.map((s) => `${normalizeSpec(s).slug}.json`));
+
+function isUntouchedStarter(spec: ComponentSpec): boolean {
+  try {
+    return STARTER_KEYS.has(canonicalSpec(spec));
+  } catch {
+    return false;
+  }
+}
+
+function hasLiveComponents(scan: ProjectScan): boolean {
+  return scan.components.some((c) => ADAPTERS[c.framework].live);
+}
+
+async function pruneUntouchedStarters(root: string): Promise<string[]> {
+  const removed: string[] = [];
+  const dir = join(root, "components");
+  for (const file of await readdir(dir).catch(() => [] as string[])) {
+    if (!STARTER_FILES.has(file)) continue;
+    let spec: ComponentSpec | undefined;
+    try {
+      spec = (await readJson(join(dir, file))) as ComponentSpec | undefined;
+    } catch {
+      continue;
+    }
+    if (spec && !spec.source && isUntouchedStarter(spec)) {
+      await rm(join(dir, file), { force: true });
+      removed.push(spec.name);
+    }
+  }
+  return removed;
+}
+
 /** Create the workspace with a theme and a few starter components, unless it already exists. */
 export async function initWorkspace(root: string): Promise<boolean> {
   try {
@@ -382,6 +432,7 @@ export async function importProject(projectRoot: string, root: string): Promise<
   const scan = await scanProject(projectRoot);
   const theme = await saveTheme(root, scan.theme);
   const removed: string[] = [];
+  const hasLive = hasLiveComponents(scan);
   const dir = join(root, "components");
   for (const file of await readdir(dir).catch(() => [] as string[])) {
     if (!file.endsWith(".json")) continue;
@@ -391,7 +442,7 @@ export async function importProject(projectRoot: string, root: string): Promise<
     } catch {
       continue; // Broken: leave it for the person to fix.
     }
-    if (spec?.source) {
+    if (spec?.source || (hasLive && spec && isUntouchedStarter(spec))) {
       await rm(join(dir, file), { force: true });
       removed.push(spec.name);
     }
@@ -409,12 +460,18 @@ export async function setupWorkspace(
 ): Promise<{ created: boolean; imported?: ImportResult }> {
   try {
     await readFile(join(root, "theme.json"), "utf8");
+    const files = await readdir(join(root, "components")).catch(() => [] as string[]);
+    if (
+      files.some((f) => STARTER_FILES.has(f)) &&
+      hasLiveComponents(await scanProject(projectRoot))
+    )
+      await pruneUntouchedStarters(root);
     return { created: false };
   } catch {
     // Not there yet.
   }
   const scan = await scanProject(projectRoot);
-  const components = scan.components.some((c) => c.framework === "react");
+  const components = hasLiveComponents(scan);
   if (!components && Object.keys(scan.theme).length === 0) {
     await initWorkspace(root);
     return { created: true };
