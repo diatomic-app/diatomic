@@ -55,6 +55,44 @@ describe("hosted MCP worker", () => {
     expect(typeof result.structuredContent.passes).toBe("boolean");
   });
 
+  it("serves the view component_render names, with nothing loaded from the network", async () => {
+    const rpc = async (method: string, params: object) =>
+      ((await (await post({ jsonrpc: "2.0", id: 1, method, params })).json()) as { result: never })
+        .result;
+    const { tools } = (await rpc("tools/list", {})) as {
+      tools: Array<{ name: string; _meta?: { ui: { resourceUri: string } } }>;
+    };
+    const uri = tools.find((t) => t.name === "component_render")?._meta?.ui.resourceUri;
+    expect(uri).toBe("ui://diatomic/component.html");
+    const { resources } = (await rpc("resources/list", {})) as { resources: unknown[] };
+    expect(resources).toMatchObject([{ uri, mimeType: "text/html;profile=mcp-app" }]);
+    const { contents } = (await rpc("resources/read", { uri })) as {
+      contents: Array<{ mimeType: string; text: string }>;
+    };
+    expect(contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
+    expect(contents[0]?.text).toMatch(/^<!doctype html>/);
+    expect(contents[0]?.text).not.toMatch(/https?:\/\/|@import|src=/);
+  });
+
+  it("keeps the largest render under clients' result limits, readable without the view", async () => {
+    const res = await post({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: {
+        name: "component_render",
+        arguments: { spec: { name: "Save", kind: "button", label: "Save", icon: "leading" } },
+      },
+    });
+    const { result } = (await res.json()) as {
+      result: { content: [{ text: string }]; structuredContent: { instances: unknown[] } };
+    };
+    expect(result.structuredContent.instances).toHaveLength(60);
+    // About 4 characters a token: well under 25,000 tokens.
+    expect(result.content[0].text.length).toBeLessThan(25_000);
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ component: "save", findings: [] });
+  });
+
   it("serves health, the OpenAI challenge when set, and CORS", async () => {
     expect((await worker.fetch(new Request("https://x/healthz"), env)).status).toBe(200);
     expect(

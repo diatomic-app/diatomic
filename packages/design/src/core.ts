@@ -7,6 +7,7 @@
 
 export { checkComponent, type Finding, type Rule } from "./a11y.js";
 export { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
+export { exportReact, reactName } from "./export-react.js";
 export {
   escapeHtml,
   type Instance,

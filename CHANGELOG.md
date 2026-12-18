@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `diatomic setup` connects Gemini CLI (`.gemini/settings.json`) and Pi (`.pi/mcp.json`), and finds both on your PATH. Codex, OpenCode, Gemini CLI and Pi also get Diatomic's skills, in the `.agents/skills/` folder they share; only Claude Code had them before (ALL-174).
+- React export: `design_export` takes `spec` or `name` for one component, or neither for every saved one, and with `react: true` writes a typed component (`react/<name>.tsx`) and its stylesheet for each, with real hover, focus, pressed, disabled and error states (ALL-140).
+- `component_render` shows its result in the chat, in clients that support MCP Apps such as Claude and ChatGPT: every variant and state with your theme, a size switch, and the accessibility findings. The view loads nothing from the network. Other clients get the same result as text (ALL-140).
+
+### Changed
+
+- The text of a `component_render` result holds the HTML of one size in its first state instead of every instance, so a full button no longer comes close to clients' result limits. `structuredContent` still holds them all, and gains `title`, `kind` and `surface` (ALL-140).
+
+### Fixed
+
+- Generated colors pass the accessibility checks for any brand color. Some, such as `#4f46e5`, gave buttons a focus fill under 3:1, or focus and hover text under 4.5:1. Where no fill stands out from both the button and the page, the button shows a focus ring (ALL-140).
+- Badges and pill buttons draw as pills in the all-states view, as they export, instead of ovals, and an input's error message no longer shows escaped characters (ALL-140).
 
 ## [0.9.0] - 2026-12-18
 

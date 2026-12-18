@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkComponent, round } from "./a11y.js";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
+import { exportReact } from "./export-react.js";
 import { renderGallery } from "./gallery.js";
 import { startPreview } from "./preview.js";
-import { normalizeSpec, SPEC_VERSION } from "./spec.js";
+import { instancesOf, renderInstance, resolveStyle } from "./render.js";
+import { KINDS, normalizeSpec, SPEC_VERSION } from "./spec.js";
 import { tokensFor } from "./theme.js";
 import { initWorkspace, loadWorkspace, saveComponent, saveTheme } from "./workspace.js";
 
@@ -153,5 +155,93 @@ describe("spec versions", () => {
     expect(() =>
       normalizeSpec({ specVersion: "1", name: "A", kind: "badge", label: "New" }),
     ).toThrow(/whole number/);
+  });
+});
+
+describe("generated colors", () => {
+  it("pass the accessibility checks for any brand color, in every kind, variant and state", () => {
+    const channel = [0, 51, 102, 153, 204, 255];
+    const hex = (n: number) => n.toString(16).padStart(2, "0");
+    const failing: string[] = [];
+    for (const kind of KINDS) {
+      const spec = normalizeSpec({ name: "X", kind, label: "X" });
+      for (const r of channel)
+        for (const g of channel)
+          for (const b of channel) {
+            const seed = `#${hex(r)}${hex(g)}${hex(b)}`;
+            for (const f of checkComponent(spec, tokensFor({ seed })))
+              failing.push(`${seed} ${kind} ${f.instance} ${f.rule}`);
+          }
+    }
+    expect(failing).toEqual([]);
+  });
+
+  it("falls back to a focus ring when no fill stands out from the button and the page", () => {
+    const spec = normalizeSpec({ name: "Go", kind: "button", label: "Go" });
+    const focus = (seed: string) =>
+      resolveStyle(spec, "primary", "md", "focus", tokensFor({ seed }));
+    expect(focus("#4f46e5").ring).toBeUndefined();
+    expect(focus("#1e40af").ring).toBeDefined();
+    expect(exportComponentCss(spec, tokensFor({ seed: "#1e40af" }))).toContain(
+      "outline: 2px solid",
+    );
+  });
+});
+
+describe("renderInstance", () => {
+  it("draws pills as exported and escapes the error message once", () => {
+    const tokens = tokensFor({});
+    const draw = (spec: Parameters<typeof normalizeSpec>[0], state: string) => {
+      const s = normalizeSpec(spec);
+      const instance = instancesOf(s, tokens).find((i) => i.state === state);
+      if (!instance) throw new Error(`no ${state}`);
+      return renderInstance(s, instance, tokens);
+    };
+    expect(draw({ name: "Tag", kind: "badge", label: "New" }, "default")).toContain(
+      "border-radius:999px",
+    );
+    const html = draw({ name: "Q", kind: "input", label: "Q & A" }, "error");
+    expect(html).toContain("Q &#38; A is required.");
+    expect(html).not.toContain("&#38;#38;");
+  });
+});
+
+describe("exportReact", () => {
+  const tokens = tokensFor({});
+  const files = (spec: Parameters<typeof normalizeSpec>[0]) =>
+    exportReact(normalizeSpec(spec), tokens);
+
+  it("writes a typed component and the stylesheet it imports", () => {
+    const out = files({
+      name: "Save button",
+      kind: "button",
+      label: "Save",
+      variants: { intent: ["primary", "danger"], size: ["sm", "md"] },
+    });
+    expect(Object.keys(out)).toEqual(["save-button.tsx", "save-button.css"]);
+    const tsx = out["save-button.tsx"] as string;
+    expect(tsx).toContain("export function SaveButton(");
+    expect(tsx).toContain('intent?: "primary" | "danger";');
+    expect(tsx).toContain('size = "md"');
+    expect(tsx).toContain('import "./save-button.css";');
+    expect(out["save-button.css"]).toContain(".dt-save-button:disabled");
+  });
+
+  it("keeps any label inert, and names the component validly", () => {
+    const label = 'x"} </button>{alert(1)}`${1}`';
+    const out = files({ name: "2 */ odd", kind: "button", label });
+    expect(Object.keys(out)[0]).toBe("2-odd.tsx");
+    expect(out["2-odd.tsx"]).toContain("export function Component2Odd(");
+    expect(out["2-odd.tsx"]).toContain(`children = ${JSON.stringify(label)},`);
+    expect(out["2-odd.css"]?.match(/\*\//g)).toHaveLength(1);
+  });
+
+  it("names icon buttons and ties inputs to their label and message", () => {
+    const icon = files({ name: "Add", kind: "button", label: "Add item", icon: "only" });
+    expect(icon["add.tsx"]).toContain('"aria-label": ariaLabel = "Add item"');
+    const input = files({ name: "Email", kind: "input", label: "Email" })["email.tsx"];
+    expect(input).toContain("htmlFor={inputId}");
+    expect(input).toContain("aria-invalid={error ? true : ariaInvalid}");
+    expect(input).toContain("aria-describedby=");
   });
 });

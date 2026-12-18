@@ -80,7 +80,7 @@ export function resolveStyle(
   const lineHeight = Math.round(fontSize * 1.25);
   const paddingY = tokens.space[step.padY] ?? 0;
   const paddingX = tokens.space[step.padX] ?? 0;
-  // Buttons show focus as a solid fill (below); the other kinds keep a focus ring.
+  // Buttons show focus as a solid fill where one stands out (below); the other kinds keep a focus ring.
   const ring = state === "focus" && spec.kind !== "button" ? c.focus : undefined;
   const base = {
     fontSize,
@@ -107,14 +107,15 @@ export function resolveStyle(
       const f = fills[intent];
       const disabled = state === "disabled";
       const focused = state === "focus";
+      const focusFill = focused ? distinctFill(f.bg, c.surface) : undefined;
       const background = disabled
         ? c.disabled
         : focused
-          ? distinctFill(f.bg, c.surface)
+          ? (focusFill ?? f.bg)
           : state === "hover" || state === "active"
             ? f.hover
             : f.bg;
-      const color = disabled ? c.onDisabled : focused ? readableOn(background) : f.fg;
+      const color = disabled ? c.onDisabled : focusFill ? readableOn(background) : f.fg;
       const borderWidth = 1;
       const iconOnly = spec.icon === "only";
       const contentHeight = Math.max(lineHeight, spec.icon !== "none" ? ICON_SIZE[size] : 0);
@@ -127,6 +128,8 @@ export function resolveStyle(
         borderWidth,
         fontWeight: 600,
         height,
+        // No fill stands out enough for some dark colors, so those get the ring.
+        ...(focused && !focusFill ? { ring: c.focus } : {}),
         ...(iconOnly ? { width: height, paddingX: paddingY } : {}),
       };
     }
@@ -199,13 +202,8 @@ const ICON_SVG = (size: number) =>
   `<svg aria-hidden="true" focusable="false" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
 
 /** Inline style for one instance. Used by the gallery so each cell shows exactly its state. */
-function borderRadiusFor(spec: NormalizedSpec, tokens: Tokens): number | "50%" {
-  if (spec.kind === "badge" || spec.shape === "pill") return "50%";
-  return tokens.radius;
-}
-
 export function inlineStyle(spec: NormalizedSpec, s: ResolvedStyle, tokens: Tokens): string {
-  const radius = borderRadiusFor(spec, tokens);
+  const radius = spec.kind === "badge" || spec.shape === "pill" ? 999 : tokens.radius;
   const parts = [
     `font-family:${tokens.theme.fontFamily}`,
     `font-size:${s.fontSize}px`,
@@ -214,7 +212,7 @@ export function inlineStyle(spec: NormalizedSpec, s: ResolvedStyle, tokens: Toke
     `color:${s.color}`,
     `background:${s.background}`,
     `border:${s.borderWidth}px solid ${s.border}`,
-    `border-radius:${typeof radius === "string" ? radius : `${radius}px`}`,
+    `border-radius:${radius}px`,
     `padding:${s.paddingY}px ${s.paddingX}px`,
   ];
   if (s.ring) parts.push(`outline:2px solid ${s.ring}`, "outline-offset:2px");
@@ -261,7 +259,7 @@ export function renderInstance(
     case "input": {
       const id = `in-${spec.slug}-${instance.id.replaceAll("/", "-")}`;
       const error = !live && instance.state === "error";
-      const help = error ? `${label} is required.` : (spec.description ?? "");
+      const help = error ? `${spec.label} is required.` : (spec.description ?? "");
       const helpColor = error ? s.errorText : s.muted;
       const placeholder = spec.placeholder ? ` placeholder="${escapeHtml(spec.placeholder)}"` : "";
       return `<div style="display:grid;gap:${tokens.space[1]}px;font-family:${tokens.theme.fontFamily};min-width:200px"><label for="${id}" style="font-size:${tokens.font[-1]}px;font-weight:600;color:${tokens.color.onSurface}">${label}</label><input id="${id}" class="dt-input${cls}" style="${style};--ph:${s.muted}"${placeholder}${disabled ? " disabled" : ""}${!live && instance.state === "error" ? ' aria-invalid="true"' : ""}>${help ? `<span style="font-size:${tokens.font[-1]}px;color:${helpColor}">${escapeHtml(help)}</span>` : ""}</div>`;

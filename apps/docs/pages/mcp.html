@@ -73,6 +73,14 @@ pi mcp list</code></pre>
   their own. <code>--no-preview</code> stops the preview from starting.
 </p>
 
+<h2>Previews in the chat</h2>
+<p>
+  In clients that support <a href="https://modelcontextprotocol.io/docs/extensions/apps">MCP Apps</a>,
+  such as Claude and ChatGPT, <code>component_render</code> shows the component in the chat: every
+  variant and state, a size switch and the accessibility findings. The view loads nothing from the
+  network. Every other client, including terminal agents, gets the same result as text.
+</p>
+
 <h2>Over HTTP</h2>
 <p>For remote clients, serve the stateless design tools over MCP's Streamable HTTP transport:</p>
 <pre><code>diatomic mcp --http --port 3333</code></pre>

@@ -113,13 +113,15 @@ export function colorRoles(seed: string, options: { danger?: string } = {}): Col
   const primary = fill(base);
   const danger = fill(options.danger ?? "#d92d20");
   const secondary = mix(base, surface, 0.88);
+  const secondaryHover = mix(base, surface, 0.78);
   return {
     primary: primary.fill,
     primaryHover: primary.hover,
     onPrimary: primary.text,
     secondary,
-    secondaryHover: mix(base, surface, 0.78),
-    onSecondary: ensureContrast(mix(base, INK, 0.55), secondary, 4.5),
+    secondaryHover,
+    // Against the hover fill, the darker of the two, so the text passes on both.
+    onSecondary: ensureContrast(mix(base, INK, 0.55), secondaryHover, 4.5),
     danger: danger.fill,
     dangerHover: danger.hover,
     onDanger: danger.text,
@@ -136,20 +138,25 @@ export function colorRoles(seed: string, options: { danger?: string } = {}): Col
 
 /**
  * A fill that stands out from both `fill` and `canvas` by `minRatio` (3:1 by default): a focus
- * state drawn as a solid fill instead of a ring. Moves away from the canvas, keeping the hue.
+ * state drawn as a solid fill instead of a ring. Moves away from the canvas, keeping the hue,
+ * then all the way to black or white, then back toward the canvas, and only to a color text can sit on at 4.5:1. Undefined when there
+ * is none, as for fills about 7:1 to 9:1 from a white canvas: use a ring.
  */
-export function distinctFill(fill: string, canvas: string, minRatio = 3): string {
-  const target = luminance(canvas) > 0.5 ? INK : WHITE;
-  let current = fill;
-  for (
-    let i = 1;
-    i <= 20 &&
-    (contrastRatio(current, fill) < minRatio || contrastRatio(current, canvas) < minRatio);
-    i++
-  ) {
-    current = mix(fill, target, i * 0.05);
+export function distinctFill(fill: string, canvas: string, minRatio = 3): string | undefined {
+  const dark = [INK, "#000000"];
+  const targets = luminance(canvas) > 0.5 ? [...dark, WHITE] : [WHITE, ...dark];
+  const stands = (color: string) =>
+    contrastRatio(color, fill) >= minRatio &&
+    contrastRatio(color, canvas) >= minRatio &&
+    contrastRatio(color, readableOn(color)) >= 4.5;
+  if (stands(fill)) return fill;
+  for (const target of targets) {
+    for (let i = 1; i <= 20; i++) {
+      const color = mix(fill, target, i * 0.05);
+      if (stands(color)) return color;
+    }
   }
-  return current;
+  return undefined;
 }
 
 /** Move a fill color away from its text color until the text reaches `minRatio`. */
