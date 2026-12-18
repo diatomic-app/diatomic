@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
+import { inferBrand, renderBrandMarkdown, saveBrand, studyBrandSource } from "./brand.js";
 import { EXAMPLES_DIR, loadExamples } from "./examples.js";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
@@ -143,6 +144,38 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           const theme = await saveTheme(options.root, body as Partial<Theme>);
           return send(res, 200, "application/json", JSON.stringify(theme));
         }
+        if (url.pathname === "/api/brand") {
+          const { brand } = await saveBrand(options.root, body);
+          return send(res, 200, "application/json", JSON.stringify({ brand }));
+        }
+        if (url.pathname === "/api/brand/infer") {
+          const ws = await loadWorkspace(options.root);
+          const info = await projectMeta(projectRoot || dirname(options.root));
+          const guidelines = await inferBrand(projectRoot || dirname(options.root), {
+            theme: ws.theme,
+            ...(info.name ? { name: info.name } : {}),
+          });
+          const { brand } = await saveBrand(options.root, guidelines);
+          return send(res, 200, "application/json", JSON.stringify({ brand }));
+        }
+        if (url.pathname === "/api/brand/study") {
+          const b = (body ?? {}) as { text?: unknown; url?: unknown; name?: unknown };
+          const studied = await studyBrandSource({
+            ...(typeof b.text === "string" && b.text.trim() ? { text: b.text } : {}),
+            ...(typeof b.url === "string" && b.url.trim() ? { url: b.url } : {}),
+            ...(typeof b.name === "string" && b.name.trim() ? { name: b.name } : {}),
+          });
+          const { brand } = await saveBrand(options.root, studied.guidelines);
+          if (Object.keys(studied.suggestedTheme).length) {
+            await saveTheme(options.root, studied.suggestedTheme);
+          }
+          return send(
+            res,
+            200,
+            "application/json",
+            JSON.stringify({ brand, suggestedTheme: studied.suggestedTheme, gaps: studied.gaps }),
+          );
+        }
         if (url.pathname === "/api/comments") {
           const b = body as { slug?: unknown; x?: unknown; y?: unknown; text?: unknown };
           const comment = await addComment(options.root, {
@@ -194,7 +227,8 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         return send(res, 404, "text/plain", "Not found");
       }
       switch (url.pathname) {
-        case "/": {
+        case "/":
+        case "/brand": {
           const info = await projectMeta(projectRoot || dirname(options.root));
           return send(
             res,
@@ -207,6 +241,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
               projectKey: projectRoot || dirname(options.root),
               ...(info.branch ? { branch: info.branch } : {}),
               agent: currentStatus(),
+              initialView: url.pathname === "/brand" ? "brand" : "canvas",
             }),
           );
         }
@@ -227,8 +262,30 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             res,
             200,
             "application/json",
-            JSON.stringify({ theme: ws.theme, components: ws.components }, null, 2),
+            JSON.stringify(
+              {
+                theme: ws.theme,
+                components: ws.components,
+                ...(ws.brand ? { brand: ws.brand } : {}),
+              },
+              null,
+              2,
+            ),
           );
+        }
+        case "/api/brand": {
+          const ws = await loadWorkspace(options.root);
+          return send(
+            res,
+            200,
+            "application/json",
+            JSON.stringify({ brand: ws.brand ?? null }, null, 2),
+          );
+        }
+        case "/export/brand.md": {
+          const ws = await loadWorkspace(options.root);
+          if (!ws.brand) return send(res, 404, "text/plain", "No brand guidelines saved yet");
+          return send(res, 200, "text/markdown; charset=utf-8", renderBrandMarkdown(ws.brand));
         }
         case "/export/tokens.json":
           return send(

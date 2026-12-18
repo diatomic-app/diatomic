@@ -1,5 +1,26 @@
 export { checkComponent, type Finding, type Rule } from "./a11y.js";
 export {
+  BRAND_CATEGORIES,
+  BRAND_JSON_FILE,
+  BRAND_MD_FILE,
+  BRAND_SOURCES,
+  type BrandCategory,
+  type BrandExample,
+  type BrandGuidelines,
+  type BrandRule,
+  type BrandRuleSource,
+  type BrandSourceRef,
+  type BrandStudyInput,
+  type BrandStudyResult,
+  checkBrandCompliance,
+  inferBrand,
+  loadBrand,
+  normalizeBrand,
+  renderBrandMarkdown,
+  saveBrand,
+  studyBrandSource,
+} from "./brand.js";
+export {
   describeContext,
   type ProjectContext,
   type ProjectDoc,

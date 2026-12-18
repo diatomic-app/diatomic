@@ -66,12 +66,14 @@ function loadAndMount(ctx: EntryContext, mount: string): string {
   const preview = ctx.preview
     ? `import(${j(ctx.preview)}).catch((e) => ({ __failed: String((e && e.message) || e) }))`
     : "Promise.resolve(undefined)";
+  const css = ctx.css.length
+    ? `Promise.allSettled([${ctx.css.map((url) => `import(${j(url)})`).join(", ")}])`
+    : "Promise.resolve()";
   return [
-    ...ctx.css.map((url) => `import ${j(url)};`),
     `import { failed } from ${j(ctx.module("frame-core"))};`,
     // Before the component loads: the stubbed routers read it.
     `globalThis.__diatomicRoute = ${j(ctx.route ?? {})};`,
-    `${preview}.then((preview) => Promise.all([import(${j(ctx.target)}), ${shell}, preview])).then(`,
+    `${css}.then(() => ${preview}).then((preview) => Promise.all([import(${j(ctx.target)}), ${shell}, preview])).then(`,
     `  ([target, shell, preview]) => ${mount}({ ...${j(ctx.config)}, ${key}: target, ...(shell ? { shell } : {}), ...(preview ? { preview } : {}) }),`,
     `  (error) => failed(error, ${j(ctx.target)}),`,
     ");",

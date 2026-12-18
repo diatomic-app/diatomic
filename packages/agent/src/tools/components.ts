@@ -1,27 +1,28 @@
-import { dirname } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import {
   addComment,
+  BRAND_CATEGORIES,
+  BRAND_SOURCES,
   COMPONENT_SPEC_SCHEMA,
+  checkBrandCompliance,
   checkComponent,
   describeContext,
   describeDataNeeds,
   describeScan,
-  type ExampleSet,
   exportComponentCss,
-  exportCssVariables,
-  exportDtcg,
   importProject,
+  inferBrand,
   inferDataNeeds,
-  instancesOf,
+  loadBrand,
   loadRules,
   loadWorkspace,
-  normalizeSpec,
-  renderInstance,
+  saveBrand,
   saveComponent,
   saveExamples,
   saveTheme,
   scanContext,
   scanProject,
+  studyBrandSource,
   THEME_SCHEMA,
   type Theme,
   type Thresholds,
@@ -225,7 +226,11 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
           const { spec, path } = await saveComponent(root, args.spec);
           await options.onWorkspaceChange?.();
           const ws = await loadWorkspace(root);
-          const findings = checkComponent(spec, tokensFor(ws.theme), ws.rules.thresholds);
+          const tokens = tokensFor(ws.theme);
+          const findings = [
+            ...checkComponent(spec, tokens, ws.rules.thresholds),
+            ...checkBrandCompliance(spec, tokens, ws.brand),
+          ];
           return json(
             { saved: path, component: spec.slug, findings },
             previewLine(options, spec.slug),
@@ -386,6 +391,129 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
           const theme = await saveTheme(root, args);
           await options.onWorkspaceChange?.();
           return json({ theme }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "brand_get",
+        label: "Read brand guidelines",
+        description:
+          "Read the project's saved brand guidelines from diatomic/brand.json (and diatomic/brand.md). Call this before designing new components or pages so your work follows the brand's colours, typography, spacing, radius, motion, voice and accessibility rules.",
+        annotations: READ_ONLY,
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        async execute() {
+          const brand = await loadBrand(root);
+          if (!brand) {
+            return json(
+              {
+                brand: null,
+                hint: "No brand guidelines saved yet. Call brand_study (with an existing PDF, Markdown, HTML or URL) or brand_infer (from the project's current designs), then save with brand_write.",
+              },
+              previewLine(options),
+            );
+          }
+          return json({ brand }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "brand_study",
+        label: "Study brand guidelines",
+        description:
+          "Read and interpret an existing brand guideline document (local PDF, Markdown, HTML, text file, public URL, or pasted text). Extracts structured rules (colour, typography, radius, spacing, voice, logo) with citations, suggests theme tokens, identifies thin/missing areas, and labels gap-filling recommendations. Refine the result and save it with brand_write.",
+        annotations: { ...READ_ONLY, openWorldHint: true },
+        parameters: {
+          type: "object",
+          properties: {
+            file: {
+              type: "string",
+              description:
+                "Path to a guideline file (PDF, Markdown, HTML, text), relative to the project root or absolute.",
+            },
+            url: {
+              type: "string",
+              description: "Public HTTP/HTTPS URL of a brand guidelines page.",
+            },
+            text: {
+              type: "string",
+              description: "Raw text or Markdown of a brand guideline document.",
+            },
+            name: {
+              type: "string",
+              description: "Optional brand or project name.",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { file?: string; url?: string; text?: string; name?: string }) {
+          const file = args.file
+            ? isAbsolute(args.file)
+              ? args.file
+              : join(project, args.file)
+            : undefined;
+          const result = await studyBrandSource({
+            ...(file ? { file } : {}),
+            ...(args.url ? { url: args.url } : {}),
+            ...(args.text ? { text: args.text } : {}),
+            ...(args.name ? { name: args.name } : {}),
+          });
+          return json(result, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "brand_infer",
+        label: "Infer brand guidelines",
+        description:
+          "Infer plain-language brand guidelines from the project's existing tokens, components, and theme. Every rule includes the intent behind it, a live Do/Don't example, and its source (inferred vs recommended). Review or refine, then save with brand_write.",
+        annotations: READ_ONLY,
+        parameters: {
+          type: "object",
+          properties: {
+            name: { type: "string", description: "Optional brand or project name." },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { name?: string }) {
+          const ws = await loadWorkspace(root);
+          const guidelines = await inferBrand(project, {
+            theme: ws.theme,
+            ...(args.name ? { name: args.name } : {}),
+          });
+          return json({ guidelines }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "brand_write",
+        label: "Save brand guidelines",
+        description:
+          "Save structured brand guidelines to diatomic/brand.json and diatomic/brand.md, and optionally update diatomic/theme.json to match. Updates the Brand page in the live preview.",
+        annotations: WRITES,
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: {
+            guidelines: {
+              type: "object",
+              description: `BrandGuidelines object with name, summary, sources, and rules (categories: ${BRAND_CATEGORIES.join(", ")}; sources: ${BRAND_SOURCES.join(", ")}).`,
+            },
+            theme: {
+              ...THEME_SCHEMA,
+              description: "Optional theme updates to apply alongside the brand guidelines.",
+            },
+          },
+          required: ["guidelines"],
+          additionalProperties: false,
+        },
+        async execute(_id, args: { guidelines: unknown; theme?: Partial<Theme> }) {
+          const saved = await saveBrand(root, args.guidelines);
+          const theme = args.theme ? await saveTheme(root, args.theme) : undefined;
+          await options.onWorkspaceChange?.();
+          return json(
+            {
+              saved: { json: saved.jsonPath, markdown: saved.mdPath },
+              rules: saved.brand.rules.length,
+              ...(theme ? { theme } : {}),
+            },
+            previewLine(options),
+          );
         },
       } as AgentTool<never>,
     );

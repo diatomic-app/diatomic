@@ -224,6 +224,8 @@ export async function tsconfigAliases(project: string): Promise<Alias[]> {
     for (const [key, targets] of Object.entries(options.paths ?? {})) {
       const target = targets?.[0];
       if (typeof target !== "string") continue;
+      // Type-only path overrides (e.g. "react": ["./node_modules/@types/react"]) have no runtime JS.
+      if (/(?:^|\/)node_modules\/@types(?:\/|$)/.test(target.replace(/\\/g, "/"))) continue;
       if (key.endsWith("/*") && target.endsWith("*")) {
         const prefix = key.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         aliases.push({

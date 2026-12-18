@@ -11,7 +11,12 @@ import type { Tokens } from "./theme.js";
 import { type Thresholds, WCAG_AA } from "./thresholds.js";
 
 export type Rule =
-  "text-contrast" | "ui-contrast" | "focus-visible" | "target-size" | "accessible-name";
+  | "text-contrast"
+  | "ui-contrast"
+  | "focus-visible"
+  | "target-size"
+  | "accessible-name"
+  | "brand-guideline";
 
 export interface Finding {
   component: string;

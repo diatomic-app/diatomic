@@ -7,6 +7,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { checkComponent, type Finding } from "./a11y.js";
+import { type BrandGuidelines, checkBrandCompliance, loadBrand } from "./brand.js";
 import { ADAPTERS } from "./frameworks.js";
 import { type ProjectScan, scanProject } from "./infer.js";
 import { type LoadedRules, loadRules } from "./rule-sets.js";
@@ -80,6 +81,8 @@ export interface Workspace {
   comments: Comment[];
   /** The team's rule sets from diatomic/rules/, combined into the thresholds the checks use. */
   rules: LoadedRules;
+  /** Brand guidelines from diatomic/brand.json, when saved. */
+  brand?: BrandGuidelines;
 }
 
 /** A comment pinned to a component frame on the canvas. Saved in diatomic/comments.json. */
@@ -244,6 +247,12 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
   const tokens = tokensFor(theme);
   const rules = await loadRules(root);
   fileErrors.push(...rules.errors);
+  let brand: BrandGuidelines | undefined;
+  try {
+    brand = await loadBrand(root);
+  } catch (error) {
+    fileErrors.push(`brand.json: ${(error as Error).message}`);
+  }
   const dir = join(root, "components");
   let files: string[] = [];
   try {
@@ -255,7 +264,14 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
   for (const file of files) {
     try {
       const spec = normalizeSpec(JSON.parse(await readFile(join(dir, file), "utf8")));
-      components.push({ file, spec, findings: checkComponent(spec, tokens, rules.thresholds) });
+      components.push({
+        file,
+        spec,
+        findings: [
+          ...checkComponent(spec, tokens, rules.thresholds),
+          ...checkBrandCompliance(spec, tokens, brand),
+        ],
+      });
     } catch (error) {
       components.push({ file, error: (error as Error).message, findings: [] });
     }
@@ -281,6 +297,7 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
     components,
     layout,
     comments,
+    ...(brand ? { brand } : {}),
     ...(themeError ? { themeError } : {}),
   };
 }
