@@ -5,10 +5,12 @@ import {
   AnthropicProvider,
   createDefaultTools,
   defaultSystemPrompt,
+  type ModelProvider,
+  OpenAICompatibleProvider,
 } from "@diatomic-app/agent";
 import { createApprover } from "../approval.js";
 import { type CliOptions, HELP } from "../args.js";
-import { credentialSource, loadConfig } from "../config.js";
+import { loadConfig, resolveAuth } from "../config.js";
 import { loginFlow } from "../login.js";
 import { createPreviewManager, workspaceExists } from "../preview.js";
 import { bold, cyan, dim, Renderer, red, summarizeArgs, usageLine } from "../render.js";
@@ -22,16 +24,17 @@ export async function chat(
 ): Promise<number> {
   // First run: no credentials anywhere, so walk the user through it before anything else.
   let config = await loadConfig();
-  if (credentialSource(config) === "none") {
-    if (!process.stdin.isTTY || !(await loginFlow())) {
+  let auth = resolveAuth(config, options);
+  if (auth.source === "none") {
+    if (!process.stdin.isTTY || !(await loginFlow(options.provider))) {
       process.stderr.write(
-        "Diatomic needs an Anthropic API key. Run `diatomic login`, or set ANTHROPIC_API_KEY.\n",
+        "Diatomic needs an API key. Run `diatomic login`, or set ANTHROPIC_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY.\n",
       );
       return 1;
     }
     config = await loadConfig();
+    auth = resolveAuth(config, options);
   }
-  const savedKey = credentialSource(config) === "saved" ? config.anthropicApiKey : undefined;
 
   let agent: Agent | undefined;
   let closed = false;
@@ -86,11 +89,19 @@ export async function chat(
     previewUrl: preview.url,
     ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
   });
-  const provider = new AnthropicProvider({
-    model: options.model,
-    effort: options.effort,
-    ...(savedKey ? { apiKey: savedKey } : {}),
-  });
+  const provider: ModelProvider =
+    auth.provider === "anthropic"
+      ? new AnthropicProvider({
+          model: auth.model,
+          effort: options.effort,
+          ...(auth.source === "saved" && auth.apiKey ? { apiKey: auth.apiKey } : {}),
+        })
+      : new OpenAICompatibleProvider({
+          name: auth.provider,
+          baseUrl: auth.baseUrl,
+          model: auth.model,
+          ...(auth.apiKey ? { apiKey: auth.apiKey } : {}),
+        });
   // The preview lights up the frames the agent is changing, while it changes them.
   const running = new Map<string, { tool: string; args: unknown }>();
   const showActivity = (event: AgentEvent) => {
@@ -193,7 +204,7 @@ export async function chat(
   const home = process.env.HOME;
   const where = home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
   process.stdout.write(
-    `${bold("diatomic")} ${dim(`${version} · ${provider.model} · ${where}${options.yolo ? " · yolo" : ""} · /help`)}\n`,
+    `${bold("diatomic")} ${dim(`${version} · ${provider.name} · ${provider.model} · ${where}${options.yolo ? " · yolo" : ""} · /help`)}\n`,
   );
 
   let lastInterrupt = 0;
