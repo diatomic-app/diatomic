@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- Hardened the hosted Cloudflare MCP Worker (`apps/mcp`), MCP App view, brand guideline URL fetcher, and local preview server: added a 256 KB body size cap, POST-only `/mcp` enforcement, `limits.cpu_ms: 50`, and defensive response headers on Cloudflare Workers; added a strict `<meta http-equiv="Content-Security-Policy">` tag and hex surface validation in the MCP App HTML view; added SSRF protection (blocking loopback, RFC1918, link-local, and cloud metadata IPs across redirects), 15s timeouts, byte caps, and isolated `0700` temp dirs to `studyBrandSource`; and enforced `Sec-Fetch-Site` + `X-Content-Type-Options: nosniff` in the local preview server.
+
 ## [0.10.0] - 2026-12-18
 
 ### Added

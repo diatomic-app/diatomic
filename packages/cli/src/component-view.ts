@@ -119,8 +119,12 @@ const SCRIPT = String.raw`(() => {
     }
 
     const stage = el("div", { className: "stage" });
-    stage.style.background = data.surface ?? "#ffffff";
-    if (isDark(data.surface ?? "#ffffff")) stage.dataset.dark = "";
+    const surface =
+      typeof data.surface === "string" && /^#[0-9a-fA-F]{3,8}$/.test(data.surface)
+        ? data.surface
+        : "#ffffff";
+    stage.style.background = surface;
+    if (isDark(surface)) stage.dataset.dark = "";
     const shown = data.instances.filter((i) => i.size === size);
     // With one state, as for badges, the intents share a row instead.
     const oneState = new Set(shown.map((i) => i.state)).size === 1;
@@ -210,6 +214,7 @@ export const COMPONENT_VIEW_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Diatomic component preview</title>
 <style>${STYLE}</style>
 </head>

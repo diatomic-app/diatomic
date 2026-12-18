@@ -114,4 +114,34 @@ describe("hosted MCP worker", () => {
     );
     expect(limited.status).toBe(429);
   });
+
+  it("enforces POST-only, body size limit, security headers, and MCP App CSP", async () => {
+    const getRes = await worker.fetch(new Request("https://x/mcp", { method: "GET" }), env);
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get("allow")).toBe("POST, OPTIONS");
+    expect(getRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(getRes.headers.get("x-frame-options")).toBe("DENY");
+    expect(getRes.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(getRes.headers.get("cache-control")).toBe("no-store");
+
+    const huge = await worker.fetch(
+      new Request("https://x/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "a".repeat(300 * 1024),
+      }),
+      env,
+    );
+    expect(huge.status).toBe(413);
+
+    const viewRes = await post({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "resources/read",
+      params: { uri: "ui://diatomic/component.html" },
+    });
+    const { result } = (await viewRes.json()) as { result: { contents: Array<{ text: string }> } };
+    expect(result.contents[0]?.text).toContain('http-equiv="Content-Security-Policy"');
+    expect(result.contents[0]?.text).toContain("connect-src 'none'");
+  });
 });
