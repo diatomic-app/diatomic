@@ -7,6 +7,8 @@
   "compatibility_flags": ["nodejs_compat"],
   // Workers Logs: request metadata only. The worker logs no tool arguments or results.
   "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // Bound worst-case CPU time per request on untrusted specs.
+  "limits": { "cpu_ms": 50 },
   // 60 requests a minute per IP address.
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "4801", "simple": { "limit": 60, "period": 60 } }

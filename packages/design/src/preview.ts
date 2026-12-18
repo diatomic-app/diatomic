@@ -405,6 +405,10 @@ function sameOrigin(req: IncomingMessage, host: string): boolean {
   }
   const allowed = new Set(["127.0.0.1", "localhost", "[::1]", host]);
   if (!allowed.has(hostname)) return false;
+  const fetchSite = req.headers["sec-fetch-site"];
+  if (typeof fetchSite === "string" && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return false;
+  }
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
@@ -502,6 +506,10 @@ async function readProjectMeta(dir: string): Promise<ProjectMeta> {
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string): void {
-  res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+  res.writeHead(status, {
+    "content-type": type,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  });
   res.end(body);
 }

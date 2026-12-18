@@ -5,7 +5,10 @@
  */
 
 import { execFile } from "node:child_process";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lookup } from "node:dns/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { isIP } from "node:net";
+import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 import type { Finding } from "./a11y.js";
@@ -738,6 +741,124 @@ async function extractPdfText(filePath: string): Promise<string> {
   return chunks.join("\n").trim();
 }
 
+const FETCH_TIMEOUT_MS = 15_000;
+const MAX_REDIRECTS = 5;
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+
+/** True when an IPv4 or IPv6 address is loopback, private, link-local, or otherwise non-public. */
+export function isPrivateIp(address: string): boolean {
+  const lower = address
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  if (lower.startsWith("::ffff:")) {
+    return isPrivateIp(lower.slice(7));
+  }
+  const version = isIP(lower);
+  if (version === 4) {
+    const parts = lower.split(".").map(Number);
+    const [a = 0, b = 0] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+    if (a === 169 && b === 254) return true; // Link-local / cloud metadata 169.254.0.0/16
+    if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918 172.16.0.0/12
+    if (a === 192 && b === 168) return true; // RFC1918 192.168.0.0/16
+    if (a === 198 && (b === 18 || b === 19)) return true; // Benchmark 198.18.0.0/15
+    if (a >= 224) return true; // Multicast & reserved
+    return false;
+  }
+  if (version === 6) {
+    if (lower === "::" || lower === "::1") return true;
+    if (/^f[cd][0-9a-f]{2}:/.test(lower)) return true; // Unique-local fc00::/7
+    if (/^fe[89ab][0-9a-f]:/.test(lower)) return true; // Link-local fe80::/10
+    if (lower.startsWith("ff")) return true; // Multicast ff00::/8
+    return false;
+  }
+  return true;
+}
+
+/** Validate that a URL is public http(s) and does not resolve to loopback, private, or metadata IPs. */
+export async function assertSafePublicUrl(
+  rawUrl: string,
+  resolveHost: (host: string) => Promise<Array<{ address: string }>> = (host) =>
+    lookup(host, { all: true }),
+): Promise<URL> {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("URL must start with http:// or https://");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("URL must not contain embedded credentials");
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    throw new Error(`Refusing to fetch private or local host: ${parsed.hostname}`);
+  }
+  if (isIP(host)) {
+    if (isPrivateIp(host)) {
+      throw new Error(`Refusing to fetch private or non-public IP: ${parsed.hostname}`);
+    }
+    return parsed;
+  }
+  const records = await resolveHost(host);
+  if (!records.length || records.some((r) => isPrivateIp(r.address))) {
+    throw new Error(`Refusing to fetch host resolving to a private IP: ${parsed.hostname}`);
+  }
+  return parsed;
+}
+
+async function fetchPublicUrl(rawUrl: string): Promise<{ res: Response; finalUrl: URL }> {
+  let current = await assertSafePublicUrl(rawUrl);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const res = await fetch(current.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) throw new Error(`Redirect response missing Location header for ${current}`);
+      if (hop === MAX_REDIRECTS) throw new Error("Too many redirects while fetching brand URL");
+      current = await assertSafePublicUrl(new URL(location, current).toString());
+      continue;
+    }
+    return { res, finalUrl: current };
+  }
+  throw new Error("Too many redirects while fetching brand URL");
+}
+
+async function readResponseBytesLimited(res: Response, maxBytes: number): Promise<Buffer> {
+  const contentLength = Number(res.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new Error(`Response exceeds maximum allowed size (${maxBytes} bytes)`);
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Response exceeds maximum allowed size (${maxBytes} bytes)`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c)));
+}
+
 async function readSourceText(input: BrandStudyInput): Promise<{ text: string; location: string }> {
   if (input.text?.trim()) {
     return { text: input.text.trim(), location: "inline document" };
@@ -761,25 +882,17 @@ async function readSourceText(input: BrandStudyInput): Promise<{ text: string; l
     return { text, location: input.file };
   }
   if (input.url) {
-    const parsed = new URL(input.url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error("URL must start with http:// or https://");
-    }
-    const res = await fetch(parsed.toString());
+    const { res, finalUrl } = await fetchPublicUrl(input.url);
     if (!res.ok) throw new Error(`Failed to fetch ${input.url}: HTTP ${res.status}`);
     const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
     const isPdf =
-      contentType.includes("application/pdf") || parsed.pathname.toLowerCase().endsWith(".pdf");
+      contentType.includes("application/pdf") || finalUrl.pathname.toLowerCase().endsWith(".pdf");
     if (isPdf) {
-      const buf = Buffer.from(await res.arrayBuffer());
-      const { tmpdir } = await import("node:os");
-      const { rm } = await import("node:fs/promises");
-      const tmp = join(
-        tmpdir(),
-        `diatomic-brand-${process.pid}-${Math.random().toString(36).slice(2, 8)}.pdf`,
-      );
+      const buf = await readResponseBytesLimited(res, MAX_PDF_BYTES);
+      const dir = await mkdtemp(join(tmpdir(), "diatomic-brand-"));
+      const tmp = join(dir, "source.pdf");
       try {
-        await writeFile(tmp, buf);
+        await writeFile(tmp, buf, { mode: 0o600 });
         const text = await extractPdfText(tmp);
         if (!text) {
           throw new Error(
@@ -788,10 +901,10 @@ async function readSourceText(input: BrandStudyInput): Promise<{ text: string; l
         }
         return { text, location: input.url };
       } finally {
-        await rm(tmp, { force: true }).catch(() => {});
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
       }
     }
-    const raw = await res.text();
+    const raw = (await readResponseBytesLimited(res, MAX_TEXT_BYTES)).toString("utf8");
     const text =
       contentType.includes("html") || /<html\b/i.test(raw)
         ? `${extractHtmlBrandHints(raw)}\n\n${stripHtml(raw)}`.trim()

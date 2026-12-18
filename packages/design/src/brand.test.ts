@@ -143,4 +143,36 @@ Don't: Never use vague labels like Submit or OK.
     expect(findings).toHaveLength(2);
     expect(renderBrandMarkdown(brand)).toContain("Snappy motion");
   });
+
+  it("blocks private, loopback, metadata, and non-http URLs in brand study SSRF guard", async () => {
+    const { assertSafePublicUrl, isPrivateIp } = await import("./brand.js");
+    expect(isPrivateIp("127.0.0.1")).toBe(true);
+    expect(isPrivateIp("10.0.0.1")).toBe(true);
+    expect(isPrivateIp("172.16.0.1")).toBe(true);
+    expect(isPrivateIp("192.168.1.1")).toBe(true);
+    expect(isPrivateIp("169.254.169.254")).toBe(true);
+    expect(isPrivateIp("::1")).toBe(true);
+    expect(isPrivateIp("::ffff:127.0.0.1")).toBe(true);
+    expect(isPrivateIp("93.184.216.34")).toBe(false);
+
+    await expect(assertSafePublicUrl("http://localhost:8080/a")).rejects.toThrow(/private|local/i);
+    await expect(assertSafePublicUrl("http://127.0.0.1/a")).rejects.toThrow(/private/i);
+    await expect(assertSafePublicUrl("http://169.254.169.254/latest/meta-data/")).rejects.toThrow(
+      /private/i,
+    );
+    await expect(assertSafePublicUrl("file:///etc/passwd")).rejects.toThrow(/http/i);
+    await expect(assertSafePublicUrl("https://user:pass@example.com/a")).rejects.toThrow(
+      /credentials/i,
+    );
+    await expect(
+      assertSafePublicUrl("https://internal.example.com/doc", async () => [
+        { address: "10.0.0.5" },
+      ]),
+    ).rejects.toThrow(/private IP/i);
+
+    const ok = await assertSafePublicUrl("https://example.com/brand.pdf", async () => [
+      { address: "93.184.216.34" },
+    ]);
+    expect(ok.hostname).toBe("example.com");
+  });
 });
