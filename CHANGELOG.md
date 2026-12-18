@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Multi-provider `diatomic login` and chat support: connect Diatomic to Claude (Anthropic), OpenRouter, OpenAI, Google Gemini, or any custom OpenAI-compatible endpoint (Ollama, LiteLLM, Groq, etc.) via `diatomic login [provider]`, `--provider`, `--base-url`, or environment variables (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`), backed by a new streaming `OpenAICompatibleProvider` in `@diatomic-app/agent` (ALL-176).
+
 ## [0.10.0] - 2026-12-18
 
 ### Added

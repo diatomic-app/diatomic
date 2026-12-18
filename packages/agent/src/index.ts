@@ -7,6 +7,16 @@ export {
   type Effort,
   toAnthropicMessages,
 } from "./providers/anthropic.js";
+export {
+  OpenAICompatibleProvider,
+  type OpenAICompatibleProviderOptions,
+  PROVIDER_IDS,
+  PROVIDER_PRESETS,
+  type ProviderId,
+  type ProviderPreset,
+  toOpenAIMessages,
+  toOpenAITool,
+} from "./providers/openai-compatible.js";
 export { defaultSystemPrompt } from "./system-prompt.js";
 export * from "./tools/index.js";
 export type * from "./types.js";

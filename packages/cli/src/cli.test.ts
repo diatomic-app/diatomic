@@ -163,10 +163,106 @@ describe("config", () => {
     expect(await loadConfig(path)).toEqual({});
   });
 
-  it("recognizes API keys", async () => {
+  it("recognizes API keys for each provider", async () => {
     const { looksLikeApiKey } = await import("./config.js");
-    expect(looksLikeApiKey("sk-ant-api03-abcdefghijklmnopqrstuvwxyz")).toBe(true);
+    expect(looksLikeApiKey(`sk-ant-${"a".repeat(24)}`)).toBe(true);
     expect(looksLikeApiKey("hello")).toBe(false);
+    expect(looksLikeApiKey(`sk-or-v1-${"a".repeat(24)}`, "openrouter")).toBe(true);
+    expect(looksLikeApiKey(`sk-ant-${"a".repeat(24)}`, "openrouter")).toBe(false);
+    expect(looksLikeApiKey(`sk-proj-${"a".repeat(24)}`, "openai")).toBe(true);
+    expect(looksLikeApiKey(`AIza${"a".repeat(24)}`, "gemini")).toBe(true);
+    expect(looksLikeApiKey("any-token", "custom")).toBe(true);
+    expect(looksLikeApiKey("   ", "custom")).toBe(false);
+  });
+
+  it("resolves multi-provider credentials from env, saved config, and overrides", async () => {
+    const { mkdtemp } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { saveConfig, loadConfig, clearApiKey, resolveAuth } = await import("./config.js");
+    const dir = await mkdtemp(join(tmpdir(), "diatomic-multi-"));
+    const path = join(dir, "diatomic", "config.json");
+
+    // Auto-detects OpenRouter / OpenAI / Gemini from env when nothing is saved.
+    expect(
+      resolveAuth({}, {}, { XDG_CONFIG_HOME: dir, OPENROUTER_API_KEY: "test-or-key" }),
+    ).toMatchObject({
+      provider: "openrouter",
+      source: "env",
+      apiKey: "test-or-key",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "anthropic/claude-sonnet-4.5",
+    });
+    expect(
+      resolveAuth({}, {}, { XDG_CONFIG_HOME: dir, GEMINI_API_KEY: "test-gem-key" }),
+    ).toMatchObject({
+      provider: "gemini",
+      source: "env",
+      apiKey: "test-gem-key",
+      model: "gemini-2.5-pro",
+    });
+
+    // Saved provider + model + key, plus per-provider logout.
+    const savedOr = "test-saved-openrouter";
+    const savedOai = "test-saved-openai";
+    await saveConfig(
+      {
+        provider: "openrouter",
+        model: "openai/gpt-4.1",
+        apiKeys: {
+          openrouter: savedOr,
+          openai: savedOai,
+        },
+      },
+      path,
+    );
+    const saved = await loadConfig(path);
+    expect(resolveAuth(saved, {}, { XDG_CONFIG_HOME: dir })).toMatchObject({
+      provider: "openrouter",
+      source: "saved",
+      apiKey: savedOr,
+      model: "openai/gpt-4.1",
+    });
+    expect(resolveAuth(saved, { provider: "openai" }, { XDG_CONFIG_HOME: dir })).toMatchObject({
+      provider: "openai",
+      source: "saved",
+      apiKey: savedOai,
+      model: "gpt-4.1",
+    });
+
+    // Clearing only openrouter keeps openai saved.
+    expect(await clearApiKey(path, "openrouter")).toBe(true);
+    const afterPartial = await loadConfig(path);
+    expect(afterPartial.apiKeys).toEqual({ openai: savedOai });
+    expect(await clearApiKey(path)).toBe(true);
+    expect(await loadConfig(path)).toEqual({});
+  });
+
+  it("parses --provider, --base-url, and login/logout provider arguments", () => {
+    expect(parseArgs(["login", "openrouter"], {})).toMatchObject({
+      command: "login",
+      provider: "openrouter",
+    });
+    expect(parseArgs(["logout", "claude"], {})).toMatchObject({
+      command: "logout",
+      provider: "anthropic",
+    });
+    expect(
+      parseArgs(["--provider", "gemini", "-m", "gemini-2.5-flash", "hello"], {}),
+    ).toMatchObject({
+      command: "chat",
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      modelExplicit: true,
+      prompt: "hello",
+    });
+    expect(
+      parseArgs(["--provider", "custom", "--base-url", "http://localhost:11434/v1"], {}),
+    ).toMatchObject({
+      provider: "custom",
+      baseUrl: "http://localhost:11434/v1",
+    });
+    expect(() => parseArgs(["--provider", "nope"], {})).toThrow(/--provider/);
   });
 });
 
