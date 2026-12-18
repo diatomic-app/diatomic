@@ -17,7 +17,7 @@ import {
   unsupported,
 } from "@diatomic-app/design";
 import { credentialSource, loadConfig } from "../config.js";
-import { AGENTS, type AgentName } from "./setup.js";
+import { AGENTS, type AgentName, agentNames, CONFIG_FILE, LABEL } from "./setup.js";
 
 export type Level = "ok" | "warn" | "fail";
 export interface Check {
@@ -47,9 +47,8 @@ function agentConfigured(project: string, agent: AgentName): boolean {
       return "";
     }
   };
-  if (agent === "claude") return /"diatomic"\s*:/.test(read(".mcp.json"));
-  if (agent === "opencode") return /"diatomic"\s*:/.test(read("opencode.json"));
-  return /^\[mcp_servers\.diatomic\]/m.test(read(".codex/config.toml"));
+  const entry = agent === "codex" ? /^\[mcp_servers\.diatomic\]/m : /"diatomic"\s*:/;
+  return entry.test(read(CONFIG_FILE[agent]));
 }
 
 export async function runChecks(
@@ -162,11 +161,11 @@ export async function runChecks(
   const agents = AGENTS.filter((a) => agentConfigured(project, a));
   checks.push(
     agents.length
-      ? { level: "ok", text: `Set up for ${agents.join(", ")}` }
+      ? { level: "ok", text: `Set up for ${agents.map((a) => LABEL[a]).join(", ")}` }
       : {
           level: "warn",
           text: "Not set up for a coding agent yet",
-          fix: "Run diatomic setup to use Diatomic from Claude Code, Codex or OpenCode.",
+          fix: `Run diatomic setup to use Diatomic from ${agentNames("or")}.`,
         },
   );
   const key = credentialSource(await loadConfig());

@@ -1,8 +1,27 @@
 <h1>MCP setup</h1>
 <p class="lede">
   <code>diatomic mcp</code> serves Diatomic's design tools over the Model Context Protocol, so Claude
-  Code, Codex and other MCP clients can design with them. It needs no Anthropic key: the client
+  Code, Codex, OpenCode, Gemini CLI, Pi and other MCP clients can design with them. It needs no Anthropic key: the client
   brings its own model.
+</p>
+
+<h2>Set up your agent</h2>
+<p>In your project's folder:</p>
+<pre><code>npx @diatomic-app/cli setup          # every agent found on your PATH
+npx @diatomic-app/cli setup gemini   # or name one</code></pre>
+<table>
+  <thead><tr><th>Agent</th><th>Name</th><th>Config it writes</th><th>Skills</th></tr></thead>
+  <tbody>
+    <tr><td>Claude Code</td><td><code>claude</code></td><td><code>.mcp.json</code></td><td><code>.claude/skills/</code></td></tr>
+    <tr><td>Codex</td><td><code>codex</code></td><td><code>.codex/config.toml</code></td><td><code>.agents/skills/</code></td></tr>
+    <tr><td>OpenCode</td><td><code>opencode</code></td><td><code>opencode.json</code></td><td><code>.agents/skills/</code></td></tr>
+    <tr><td>Gemini CLI</td><td><code>gemini</code></td><td><code>.gemini/settings.json</code></td><td><code>.agents/skills/</code></td></tr>
+    <tr><td>Pi</td><td><code>pi</code></td><td><code>.pi/mcp.json</code></td><td><code>.agents/skills/</code></td></tr>
+  </tbody>
+</table>
+<p>
+  Your existing config is kept. Codex, Gemini CLI and Pi only load project files in folders you've
+  trusted, so accept when they ask. To set one up by hand instead, use the commands below.
 </p>
 
 <h2>Claude Code</h2>
@@ -15,6 +34,14 @@ claude mcp list</code></pre>
 
 <h2>Codex</h2>
 <pre><code>codex mcp add diatomic -- npx -y @diatomic-app/cli mcp</code></pre>
+
+<h2>Gemini CLI</h2>
+<pre><code>gemini mcp add diatomic npx -- -y @diatomic-app/cli mcp</code></pre>
+
+<h2>Pi</h2>
+<pre><code>pi mcp add diatomic -- npx -y @diatomic-app/cli mcp
+# then check that it connects
+pi mcp list</code></pre>
 
 <h2>Other clients</h2>
 <p>Any client that runs stdio servers can use this command:</p>

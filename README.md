@@ -2,7 +2,7 @@
 
 [diatomic.app](https://diatomic.app)
 
-**Prototype and check UI with your own agent, on your real components.** Diatomic renders your project's own components and pages from source, live in your browser, without building or running the whole app. You and your coding agent (Claude Code, Codex, OpenCode or any MCP client) explore, tweak and check them while you're still deciding, instead of waiting for the app to build or redrawing it in a design tool. Diatomic flags accessibility problems on the canvas and exports tokens when you want to hand off.
+**Prototype and check UI with your own agent, on your real components.** Diatomic renders your project's own components and pages from source, live in your browser, without building or running the whole app. You and your coding agent (Claude Code, Codex, OpenCode, Gemini CLI, Pi or any MCP client) explore, tweak and check them while you're still deciding, instead of waiting for the app to build or redrawing it in a design tool. Diatomic flags accessibility problems on the canvas and exports tokens when you want to hand off.
 
 Diatomic is to design what a coding agent harness is to code.
 
@@ -15,12 +15,12 @@ Diatomic is to design what a coding agent harness is to code.
 You need Node.js 22 or newer and an app whose dependencies are installed. In your app's folder:
 
 ```sh
-npx @diatomic-app/cli setup     # connects Diatomic to Claude Code, Codex or OpenCode here
+npx @diatomic-app/cli setup     # connects Diatomic to your coding agents here
 npx @diatomic-app/cli doctor    # checks this project can render, and says how to fix what can't
 npx @diatomic-app/cli preview   # opens the live preview on the component you changed last
 ```
 
-`setup` finds the agents on your PATH (or name one: `setup claude`, `setup codex`, `setup opencode`, `setup all`) and adds Diatomic to that agent's project config: `.mcp.json` and a `.claude/skills/diatomic/SKILL.md` skill for Claude Code, `.codex/config.toml` for Codex (trusted projects only), `opencode.json` for OpenCode. It merges into files that are already there, and the skill is yours to change. Then start your agent in the same folder and ask, for example, "make the primary button feel more premium and show me in Diatomic". Your agent brings its own model, so Diatomic needs no API key.
+`setup` finds the agents on your PATH (or name one: `setup claude`, `setup codex`, `setup opencode`, `setup gemini`, `setup pi`, `setup all`) and adds Diatomic to that agent's project config: `.mcp.json` for Claude Code, `.codex/config.toml` for Codex, `opencode.json` for OpenCode, `.gemini/settings.json` for Gemini CLI and `.pi/mcp.json` for Pi. It also adds skills that say how to use Diatomic, in `.claude/skills/` for Claude Code and `.agents/skills/` for the others. It merges into files that are already there, and the skills are yours to change. Codex, Gemini CLI and Pi only load project files in folders you've trusted. Then start your agent in the same folder and ask, for example, "make the primary button feel more premium and show me in Diatomic". Your agent brings its own model, so Diatomic needs no API key.
 
 To install it instead of using npx: `npm install -g @diatomic-app/cli`, then `diatomic setup`.
 
@@ -91,7 +91,7 @@ When you chat with `diatomic` in a folder that has a `diatomic/` workspace, the 
 
 ### Use Diatomic's tools from any MCP client
 
-`diatomic setup` covers Claude Code, Codex and OpenCode. For another client, run `diatomic mcp` (or `npx -y @diatomic-app/cli mcp`) as a stdio MCP server in your project's folder. It needs no Anthropic credentials, since the client brings its own model. By hand, that's `claude mcp add diatomic -- npx -y @diatomic-app/cli mcp` or `codex mcp add diatomic -- npx -y @diatomic-app/cli mcp`.
+`diatomic setup` covers Claude Code, Codex, OpenCode, Gemini CLI and Pi. For another client, run `diatomic mcp` (or `npx -y @diatomic-app/cli mcp`) as a stdio MCP server in your project's folder. It needs no Anthropic credentials, since the client brings its own model. By hand, that's `claude mcp add diatomic -- npx -y @diatomic-app/cli mcp` or `codex mcp add diatomic -- npx -y @diatomic-app/cli mcp`.
 
 For remote clients, `diatomic mcp --http` serves the design tools over MCP's Streamable HTTP transport at `/mcp` (default port 3333, `GET /healthz` for health checks). File and shell tools are never served over HTTP. Every tool carries the `title`, `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations that Claude's and OpenAI's app directories require.
 

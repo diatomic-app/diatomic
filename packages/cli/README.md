@@ -17,9 +17,13 @@ Or run it without installing: `npx @diatomic-app/cli`.
 
 ## Use Diatomic's tools in other apps
 
+In your project's folder, `diatomic setup` connects Claude Code, Codex, OpenCode, Gemini CLI and Pi. By hand:
+
 ```sh
 claude mcp add diatomic -- npx -y @diatomic-app/cli mcp   # Claude Code
 codex mcp add diatomic -- npx -y @diatomic-app/cli mcp    # Codex
+gemini mcp add diatomic npx -- -y @diatomic-app/cli mcp   # Gemini CLI
+pi mcp add diatomic -- npx -y @diatomic-app/cli mcp       # Pi
 ```
 
 `diatomic mcp --http` serves the same tools over Streamable HTTP for remote clients.
