@@ -1,5 +1,18 @@
 # @diatomic-app/agent
 
+## 0.10.0
+
+### Minor Changes
+
+- a8aaea0: Export components as React, preview `component_render` results inside Claude and ChatGPT, and make generated colors pass the accessibility checks for any brand color (ALL-140).
+
+### Patch Changes
+
+- 9db3531: Move the Light / Dark and Desktop / Tablet / Mobile preview toggles into the right-hand audit panel as per-frame controls for both pages and components (defaulting each frame's theme to the top-bar interface theme unless overridden), and fix frame Light / Dark theme switching across class-based (`.dark`/`.light`), attribute-based (`data-theme`, `data-mode`, `data-color-scheme`, `data-bs-theme`, `data-mantine-color-scheme`), and `color-scheme` themes.
+- Updated dependencies [9db3531]
+- Updated dependencies [a8aaea0]
+  - @diatomic-app/design@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes
