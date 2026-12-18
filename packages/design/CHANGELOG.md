@@ -1,5 +1,13 @@
 # @diatomic-app/design
 
+## 0.9.0
+
+### Minor Changes
+
+- Add brand guidelines engine (`studyBrandSource`, `inferBrand`, `saveBrand`, `loadBrand`, `checkBrandCompliance`), MCP tools (`brand_get`, `brand_study`, `brand_infer`, `brand_write`), `diatomic-brand-guidelines` harness skill, and dedicated styled Brand page (`/brand`) moving colour, typography, shape, spacing, and motion controls out of the default right sidemenu (ALL-153).
+  
+  Fix input-click component resize ratcheting in live frames, skip `@types/*` tsconfig path overrides, make global CSS loading non-fatal, and fix Svelte 5.61+ `invalid_bundler_config` preview crashes by resolving `svelte/internal/init-operations` under the `browser` condition and preserving side-effect-only Svelte runtime imports.
+
 ## 0.8.0
 
 ### Minor Changes

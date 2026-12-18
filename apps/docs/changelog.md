@@ -10,6 +10,15 @@
   words.
 -->
 
+## 0.9.0 · 2026-12-18
+
+Brand guidelines come to Diatomic with a dedicated Brand page, agent MCP tools, and a consistency harness skill, alongside Svelte 5.61+ and live-frame stability fixes.
+
+- Interpret existing brand guidelines (PDF, web page, Markdown, or HTML) with `brand_study` or derive them from your project's own tokens and components with `brand_infer`, then save both `diatomic/brand.md` and `diatomic/brand.json` with `brand_write`. Every rule shows its intent, a live Do / Don't example, and whether it came from a document, your designs, or a recommendation.
+- Colour, typography, shape, spacing, and motion controls now live on the dedicated **Brand** page (`/brand`) with styled inputs, custom sliders, and live Brand Guidelines, keeping the default right sidemenu focused on Overview, Comments, and Layout.
+- `diatomic setup claude` now installs the `diatomic-brand-guidelines` harness skill alongside `diatomic`.
+- Clicking into input fields no longer resizes component frames, `@types/*` tsconfig path overrides no longer break Vite previews, and Svelte 5.61+ components mount cleanly without `invalid_bundler_config`.
+
 ## 0.8.0 · 2026-12-16
 
 The preview focuses cleanly on your own components and connects directly to your Diatomic chat agent.
