@@ -1,8 +1,8 @@
 /**
  * `diatomic setup`: connect Diatomic to the coding agent you already use, in this project.
  * Writes each agent's project config (merging, never replacing what's there) so the agent starts
- * Diatomic's MCP server, plus a Claude Code skill that says how to use it. The files are plain
- * and meant to be read and changed.
+ * Diatomic's MCP server, plus skills that say how to use it. The files are plain and meant to be
+ * read and changed.
  */
 
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { dirname, join, relative } from "node:path";
 import { setupWorkspace } from "@diatomic-app/design";
 import { summarizeImport } from "./preview.js";
 
-export const AGENTS = ["claude", "codex", "opencode"] as const;
+export const AGENTS = ["claude", "codex", "opencode", "gemini", "pi"] as const;
 export type AgentName = (typeof AGENTS)[number];
 
 /** How an agent starts the server: npx, so nothing has to be installed globally. */
@@ -32,6 +32,37 @@ export function serverCommand(
   if (!script || /[\\/]node_modules[\\/]|[\\/]_npx[\\/]/.test(script)) return [...SERVER_COMMAND];
   return ["node", script, "mcp"];
 }
+
+/** Each agent's name as people know it. */
+export const LABEL: Record<AgentName, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  gemini: "Gemini CLI",
+  pi: "Pi",
+};
+
+/** "Claude Code, Codex or Pi", for messages. */
+export const agentNames = (word: "and" | "or"): string =>
+  new Intl.ListFormat("en-GB", { type: word === "and" ? "conjunction" : "disjunction" }).format(
+    Object.values(LABEL),
+  );
+
+/** The project file each agent reads its MCP servers from. */
+export const CONFIG_FILE: Record<AgentName, string> = {
+  claude: ".mcp.json",
+  codex: ".codex/config.toml",
+  opencode: "opencode.json",
+  gemini: ".gemini/settings.json",
+  pi: ".pi/mcp.json",
+};
+
+/**
+ * Where each agent finds project skills. Claude Code has its own folder; the others share the
+ * Agent Skills folder, so one copy serves them all.
+ */
+const skillsFolder = (agent: AgentName) =>
+  agent === "claude" ? ".claude/skills" : ".agents/skills";
 
 export interface SetupChange {
   agent: AgentName;
@@ -125,13 +156,17 @@ export function detectAgents(): AgentName[] {
   });
 }
 
+const MANUAL_URL = "https://doc.diatomic.app/mcp";
+
 async function readJson(file: string): Promise<Record<string, unknown>> {
   if (!existsSync(file)) return {};
   const text = await readFile(file, "utf8");
   try {
     return JSON.parse(text) as Record<string, unknown>;
   } catch {
-    throw new Error(`${file} isn't valid JSON, so it was left alone. Fix it and run setup again.`);
+    throw new Error(
+      `${file} isn't valid JSON (setup can't edit files with comments), so it was left alone. Fix it and run setup again, or add Diatomic there by hand: ${MANUAL_URL}`,
+    );
   }
 }
 
@@ -160,30 +195,20 @@ export async function setupAgent(
   server: string[] = [...SERVER_COMMAND],
 ): Promise<SetupChange[]> {
   const [command, ...args] = server;
+  const file = join(project, CONFIG_FILE[agent]);
   const changes: SetupChange[] = [];
-  if (agent === "claude") {
-    const file = join(project, ".mcp.json");
-    changes.push({
-      agent,
-      file,
-      status: await mergeJson(file, "mcpServers", { command, args }),
-    });
-    const skills: [string, string][] = [
-      [join(project, ".claude", "skills", "diatomic", "SKILL.md"), SKILL],
-      [
-        join(project, ".claude", "skills", "diatomic-brand-guidelines", "SKILL.md"),
-        BRAND_GUIDELINES_SKILL,
-      ],
-    ];
-    for (const [skillFile, content] of skills) {
-      if (existsSync(skillFile)) changes.push({ agent, file: skillFile, status: "already" });
-      else {
-        await writeText(skillFile, content);
-        changes.push({ agent, file: skillFile, status: "added" });
-      }
+  if (agent === "codex") {
+    const text = existsSync(file) ? await readFile(file, "utf8") : "";
+    if (/^\[mcp_servers\.diatomic\]/m.test(text)) changes.push({ agent, file, status: "already" });
+    else {
+      const block = `[mcp_servers.diatomic]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`;
+      await writeText(
+        file,
+        `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "\n" : ""}${block}`,
+      );
+      changes.push({ agent, file, status: "added" });
     }
   } else if (agent === "opencode") {
-    const file = join(project, "opencode.json");
     const status = await mergeJson(file, "mcp", {
       type: "local",
       command: server,
@@ -200,28 +225,35 @@ export async function setupAgent(
     }
     changes.push({ agent, file, status });
   } else {
-    const file = join(project, ".codex", "config.toml");
-    const text = existsSync(file) ? await readFile(file, "utf8") : "";
-    if (/^\[mcp_servers\.diatomic\]/m.test(text)) changes.push({ agent, file, status: "already" });
+    const entry = {
+      command,
+      args,
+      // Pi tells the model about a server by its description, and finds its tools by it.
+      ...(agent === "pi"
+        ? {
+            description:
+              "Design, preview and check this project's UI components: live preview, accessibility checks, spacing and type scales, brand guidelines, token export",
+          }
+        : {}),
+    };
+    changes.push({ agent, file, status: await mergeJson(file, "mcpServers", entry) });
+  }
+
+  for (const [name, content] of [
+    ["diatomic", SKILL],
+    ["diatomic-brand-guidelines", BRAND_GUIDELINES_SKILL],
+  ] as const) {
+    const skillFile = join(project, skillsFolder(agent), name, "SKILL.md");
+    if (existsSync(skillFile)) changes.push({ agent, file: skillFile, status: "already" });
     else {
-      const block = `[mcp_servers.diatomic]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`;
-      await writeText(
-        file,
-        `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "\n" : ""}${block}`,
-      );
-      changes.push({ agent, file, status: "added" });
+      await writeText(skillFile, content);
+      changes.push({ agent, file: skillFile, status: "added" });
     }
   }
   return changes;
 }
 
-const LABEL: Record<AgentName, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-};
-
-/** `diatomic setup [claude|codex|opencode|all]`. `root` is the diatomic/ workspace to create. */
+/** `diatomic setup [claude|codex|opencode|gemini|pi|all]`. `root` is the diatomic/ workspace to create. */
 export async function setup(
   project: string,
   which: string | undefined,
@@ -232,22 +264,29 @@ export async function setup(
   if (!which) {
     agents = detectAgents();
     if (!agents.length) {
-      out("No Claude Code, Codex or OpenCode found on your PATH.");
-      out("Name one to set it up anyway: diatomic setup claude (or codex, opencode, all).");
+      out(`No ${agentNames("or")} found on your PATH.`);
+      out(
+        `Name one to set it up anyway: diatomic setup claude (or ${[...AGENTS.slice(1), "all"].join(", ")}).`,
+      );
       return 1;
     }
   } else if (which === "all") agents = [...AGENTS];
   else if ((AGENTS as readonly string[]).includes(which)) agents = [which as AgentName];
   else {
-    process.stderr.write(`Unknown agent ${which}. Use claude, codex, opencode or all.\n`);
+    process.stderr.write(`Unknown agent ${which}. Use ${AGENTS.join(", ")} or all.\n`);
     return 2;
   }
+  // Agents share the skills in .agents/skills, so each file is listed once.
+  const listed = new Set<string>();
   for (const agent of agents) {
     const changes = await setupAgent(project, agent, serverCommand());
-    for (const c of changes)
+    for (const c of changes) {
+      if (listed.has(c.file)) continue;
+      listed.add(c.file);
       out(
         `${c.status === "added" ? "✓ Added Diatomic to" : "· Already set up in"} ${relative(project, c.file)} (${LABEL[agent]})`,
       );
+    }
   }
   // The workspace, so the preview starts as soon as the agent starts Diatomic.
   if (root) {
@@ -260,6 +299,11 @@ export async function setup(
   out("The live preview opens at http://127.0.0.1:4800 when your agent starts Diatomic.");
   if (agents.includes("codex"))
     out("Codex only reads .codex/config.toml in projects you've marked as trusted.");
+  const asks = agents.filter((a) => a === "gemini" || a === "pi").map((a) => LABEL[a]);
+  if (asks.length)
+    out(
+      `${asks.join(" and ")} ${asks.length > 1 ? "ask" : "asks"} whether to trust this folder. Accept, or Diatomic won't start.`,
+    );
   out("Run diatomic doctor if a component doesn't render.");
   return 0;
 }

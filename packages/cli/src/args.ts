@@ -20,7 +20,7 @@ export interface CliOptions {
   prompt?: string;
   /** diatomic preview <file or name>: the frame to show first. */
   focus?: string;
-  /** diatomic setup <agent>: claude, codex, opencode or all. */
+  /** diatomic setup <agent>: claude, codex, opencode, gemini, pi or all. */
   agent?: string;
   model: string;
   effort: Effort;
@@ -52,7 +52,7 @@ export const HELP = `diatomic: design with an agent, previewed live in your brow
   diatomic              Chat with the agent in this folder
   diatomic "<prompt>"   Run one prompt and exit
   diatomic preview [file]  Open the live preview, on that component or page
-  diatomic setup        Use Diatomic from Claude Code, Codex or OpenCode in this project
+  diatomic setup        Use Diatomic from Claude Code, Codex, OpenCode, Gemini CLI or Pi here
   diatomic doctor       Check this project can render in the preview
   diatomic mcp          Serve Diatomic to Claude Code, Codex or another MCP client
   diatomic login        Save your Anthropic API key

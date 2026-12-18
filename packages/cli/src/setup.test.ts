@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runChecks } from "./commands/doctor.js";
-import { serverCommand, setupAgent } from "./commands/setup.js";
+import { AGENTS, serverCommand, setupAgent } from "./commands/setup.js";
 
 async function project(files: Record<string, string> = {}): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "diatomic-setup-"));
@@ -41,6 +41,50 @@ describe("diatomic setup", () => {
     const oc = JSON.parse(await readFile(join(root, "opencode.json"), "utf8"));
     expect(oc.mcp.diatomic).toMatchObject({ type: "local", enabled: true });
     expect(oc.$schema).toBe("https://opencode.ai/config.json");
+  });
+
+  it("adds Gemini CLI and Pi, keeping their other settings", async () => {
+    const root = await project({
+      ".gemini/settings.json": JSON.stringify({ ui: { theme: "x" }, mcpServers: { other: {} } }),
+    });
+    await setupAgent(root, "gemini");
+    const gemini = JSON.parse(await readFile(join(root, ".gemini/settings.json"), "utf8"));
+    expect(gemini.ui.theme).toBe("x");
+    expect(Object.keys(gemini.mcpServers)).toEqual(["other", "diatomic"]);
+    expect(gemini.mcpServers.diatomic).toEqual({
+      command: "npx",
+      args: ["-y", "@diatomic-app/cli", "mcp"],
+    });
+    await setupAgent(root, "pi");
+    const pi = JSON.parse(await readFile(join(root, ".pi/mcp.json"), "utf8"));
+    expect(pi.mcpServers.diatomic).toMatchObject({ command: "npx" });
+    expect(pi.mcpServers.diatomic.description).toContain("UI components");
+  });
+
+  it("leaves a config it can't parse alone, and says so", async () => {
+    const text = '{ // mine\n "ui": {} }';
+    const root = await project({ ".gemini/settings.json": text });
+    await expect(setupAgent(root, "gemini")).rejects.toThrow(/left alone/);
+    expect(await readFile(join(root, ".gemini/settings.json"), "utf8")).toBe(text);
+  });
+
+  it("shares one copy of the skills, and keeps your edits to them", async () => {
+    const root = await project({
+      ".agents/skills/diatomic/SKILL.md": "mine",
+      "package.json": "{}",
+    });
+    for (const agent of AGENTS) {
+      expect(await setupAgent(root, agent)).toHaveLength(3);
+      expect((await setupAgent(root, agent)).every((c) => c.status === "already")).toBe(true);
+    }
+    expect(await readFile(join(root, ".agents/skills/diatomic/SKILL.md"), "utf8")).toBe("mine");
+    expect(
+      await readFile(join(root, ".agents/skills/diatomic-brand-guidelines/SKILL.md"), "utf8"),
+    ).toMatch(/name: diatomic-brand-guidelines/);
+    const checks = await runChecks(root, { port: 0, host: "127.0.0.1" });
+    expect(checks.map((c) => c.text)).toContain(
+      "Set up for Claude Code, Codex, OpenCode, Gemini CLI, Pi",
+    );
   });
 
   it("starts npm's copy, or this build when run from a clone", () => {

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `diatomic setup` connects Gemini CLI (`.gemini/settings.json`) and Pi (`.pi/mcp.json`), and finds both on your PATH. Codex, OpenCode, Gemini CLI and Pi also get Diatomic's skills, in the `.agents/skills/` folder they share; only Claude Code had them before (ALL-174).
 - React export: `design_export` takes `spec` or `name` for one component, or neither for every saved one, and with `react: true` writes a typed component (`react/<name>.tsx`) and its stylesheet for each, with real hover, focus, pressed, disabled and error states (ALL-140).
 - `component_render` shows its result in the chat, in clients that support MCP Apps such as Claude and ChatGPT: every variant and state with your theme, a size switch, and the accessibility findings. The view loads nothing from the network. Other clients get the same result as text (ALL-140).
 
