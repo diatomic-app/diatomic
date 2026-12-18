@@ -472,4 +472,74 @@ describe("pages in their app layout", () => {
       await preview.close();
     }
   });
+
+  it("switches light and dark classes, attributes, and color-scheme in both directions", async () => {
+    const { applyThemeMode } = await import("./frame-core.js");
+    const makeEl = (initialClasses: string[] = [], initialAttrs: Record<string, string> = {}) => {
+      const classes = new Set(initialClasses);
+      const attrs = new Map(Object.entries(initialAttrs));
+      return {
+        style: { colorScheme: "" },
+        classList: {
+          contains: (c: string) => classes.has(c),
+          add: (c: string) => {
+            classes.add(c);
+          },
+          remove: (c: string) => {
+            classes.delete(c);
+          },
+        },
+        getAttribute: (name: string) => attrs.get(name) ?? null,
+        setAttribute: (name: string, value: string) => {
+          attrs.set(name, value);
+        },
+      };
+    };
+
+    // App started stuck in dark mode (e.g. next-themes / Tailwind / DaisyUI / Bootstrap).
+    const root = makeEl(["dark"], {
+      "data-theme": "dark",
+      "data-mode": "dark",
+      "data-color-scheme": "dark",
+      "data-bs-theme": "dark",
+    });
+    root.style.colorScheme = "dark";
+    const body = makeEl(["dark"], { "data-theme": "dark" });
+
+    // Switching to light clears .dark and updates all theme attributes and color-scheme.
+    expect(applyThemeMode("light", root, body)).toBe(true);
+    expect(root.style.colorScheme).toBe("light");
+    expect(root.classList.contains("dark")).toBe(false);
+    expect(root.classList.contains("light")).toBe(true);
+    expect(root.getAttribute("data-theme")).toBe("light");
+    expect(root.getAttribute("data-mode")).toBe("light");
+    expect(root.getAttribute("data-color-scheme")).toBe("light");
+    expect(root.getAttribute("data-bs-theme")).toBe("light");
+    expect(body.classList.contains("dark")).toBe(false);
+    expect(body.classList.contains("light")).toBe(true);
+    expect(body.getAttribute("data-theme")).toBe("light");
+
+    // Re-applying the same mode is a no-op (prevents MutationObserver loops).
+    expect(applyThemeMode("light", root, body)).toBe(false);
+
+    // Switching to dark flips everything back.
+    expect(applyThemeMode("dark", root, body)).toBe(true);
+    expect(root.style.colorScheme).toBe("dark");
+    expect(root.classList.contains("dark")).toBe(true);
+    expect(root.classList.contains("light")).toBe(false);
+    expect(root.getAttribute("data-theme")).toBe("dark");
+    expect(root.getAttribute("data-mode")).toBe("dark");
+    expect(root.getAttribute("data-color-scheme")).toBe("dark");
+    expect(root.getAttribute("data-bs-theme")).toBe("dark");
+    expect(body.classList.contains("dark")).toBe(true);
+    expect(body.getAttribute("data-theme")).toBe("dark");
+    expect(applyThemeMode("dark", root, body)).toBe(false);
+
+    // Custom named themes (e.g. data-theme="corporate") are preserved.
+    const namedRoot = makeEl([], { "data-theme": "corporate" });
+    applyThemeMode("dark", namedRoot);
+    expect(namedRoot.getAttribute("data-theme")).toBe("corporate");
+    expect(namedRoot.classList.contains("dark")).toBe(true);
+    expect(namedRoot.getAttribute("data-color-scheme")).toBe("dark");
+  });
 });

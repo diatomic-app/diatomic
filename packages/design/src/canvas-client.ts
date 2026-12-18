@@ -56,7 +56,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const shown = isShown(f);
       f.hidden = !shown;
       const iframe = f.querySelector("iframe.live-frame");
-      if (shown && iframe && !iframe.getAttribute("src") && iframe.dataset.src) iframe.setAttribute("src", iframe.dataset.src);
+      if (shown && iframe && !iframe.getAttribute("src") && iframe.dataset.src) {
+        if (!iframe.dataset.modeBound) {
+          iframe.dataset.modeBound = "1";
+          iframe.addEventListener("load", () => sendMode(iframe));
+        }
+        iframe.setAttribute("src", iframe.dataset.src);
+      }
     }
     for (const b of $$("[data-select]")) {
       const f = allFrames().find((x) => x.dataset.slug === b.dataset.select);
