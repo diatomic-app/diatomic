@@ -15,8 +15,6 @@ import { EASINGS } from "./theme.js";
 import type { Comment, LoadedComponent, Workspace } from "./workspace.js";
 
 /** Switches page frames between window sizes; the sizes are frame-core's DEVICES. */
-const MODE_TOGGLE = `<div class="seg" data-canvas-only role="group" aria-label="Frames in light or dark mode"><button data-mode="light" aria-pressed="true" title="Show frames in light mode">Light</button><button data-mode="dark" aria-pressed="false" title="Show frames in dark mode">Dark</button></div>`;
-const DEVICE_TOGGLE = `<div class="seg" data-canvas-only role="group" aria-label="Page size"><button data-device="desktop" aria-pressed="true" title="Desktop, 1280 × 800">Desktop</button><button data-device="tablet" aria-pressed="false" title="Tablet, 768 × 1024">Tablet</button><button data-device="mobile" aria-pressed="false" title="Mobile, 390 × 844">Mobile</button></div>`;
 
 const STATE_LABEL: Record<string, string> = {
   default: "Default",
@@ -356,7 +354,6 @@ export function renderGallery(
   const projectLabel = options.projectName
     ? `<span class="slash" aria-hidden="true">/</span><span class="proj"><span class="proj-name">${escapeHtml(options.projectName)}</span>${options.branch ? `<span class="proj-branch">${escapeHtml(options.branch)}</span>` : ""}</span>`
     : "";
-  const hasApp = pageRows.length + appRows.length > 0;
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><script>try{if(localStorage.getItem("dt-ui")==="dark")document.documentElement.dataset.ui="dark";var p=JSON.parse(localStorage.getItem("dt-panels")||"{}");document.documentElement.classList.toggle("no-side",p.side===false);document.documentElement.classList.toggle("no-inspector",p.inspector===false)}catch{}</script><style>
 :root{--ink:#16161d;--ink2:#3f3e48;--mute:#6e6d78;--mute2:#8a8994;--faint:#a9a8b2;--line:#ececef;--field:#f5f5f7;--hover:#f1f1f4;--panel:#fff;--accent:#9b6bff;--accent-ink:#6b3fd9;--accent-tint:#f3f0ff;--warn:#ea580c;--warn-ink:#c2410c;--warn-tint:#fff1e8;--warn-bg:#fff6f0;--ok:#16a34a;--canvas:#f7f7f8;--dot:#dcdbe0;--btn:#16161d;--btn-ink:#fff;--btn-hover:#2c2c36;--shadow:0 1px 2px #14141e0d,0 12px 32px #14141e0f;--sans:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -505,7 +502,8 @@ details.sub summary{cursor:pointer;color:var(--mute);font-size:12px;padding:2px 
 #toast{position:fixed;z-index:6;left:50%;bottom:84px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast.ok{background:#16161d}#toast[hidden]{display:none}
 .frame[hidden]{display:none}
 .err{color:var(--warn-ink)}
-html[data-ui=dark] .frame-body{color:#16161d}body[data-mode=dark] .frame.app .frame-body{color:#e6e6e9;background:#0b0b0d}iframe.live-frame{color-scheme:light}body[data-mode=dark] iframe.live-frame{color-scheme:dark}
+html[data-ui=dark] .frame-body{color:#16161d}.frame.app[data-mode=dark] .frame-body{color:#e6e6e9;background:#0b0b0d}iframe.live-frame{color-scheme:light}.frame.app[data-mode=dark] iframe.live-frame{color-scheme:dark}
+.ins-preview-controls{display:flex;flex-direction:column;gap:8px}.seg-full{display:flex;width:100%}.seg-full button{flex:1;text-align:center}
 html[data-ui=dark] .slash{color:#4a4a52}html[data-ui=dark] .seg button[aria-pressed=true]{background:#3a3a43}html[data-ui=dark] .avatar{background:#15803d33;color:#86efac}
 html[data-ui=dark] .ghost-btn:hover{background:#ffffff12}
 ${BRAND_PAGE_CSS}
@@ -514,7 +512,7 @@ ${BRAND_PAGE_CSS}
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}" data-view="${initialView}">
 <header class="bar"><button class="icon-btn" data-canvas-only data-action="toggle-side" aria-pressed="true" aria-label="Frames panel" title="Frames panel ([)">${ICON_LEFT_PANEL}</button><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</span>${projectLabel}<div class="seg" role="group" aria-label="Workspace view"><button type="button" data-view="canvas" aria-pressed="${initialView === "canvas" ? "true" : "false"}">Canvas</button><button type="button" data-view="brand" aria-pressed="${initialView === "brand" ? "true" : "false"}">Brand</button></div><span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span class="sep"></span>
-<div class="actions">${hasApp ? MODE_TOGGLE : ""}${pageRows.length ? DEVICE_TOGGLE : ""}<div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button><button class="icon-btn" data-canvas-only data-action="toggle-inspector" aria-pressed="true" aria-label="Audit panel" title="Audit panel (])">${ICON_RIGHT_PANEL}</button></div></header>
+<div class="actions"><div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button><button class="icon-btn" data-canvas-only data-action="toggle-inspector" aria-pressed="true" aria-label="Audit panel" title="Audit panel (])">${ICON_RIGHT_PANEL}</button></div></header>
 <aside class="side" id="side" aria-label="Frames">${side}</aside>
 <main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${appFrames}${frames}</div>
 <div class="hint-pill" id="panels-hint" role="status" hidden>Panels hidden · <kbd>[</kbd> frames · <kbd>]</kbd> audit · double-click a frame to audit it</div>

@@ -459,10 +459,10 @@ describe("pages in their app layout", () => {
       expect(await text(`${origin}/__diatomic/frame/page-home`)).toContain(
         '<body class="dt-page-body dt-page-alone">',
       );
-      // Pages get the device toggle.
-      expect(after).toContain('data-device="mobile"');
-      // Light / dark for frames, and a dark theme for Diatomic's own interface.
-      expect(after).toContain('data-mode="dark"');
+      // Per-frame viewport and light/dark controls live in the audit panel, plus Diatomic's own dark interface toggle.
+      expect(after).toContain("data-device=mobile");
+      expect(after).toContain("data-mode=dark");
+      expect(after).toContain(".frame.app[data-mode=dark]");
       expect(after).toContain('data-action="ui-theme"');
       expect(after).toContain("html[data-ui=dark]");
       const entry = await text(`${origin}/@diatomic/entry/page-home?shell`);
@@ -471,6 +471,16 @@ describe("pages in their app layout", () => {
     } finally {
       await preview.close();
     }
+  });
+
+  it("tracks per-frame viewport presets via setDevice and currentDevice", async () => {
+    const { DEVICES, setDevice, currentDevice } = await import("./frame-core.js");
+    setDevice(DEVICES.mobile, "mobile");
+    expect(currentDevice()).toBe("mobile");
+    setDevice(DEVICES.tablet, "tablet");
+    expect(currentDevice()).toBe("tablet");
+    setDevice(DEVICES.desktop, "desktop");
+    expect(currentDevice()).toBe("desktop");
   });
 
   it("switches light and dark classes, attributes, and color-scheme in both directions", async () => {

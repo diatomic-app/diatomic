@@ -55,11 +55,18 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     for (const f of allFrames()) {
       const shown = isShown(f);
       f.hidden = !shown;
+      if (f.classList.contains("app")) {
+        f.dataset.mode = frameMode(f.dataset.slug);
+        f.dataset.device = frameDevice(f.dataset.slug);
+      }
       const iframe = f.querySelector("iframe.live-frame");
       if (shown && iframe && !iframe.getAttribute("src") && iframe.dataset.src) {
         if (!iframe.dataset.modeBound) {
           iframe.dataset.modeBound = "1";
-          iframe.addEventListener("load", () => sendMode(iframe));
+          iframe.addEventListener("load", () => {
+            sendMode(f, iframe);
+            if (f.dataset.kind === "page" || frameDevice(f.dataset.slug) !== "desktop") sendDevice(f, iframe);
+          });
         }
         iframe.setAttribute("src", iframe.dataset.src);
       }
@@ -703,6 +710,22 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       "<p class=note>The agent takes sizes from these. You rarely need to change them.</p></details>";
   }
 
+  function previewControls(slug) {
+    const m = frameMode(slug);
+    const d = frameDevice(slug);
+    return "<section class=ins-sec><h3>Preview</h3><div class=ins-preview-controls>" +
+      "<div class=\"seg seg-full\" role=group aria-label=\"Frame theme\">" +
+        "<button type=button data-mode=light aria-pressed=\"" + (m === "light" ? "true" : "false") + "\" title=\"Show frame in light mode\">Light</button>" +
+        "<button type=button data-mode=dark aria-pressed=\"" + (m === "dark" ? "true" : "false") + "\" title=\"Show frame in dark mode\">Dark</button>" +
+      "</div>" +
+      "<div class=\"seg seg-full\" role=group aria-label=\"Frame viewport\">" +
+        "<button type=button data-device=desktop aria-pressed=\"" + (d === "desktop" ? "true" : "false") + "\" title=\"Desktop, 1280 × 800\">Desktop</button>" +
+        "<button type=button data-device=tablet aria-pressed=\"" + (d === "tablet" ? "true" : "false") + "\" title=\"Tablet, 768 × 1024\">Tablet</button>" +
+        "<button type=button data-device=mobile aria-pressed=\"" + (d === "mobile" ? "true" : "false") + "\" title=\"Mobile, 390 × 844\">Mobile</button>" +
+      "</div>" +
+    "</div></section>";
+  }
+
   function renderInspector() {
     const el = $("#inspector");
     if (!el) return;
@@ -721,7 +744,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const props = info.props && Object.keys(info.props).length
         ? "<h4>Variants</h4>" + Object.keys(info.props).map((k) => field(k, "<span class=chips>" + info.props[k].map((v) => "<span class=chip>" + esc(v) + "</span>").join("") + "</span>")).join("") : "";
       const parts = info.parts && info.parts.length ? "<h4>Parts</h4><p class=note>" + info.parts.map(esc).join(", ") + "</p>" : "";
-      el.innerHTML = head(name, lede) + checks(list.map((f) => ({ title: f })), pass, name, file) + commentList(selected) + ask(name) +
+      el.innerHTML = head(name, lede) + previewControls(selected) + checks(list.map((f) => ({ title: f })), pass, name, file) + commentList(selected) + ask(name) +
         tweak(props ? "variants, parts" : "source", props + parts + "<p class=note>Rendered from <code>" + esc(file) + "</code>" +
           (info.stories ? " using <code>" + esc(info.stories) + "</code>" : "") + ". Edit the source, or ask your agent to, and it updates here.</p>");
       el.dataset.target = selected;
@@ -1114,16 +1137,18 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       focusFrame(iframe.closest(".frame").dataset.slug);
       return;
     }
-    // A page that loaded after the device toggle changed takes the chosen size.
-    if (iframe.closest(".frame").dataset.kind === "page" && msg.width !== deviceSize().width) sendDevice(iframe);
-    if (msg.mode && msg.mode !== mode) sendMode(iframe);
     const frame = iframe.closest(".frame");
-    liveSized.add(frame.dataset.slug);
+    const slug = frame.dataset.slug;
+    const targetDevice = frameDevice(slug);
+    if (msg.device && msg.device !== targetDevice) sendDevice(frame, iframe);
+    else if (frame.dataset.kind === "page" && msg.width !== DEVICES[targetDevice].width) sendDevice(frame, iframe);
+    if (msg.mode && msg.mode !== frameMode(slug)) sendMode(frame, iframe);
+    liveSized.add(slug);
     const resized = resizeFrame(frame, iframe, msg.width, msg.height);
-    liveFindings.set(frame.dataset.slug, (msg.errors || []).concat(msg.findings || []));
+    liveFindings.set(slug, (msg.errors || []).concat(msg.findings || []));
     showLiveFindings(frame);
     // The person opened or closed something in this frame: keep it in view once it settles.
-    if (resized && msg.interactive) keepSlug = frame.dataset.slug;
+    if (resized && msg.interactive) keepSlug = slug;
     // Frames that grew push the auto-placed ones along.
     clearTimeout(replaceTimer);
     replaceTimer = setTimeout(() => {
@@ -1145,7 +1170,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         keepSlug = "";
       });
     }, 60);
-    if (frame.dataset.slug === selected && !busy()) renderInspector();
+    if (slug === selected && !busy()) renderInspector();
   });
   // Don't redraw the audit panel under someone typing or dragging a slider in it.
   function busy() {
@@ -1153,47 +1178,58 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     return !!(a && a.closest && a.closest("#inspector") && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   }
 
-  // ---- Device size ---------------------------------------------------------------------------
-  // Pages show in a desktop, tablet or mobile window, chosen in the header; kept per project in
-  // this browser. The frame resizes its page and reports the new size, so media queries apply.
+  // ---- Per-frame viewport and theme ----------------------------------------------------------
+  // Each app frame (page or component) has its own light/dark mode and desktop/tablet/mobile
+  // viewport, chosen in the right-hand audit panel and kept per project in this browser.
+  // Diatomic's own interface has its own dark theme, kept for every project.
   const DEVICES = { desktop: { width: 1280, height: 800 }, tablet: { width: 768, height: 1024 }, mobile: { width: 390, height: 844 } };
-  const DEVICE_KEY = "dt-device:" + (data.project || "");
-  let device = DEVICES[localStorage.getItem(DEVICE_KEY)] ? localStorage.getItem(DEVICE_KEY) : "desktop";
-  function deviceSize() { return DEVICES[device]; }
-  function sendDevice(iframe) {
-    const size = deviceSize();
-    iframe.style.width = size.width + 2 + "px";
-    iframe.style.height = size.height + "px";
-    if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:device", width: size.width, height: size.height }, "*");
+  const DEVICE_KEY = "dt-devices:" + (data.project || "");
+  const MODE_KEY = "dt-modes:" + (data.project || "");
+  function readMap(key) {
+    try { const v = JSON.parse(localStorage.getItem(key) || "{}"); return v && typeof v === "object" ? v : {}; }
+    catch { return {}; }
   }
-  function applyDevice() {
-    for (const b of $$("[data-device]")) b.setAttribute("aria-pressed", b.dataset.device === device ? "true" : "false");
-    for (const f of $$(".frame[data-kind=page] iframe.live-frame")) sendDevice(f);
+  const frameDevices = readMap(DEVICE_KEY);
+  const frameModes = readMap(MODE_KEY);
+  function uiTheme() { return document.documentElement.dataset.ui === "dark" ? "dark" : "light"; }
+  function frameDevice(slug) { return DEVICES[frameDevices[slug]] ? frameDevices[slug] : "desktop"; }
+  function frameMode(slug) { return frameModes[slug] === "dark" || frameModes[slug] === "light" ? frameModes[slug] : uiTheme(); }
+  function sendDevice(frame, iframe) {
+    const dev = frameDevice(frame.dataset.slug);
+    const size = DEVICES[dev];
+    frame.dataset.device = dev;
+    if (iframe) {
+      if (frame.dataset.kind === "page") {
+        iframe.style.width = size.width + 2 + "px";
+        iframe.style.height = size.height + "px";
+      } else if (dev !== "desktop") {
+        iframe.style.width = size.width + "px";
+      } else {
+        iframe.style.width = "1100px";
+      }
+      if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:device", device: dev, width: size.width, height: size.height }, "*");
+    }
+  }
+  function applyFrameDevice(slug) {
+    const dev = frameDevice(slug);
+    for (const b of $$("#inspector [data-device]")) b.setAttribute("aria-pressed", b.dataset.device === dev ? "true" : "false");
+    const frame = allFrames().find((f) => f.dataset.slug === slug);
+    if (!frame) return;
+    sendDevice(frame, frame.querySelector("iframe.live-frame"));
     clearTimeout(replaceTimer);
     replaceTimer = setTimeout(() => { place(); if (autoFit) fit(frames()); }, 60);
   }
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-device]");
-    if (!b || !DEVICES[b.dataset.device]) return;
-    device = b.dataset.device;
-    localStorage.setItem(DEVICE_KEY, device);
-    applyDevice();
-  });
-  for (const b of $$("[data-device]")) b.setAttribute("aria-pressed", b.dataset.device === device ? "true" : "false");
-
-  // ---- Light and dark ------------------------------------------------------------------------
-  // Frames show in light or dark mode, kept per project: the frame's color-scheme is what its
-  // page sees as prefers-color-scheme (frame-core adds the .dark class for class-based themes).
-  // Diatomic's own interface has its own dark theme, kept for every project.
-  const MODE_KEY = "dt-mode:" + (data.project || "");
-  let mode = localStorage.getItem(MODE_KEY) === "dark" ? "dark" : "light";
-  function sendMode(iframe) {
-    if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:mode", mode: mode, contrast: data.contrast }, "*");
+  function sendMode(frame, iframe) {
+    const m = frameMode(frame.dataset.slug);
+    frame.dataset.mode = m;
+    if (iframe && iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:mode", mode: m, contrast: data.contrast }, "*");
   }
-  function applyMode() {
-    document.body.dataset.mode = mode;
-    for (const f of $$("iframe.live-frame")) sendMode(f);
-    for (const b of $$("[data-mode]")) if (b.tagName === "BUTTON") b.setAttribute("aria-pressed", b.dataset.mode === mode ? "true" : "false");
+  function applyFrameMode(slug) {
+    const m = frameMode(slug);
+    for (const b of $$("#inspector button[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === m ? "true" : "false");
+    const frame = allFrames().find((f) => f.dataset.slug === slug);
+    if (!frame) return;
+    sendMode(frame, frame.querySelector("iframe.live-frame"));
   }
   function applyUiTheme() {
     const dark = document.documentElement.dataset.ui === "dark";
@@ -1201,16 +1237,42 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (b) { b.setAttribute("aria-pressed", dark ? "true" : "false"); b.title = dark ? "Light interface" : "Dark interface"; b.setAttribute("aria-label", b.title); }
   }
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-mode]");
-    if (b) { mode = b.dataset.mode === "dark" ? "dark" : "light"; localStorage.setItem(MODE_KEY, mode); applyMode(); return; }
+    const devBtn = e.target.closest("button[data-device]");
+    if (devBtn && DEVICES[devBtn.dataset.device] && selected) {
+      frameDevices[selected] = devBtn.dataset.device;
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(frameDevices));
+      applyFrameDevice(selected);
+      return;
+    }
+    const modeBtn = e.target.closest("button[data-mode]");
+    if (modeBtn && selected) {
+      const next = modeBtn.dataset.mode === "dark" ? "dark" : "light";
+      if (next === uiTheme()) delete frameModes[selected];
+      else frameModes[selected] = next;
+      localStorage.setItem(MODE_KEY, JSON.stringify(frameModes));
+      applyFrameMode(selected);
+      return;
+    }
     if (e.target.closest("[data-action=ui-theme]")) {
       const dark = document.documentElement.dataset.ui !== "dark";
       if (dark) document.documentElement.dataset.ui = "dark"; else delete document.documentElement.dataset.ui;
       localStorage.setItem("dt-ui", dark ? "dark" : "light");
       applyUiTheme();
+      for (const f of allFrames()) {
+        if (!f.classList.contains("app") || frameModes[f.dataset.slug]) continue;
+        sendMode(f, f.querySelector("iframe.live-frame"));
+      }
+      if (selected && !frameModes[selected]) {
+        const m = frameMode(selected);
+        for (const b of $$("#inspector button[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === m ? "true" : "false");
+      }
     }
   });
-  applyMode();
+  for (const f of allFrames()) {
+    if (!f.classList.contains("app")) continue;
+    f.dataset.mode = frameMode(f.dataset.slug);
+    f.dataset.device = frameDevice(f.dataset.slug);
+  }
   applyUiTheme();
 
   function showLiveFindings(frame) {
