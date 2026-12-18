@@ -1,9 +1,15 @@
-import { DEFAULT_ANTHROPIC_MODEL, type Effort } from "@diatomic-app/agent";
+import {
+  DEFAULT_ANTHROPIC_MODEL,
+  type Effort,
+  PROVIDER_IDS,
+  type ProviderId,
+} from "@diatomic-app/agent";
+import { normalizeProviderId } from "./config.js";
 
 export interface CliOptions {
   /**
    * "chat" (default, or one-shot with a prompt), "mcp" (serve tools to an MCP client), or
-   * "login" / "logout" (save or forget an Anthropic API key).
+   * "login" / "logout" (save or forget provider API keys).
    */
   command: Command;
   /** mcp: also serve read, write, edit and bash. */
@@ -22,7 +28,13 @@ export interface CliOptions {
   focus?: string;
   /** diatomic setup <agent>: claude, codex, opencode, gemini, pi or all. */
   agent?: string;
+  /** Model provider: anthropic (claude), openrouter, openai, gemini, or custom. */
+  provider?: ProviderId;
+  /** Custom OpenAI-compatible base URL (--base-url or DIATOMIC_BASE_URL). */
+  baseUrl?: string;
   model: string;
+  /** True when the user explicitly passed -m/--model or DIATOMIC_MODEL. */
+  modelExplicit: boolean;
   effort: Effort;
   cwd: string;
   yolo: boolean;
@@ -55,7 +67,7 @@ export const HELP = `diatomic: design with an agent, previewed live in your brow
   diatomic setup        Use Diatomic from Claude Code, Codex, OpenCode, Gemini CLI or Pi here
   diatomic doctor       Check this project can render in the preview
   diatomic mcp          Serve Diatomic to Claude Code, Codex or another MCP client
-  diatomic login        Save your Anthropic API key
+  diatomic login        Save an API key (Claude, OpenRouter, OpenAI, Gemini, or custom)
 
   -C <dir>              Work in another folder
   --yolo                Don't ask before writing files or running commands
@@ -68,12 +80,14 @@ export const HELP_ALL = `${HELP.slice(0, HELP.indexOf("\n\nAll options"))}
 
 More commands:
   diatomic import       Pull the project's design tokens into diatomic/ again
-  diatomic logout       Forget the saved API key
+  diatomic logout [provider]  Forget saved API key(s)
   diatomic mcp --http   Serve the design tools over Streamable HTTP at /mcp
                         (--port <n>, default 3333 or PORT; --host <addr>, default 127.0.0.1)
 
 More options:
-  -m, --model <id>      Model (default ${DEFAULT_ANTHROPIC_MODEL}, or DIATOMIC_MODEL)
+  --provider <name>     claude | openrouter | openai | gemini | custom (or DIATOMIC_PROVIDER)
+  --base-url <url>      OpenAI-compatible API base URL (or DIATOMIC_BASE_URL)
+  -m, --model <id>      Model (default per provider, or DIATOMIC_MODEL)
   -e, --effort <level>  low | medium | high | xhigh | max (default high)
   --no-preview          Don't start the preview with a chat or mcp
   --preview-port <n>    Preview port (default 4800)
@@ -81,14 +95,25 @@ More options:
   --with-file-tools     mcp: also serve read, write, edit and bash (stdio only)
   -v, --version         Show the version
 
-Credentials: diatomic login, ANTHROPIC_API_KEY, or \`ant auth login\`.
+Credentials: diatomic login, ANTHROPIC_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or \`ant auth login\`.
 In a chat: type while the agent works to steer it. Ctrl+C stops a run, twice quits.
 Chat commands: /reset, /help, /exit.`;
+
+function parseProvider(raw: string, flag: string): ProviderId {
+  const id = normalizeProviderId(raw);
+  if (!id) {
+    throw new Error(`${flag} must be one of ${PROVIDER_IDS.join(", ")} (or claude)`);
+  }
+  return id;
+}
 
 export function parseArgs(
   argv: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): CliOptions {
+  const envProvider = env.DIATOMIC_PROVIDER
+    ? parseProvider(env.DIATOMIC_PROVIDER, "DIATOMIC_PROVIDER")
+    : undefined;
   const options: CliOptions = {
     command: "chat",
     withFileTools: false,
@@ -98,7 +123,10 @@ export function parseArgs(
     preview: true,
     previewPort: 4800,
     open: true,
+    ...(envProvider ? { provider: envProvider } : {}),
+    ...(env.DIATOMIC_BASE_URL ? { baseUrl: env.DIATOMIC_BASE_URL } : {}),
     model: env.DIATOMIC_MODEL || DEFAULT_ANTHROPIC_MODEL,
+    modelExplicit: Boolean(env.DIATOMIC_MODEL),
     effort: "high",
     cwd: process.cwd(),
     yolo: false,
@@ -125,9 +153,16 @@ export function parseArgs(
       case "--print":
         options.prompt = value();
         break;
+      case "--provider":
+        options.provider = parseProvider(value(), "--provider");
+        break;
+      case "--base-url":
+        options.baseUrl = value();
+        break;
       case "-m":
       case "--model":
         options.model = value();
+        options.modelExplicit = true;
         break;
       case "-e":
       case "--effort": {
@@ -199,6 +234,13 @@ export function parseArgs(
   }
   if (options.command === "setup" && rest.length === 1 && options.prompt === undefined) {
     options.agent = rest.pop() as string;
+  }
+  if (
+    (options.command === "login" || options.command === "logout") &&
+    rest.length === 1 &&
+    options.prompt === undefined
+  ) {
+    options.provider = parseProvider(rest.pop() as string, `diatomic ${options.command}`);
   }
   if (options.command !== "chat" && (rest.length > 0 || options.prompt !== undefined)) {
     throw new Error(`diatomic ${options.command} takes no prompt`);

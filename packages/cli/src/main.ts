@@ -38,13 +38,17 @@ async function main(): Promise<number> {
   switch (options.command) {
     case "login":
       if (!process.stdin.isTTY) {
-        process.stderr.write("diatomic login needs a terminal. Or set ANTHROPIC_API_KEY.\n");
+        process.stderr.write(
+          "diatomic login needs a terminal. Or set ANTHROPIC_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY.\n",
+        );
         return 1;
       }
-      return (await loginFlow()) ? 0 : 1;
+      return (await loginFlow(options.provider)) ? 0 : 1;
     case "logout":
       process.stdout.write(
-        (await clearApiKey()) ? `Removed the key from ${configPath()}.\n` : "No saved key.\n",
+        (await clearApiKey(undefined, options.provider))
+          ? `Removed ${options.provider ? `${options.provider} ` : ""}credentials from ${configPath()}.\n`
+          : "No saved key.\n",
       );
       return 0;
     case "mcp":
