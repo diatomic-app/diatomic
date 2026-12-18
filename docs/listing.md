@@ -17,6 +17,19 @@ and in ChatGPT and Codex (ALL-143). Both need the hosted server (ALL-139) live f
 `assets/icon/listing-512.png`: 512 × 512 PNG with a transparent background, made from
 `assets/icon/icon.svg`.
 
+## Screenshots
+
+`assets/listing/*.png`: 2080px wide, cropped to the `component_render` view, for the MCP App
+carousel (3 to 5 PNGs, at least 1000px wide, without the prompt). They are taken from the real
+view in a test host. The prompt to submit with each:
+
+| File | Prompt |
+|---|---|
+| `button.png` | "Make an action button with an icon from brand color #4f46e5, and check it for accessibility." |
+| `input.png` | "Make an email field with a placeholder and help text in #0f766e, and show all its states." |
+| `card.png` | "Make a plan card with rounder corners in #b45309." |
+| `findings.png` | "Make a tiny icon button on a 1px spacing unit. Is it accessible?" |
+
 ## Listing text
 
 - **Name:** Diatomic
@@ -28,7 +41,8 @@ and in ChatGPT and Codex (ALL-143). Both need the hosted server (ALL-139) live f
   component and it writes a spec, renders every variant and state with your theme, and checks
   each one for accessibility: text and UI contrast, focus states, target size and labels
   (WCAG 2.2). It builds spacing and type scales from a base unit and ratio, and exports your
-  tokens as DTCG JSON and CSS variables for code, Figma and other tools.
+  tokens as DTCG JSON and CSS variables for code, Figma and other tools, and your components as
+  typed React.
 
   Install the Diatomic CLI to go further: your project's real components and pages render live
   in your browser as the agent edits them.
@@ -51,7 +65,7 @@ Tools served by the hosted server: `design_scale`, `component_render`, `componen
 | 1 | "Generate a spacing scale with a 4px base and a type scale with ratio 1.25 from 16px." | Calls `design_scale`; returns spacing steps (4, 8, 12, 16, 24, 32…) and type sizes rounded to whole pixels. |
 | 2 | "Render a button called Save in primary and secondary, sizes sm and md, from brand #4f46e5." | Calls `component_render` with a button spec and theme; returns HTML for every variant and state, CSS, and any findings. |
 | 3 | "Check whether a primary badge labelled New passes accessibility with brand color #22c55e." | Calls `component_check`; returns findings with contrast ratios and what's required, or passes. |
-| 4 | "Export design tokens for brand #0ea5e9 with 8px radius." | Calls `design_export`; returns `tokens.json` (DTCG) and `tokens.css`. |
+| 4 | "Export a Save button for brand #0ea5e9 with 8px radius as React." | Calls `design_export` with a spec and `react: true`; returns `tokens.json` (DTCG), `tokens.css`, `react/save-button.tsx` and `react/save-button.css`. |
 | 5 | "Make an email input with a placeholder and help text, show all its states, and fix any contrast problems." | Calls `component_render`, then adjusts the theme or spec and calls `component_check` until it passes. |
 
 ### Negative test cases

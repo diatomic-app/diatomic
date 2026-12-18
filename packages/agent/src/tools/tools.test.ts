@@ -131,6 +131,32 @@ describe("component tools", () => {
     expect(out(result as { content: { text: string }[] })).toContain("target-size");
   });
 
+  it("exports one component or every saved one as React", async () => {
+    const run = (tools: ReturnType<typeof createComponentTools>, args: object) =>
+      tools
+        .find((t) => t.name === "design_export")
+        ?.execute("1", args as never, undefined)
+        .then((r) => Object.keys(r.details as object));
+    const spec = { name: "Tag", kind: "badge", label: "New" };
+    const stateless = createComponentTools({});
+    expect(await run(stateless, {})).toEqual(["tokens.json", "tokens.css"]);
+    expect(await run(stateless, { spec, react: true })).toEqual([
+      "tokens.json",
+      "tokens.css",
+      "react/tag.tsx",
+      "react/tag.css",
+    ]);
+    await expect(run(stateless, { react: true })).rejects.toThrow(/pass spec/);
+
+    const tools = createComponentTools({ workspace: join(cwd, "diatomic") });
+    await tools
+      .find((t) => t.name === "component_save")
+      ?.execute("1", { spec } as never, undefined);
+    expect(await run(tools, {})).toEqual(["tokens.json", "tokens.css", "components.css"]);
+    expect(await run(tools, { react: true })).toContain("react/tag.tsx");
+    expect(await run(tools, { name: "Tag", react: true })).toContain("react/tag.css");
+  });
+
   it("saves to the workspace and reports the preview URL", async () => {
     const workspace = join(cwd, "diatomic");
     let changed = 0;
