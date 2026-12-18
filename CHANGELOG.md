@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-18
+
 ### Added
 
 - `diatomic setup` connects Gemini CLI (`.gemini/settings.json`) and Pi (`.pi/mcp.json`), and finds both on your PATH. Codex, OpenCode, Gemini CLI and Pi also get Diatomic's skills, in the `.agents/skills/` folder they share; only Claude Code had them before (ALL-174).

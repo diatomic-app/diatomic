@@ -10,6 +10,16 @@
   words.
 -->
 
+## 0.10.0 · 2026-12-18
+
+React component export, in-chat MCP Apps previews for Claude and ChatGPT, Gemini CLI and Pi setup with shared skills, and per-frame Light/Dark and responsive viewport controls in the preview.
+
+- Export saved components as typed React (`.tsx`) files and stylesheets with `design_export` (`react: true`), including real hover, focus, pressed, disabled, and error states.
+- `component_render` now renders an interactive in-chat preview in MCP Apps clients (Claude and ChatGPT) with every variant, state, size switch, and accessibility findings — with zero network requests.
+- `diatomic setup` now connects Gemini CLI and Pi alongside Claude Code, Codex, and OpenCode, and installs shared Diatomic skills into `.agents/skills/` for every agent.
+- **Light / Dark** and **Desktop / Tablet / Mobile** controls now live in the right-hand audit panel per frame (for both pages and components), defaulting each frame's theme to the top-bar interface theme unless overridden and reliably switching class-based, attribute-based, and `color-scheme` themes in both directions.
+- Generated colors now pass accessibility contrast checks for any brand color (using focus rings where no fill stands out from both button and page), and pill badges/buttons render cleanly in all-states views.
+
 ## 0.9.0 · 2026-12-18
 
 Brand guidelines come to Diatomic with a dedicated Brand page, agent MCP tools, and a consistency harness skill, alongside Svelte 5.61+ and live-frame stability fixes.
