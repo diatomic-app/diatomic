@@ -158,13 +158,21 @@ export function stableSize(
   const last = history.at(-1);
   const before = history.at(-2);
   history = [...history.slice(-3), { size, viewport, at }];
-  const grows =
+  const growsH =
     last !== undefined &&
     viewport.height > last.viewport.height &&
     size.height > viewport.height - 2 &&
     Math.abs(size.height - viewport.height - (last.size.height - last.viewport.height)) <= 1;
-  if (grows) {
-    frozen = { width: size.width, height: Math.max(viewport.height, COMPONENT_VIEWPORT) };
+  const growsW =
+    last !== undefined &&
+    viewport.width > last.viewport.width &&
+    size.width > viewport.width - 2 &&
+    Math.abs(size.width - viewport.width - (last.size.width - last.viewport.width)) <= 1;
+  if (growsH || growsW) {
+    frozen = {
+      width: growsW ? last.viewport.width : size.width,
+      height: growsH ? Math.max(viewport.height, COMPONENT_VIEWPORT) : size.height,
+    };
     return frozen;
   }
   const same = (a: Size, b: Size) =>
@@ -251,9 +259,11 @@ export function contentSize(
     if (Math.abs(box.width - viewport.width) <= 2 && Math.abs(box.height - viewport.height) <= 2)
       continue;
     if (anchored(el, position, box, viewport)) {
-      // A little room past its edge, so its shadow and border aren't cut off.
-      width = Math.max(width, box.right - grid.left + ANCHORED_MARGIN);
-      height = Math.max(height, box.bottom - grid.top + ANCHORED_MARGIN);
+      // A little room past its edge, so its shadow and border aren't cut off — only when it
+      // actually extends outside the grid (not an icon or label positioned inside an input).
+      if (box.right > grid.right) width = Math.max(width, box.right - grid.left + ANCHORED_MARGIN);
+      if (box.bottom > grid.bottom)
+        height = Math.max(height, box.bottom - grid.top + ANCHORED_MARGIN);
     } else {
       width = Math.max(width, box.width + OVERLAY_MARGIN * 2);
       height = Math.max(height, box.height + OVERLAY_MARGIN * 2);
@@ -328,8 +338,21 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   };
   later();
   // Clicking, typing or dragging can open, move or expand content, often after an animation, so
-  // measure again right away and once it has settled.
-  const interacted = () => {
+  // measure again right away and once it has settled. Plain text inputs and textareas don't
+  // resize the frame just from being clicked or typed in (if one opens a popover, the
+  // MutationObserver catches it).
+  const isTextField = (target: EventTarget | null): boolean => {
+    if (!target || typeof (target as Element).tagName !== "string") return false;
+    const el = target as HTMLInputElement;
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName !== "INPUT") return false;
+    const type = (el.type || "text").toLowerCase();
+    return !["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"].includes(
+      type,
+    );
+  };
+  const interacted = (e: Event) => {
+    if (isTextField(e.target)) return;
     noteInteraction();
     later();
     window.setTimeout(later, 350);

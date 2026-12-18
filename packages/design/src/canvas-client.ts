@@ -261,7 +261,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       drag = { kind: "move", frame: frame, sx: e.clientX, sy: e.clientY, fx: p.x, fy: p.y, moved: false, wasSelected: selected === frame.dataset.slug };
       select(frame.dataset.slug);
     } else if (frame) {
-      if (panels.side || selected !== frame.dataset.slug) focusFrame(frame.dataset.slug);
+      if (typing(e.target)) {
+        if (selected !== frame.dataset.slug) select(frame.dataset.slug);
+      } else if (panels.side || selected !== frame.dataset.slug) {
+        focusFrame(frame.dataset.slug);
+      }
       return;
     } else return;
     canvas.setPointerCapture(e.pointerId);
@@ -345,8 +349,35 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (it && it.run) it.run();
       return;
     }
+    const vbtn = e.target.closest("button[data-view]");
+    if (vbtn && (vbtn.dataset.view === "canvas" || vbtn.dataset.view === "brand")) {
+      setView(vbtn.dataset.view);
+      return;
+    }
+    const fbtn = e.target.closest("[data-brand-filter]");
+    if (fbtn) {
+      const want = fbtn.dataset.brandFilter || "all";
+      for (const b of $$("[data-brand-filter]")) b.setAttribute("aria-pressed", b === fbtn ? "true" : "false");
+      for (const card of $$("#brand-page .bp-rule")) card.hidden = want !== "all" && card.dataset.source !== want;
+      return;
+    }
     const t = e.target.closest("[data-action],[data-select],[data-arrange],[data-comment]");
     if (!t) return;
+    if (t.dataset.action === "brand-study-toggle") {
+      const panel = $("#brand-study-panel");
+      if (panel) panel.hidden = !panel.hidden;
+      return;
+    }
+    if (t.dataset.action === "brand-infer") {
+      const prev = t.textContent;
+      t.disabled = true;
+      t.textContent = "Generating…";
+      post("/api/brand/infer", {})
+        .then(() => { toast("Brand guidelines generated from project.", true); reload(true); })
+        .catch(saveFailed)
+        .finally(() => { t.disabled = false; t.textContent = prev; });
+      return;
+    }
     if (t.dataset.action === "frame-menu") {
       const f = t.closest(".frame");
       const r = t.getBoundingClientRect();
@@ -359,6 +390,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         { label: "Design tokens (DTCG JSON)", href: "/export/tokens.json" },
         { label: "CSS variables", href: "/export/tokens.css" },
         { label: "Component CSS", href: "/export/components.css" },
+        { label: "Brand guidelines (Markdown)", href: "/export/brand.md" },
       ], r.right - 200, r.bottom + 4);
       return;
     }
@@ -691,14 +723,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     if (!spec) {
       const tpl = $("#overview");
-      const hasApp = frames().some((f) => f.classList.contains("app"));
       fixes = [];
-      el.innerHTML = head("Overview", hasApp
-        ? "Select a frame to audit it. These colours come from your project."
-        : "Select a frame to audit it, or tweak the theme every component here uses.") +
-        (tpl ? tpl.innerHTML : "") + "<div class=grow></div>" +
-        tweak("radius, colour, motion", (hasApp ? "<p class=note>For components designed in Diatomic. Your project's own components use your CSS.</p>" : "") + themeFields(theme));
-      el.dataset.target = "theme";
+      el.innerHTML = head("Overview",
+        "Select a frame to audit it, or open the Brand page to manage colour, typography and guidelines.") +
+        (tpl ? tpl.innerHTML : "");
+      el.dataset.target = "overview";
       syncArrange();
       return;
     }
@@ -1009,7 +1038,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // inside never sees an in-between window, and the frame around it eases from the old size to
   // the new one. Returns whether the size changed.
   function resizeFrame(frame, iframe, width, height) {
-    const w = Math.max(240, Math.min(2400, (width || 0) + 2));
+    const pad = frame.dataset.kind === "page" ? 2 : 0;
+    const w = Math.max(240, Math.min(2400, (width || 0) + pad));
     const h = Math.max(40, Math.min(4000, height || 0));
     const ow = parseFloat(iframe.style.width) || iframe.offsetWidth;
     const oh = parseFloat(iframe.style.height) || iframe.offsetHeight;
@@ -1252,17 +1282,75 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
   }
 
-  // Live reload: swap the sidebar, header and frames, keep the view, selection and panels.
-  function reload() {
+  function setView(next) {
+    document.body.dataset.view = next;
+    for (const b of $$("header [data-view]")) {
+      b.setAttribute("aria-pressed", b.dataset.view === next ? "true" : "false");
+    }
+    const targetPath = next === "brand" ? "/brand" : "/";
+    if (location.pathname !== targetPath) history.replaceState(null, "", targetPath);
+    if (next === "canvas") {
+      place();
+      if (autoFit) fit(frames());
+      else apply();
+    }
+  }
+
+  function onBrandInput(e) {
+    const t = e.target;
+    const k = t.dataset && t.dataset.brandK;
+    if (!k) return;
+    for (const twin of $$("#brand-page [data-brand-k=\"" + k + "\"]")) {
+      if (twin !== t && twin.tagName === "INPUT" && t.tagName === "INPUT") twin.value = t.value;
+    }
+    if (k === "seed" && !/^#[0-9a-fA-F]{6}$/.test(t.value)) return;
+    const value = t.type === "range" || t.type === "number" ? parseFloat(t.value) : t.value;
+    if (typeof value === "number" && isNaN(value)) return;
+    const patch = {}; patch[k] = value;
+    data.theme[k] = value;
+    later(() => post("/api/theme", patch).catch(saveFailed));
+  }
+
+  document.addEventListener("submit", (e) => {
+    if (e.target.id !== "brand-study-panel") return;
+    e.preventDefault();
+    const form = e.target;
+    const urlVal = (form.querySelector("[name=url]") || {}).value || "";
+    const nameVal = (form.querySelector("[name=name]") || {}).value || "";
+    const textVal = (form.querySelector("[name=text]") || {}).value || "";
+    if (!urlVal.trim() && !textVal.trim()) {
+      toast("Paste brand guideline text or enter a URL first.", false);
+      return;
+    }
+    const btn = form.querySelector("button[type=submit]");
+    if (btn) btn.disabled = true;
+    post("/api/brand/study", { url: urlVal.trim(), name: nameVal.trim(), text: textVal.trim() })
+      .then(() => {
+        form.hidden = true;
+        toast("Brand guidelines interpreted and saved.", true);
+        reload(true);
+      })
+      .catch(saveFailed)
+      .finally(() => { if (btn) btn.disabled = false; });
+  });
+
+  // Live reload: swap the sidebar, header, brand page and frames, keep the view, selection and panels.
+  function reload(forceBrand) {
     if (drag) { pending = true; return; }
     pending = false;
     fetch(location.pathname).then((r) => r.text()).then((html) => {
       const d = new DOMParser().parseFromString(html, "text/html");
       const q = $("#find") ? $("#find").value : "";
       const groupsOpen = $$("#side .group.open").map((g) => g.dataset.group);
+      const active = document.activeElement;
+      const editingBrand = !forceBrand && !!(active && active.closest && active.closest("#brand-page") && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
       for (const id of ["side", "overview", "layout-data"]) {
         const next = d.getElementById(id), cur = document.getElementById(id);
         if (next && cur) cur.innerHTML = next.innerHTML;
+      }
+      if (!editingBrand) {
+        const nextBrand = d.getElementById("brand-page"), curBrand = document.getElementById("brand-page");
+        if (nextBrand && curBrand) curBrand.innerHTML = nextBrand.innerHTML;
       }
       if ($("#find")) $("#find").value = q;
       for (const g of $$("#side .group")) if (groupsOpen.indexOf(g.dataset.group) >= 0) setGroup(g, true);
@@ -1273,7 +1361,6 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       comments = data.comments;
       if (data.agent) { agentState = data.agent; syncAskStatus(); }
       init(false);
-      const active = document.activeElement;
       if (!(active && active.closest && active.closest("#inspector"))) renderInspector();
       if (openThread) showThread(openThread);
     });
@@ -1309,6 +1396,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
   $("#inspector").addEventListener("input", onInspectorInput);
   $("#inspector").addEventListener("change", (e) => { if (e.target.tagName === "SELECT" || e.target.type === "checkbox") onInspectorInput(e); });
+  const bp = $("#brand-page");
+  if (bp) {
+    bp.addEventListener("input", onBrandInput);
+    bp.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") onBrandInput(e); });
+  }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
   window.addEventListener("resize", apply);

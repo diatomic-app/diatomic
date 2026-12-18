@@ -60,10 +60,14 @@ describe("canvas page", () => {
     expect(html).toContain('<span id="status" data-spec-errors="0" data-total="5">5 frames</span>');
     expect(html).toContain('id="inspector"');
     expect(html).toContain('id="stepper"');
-    // With nothing selected, the audit panel shows the library, comments and layout.
+    // With nothing selected, the audit panel shows a link to Brand, comments and layout (colour/font controls live on the Brand page).
     const overview = html.slice(html.indexOf('<template id="overview">'));
-    for (const part of ["<h3>Library</h3>", "<h3>Comments", "<h3>Layout</h3>", "data-arrange"])
+    for (const part of ["<h3>Brand</h3>", "<h3>Comments", "<h3>Layout</h3>", "data-arrange"])
       expect(overview).toContain(part);
+    expect(html).toContain('id="brand-page"');
+    expect(html).toContain('data-view="brand"');
+    expect(html).toContain('data-brand-k="seed"');
+    expect(html).toContain('data-brand-k="fontFamily"');
     expect(html.match(/class="frame"/g)).toHaveLength(5);
     expect(html).toContain('data-slug="icon-button"');
     expect(html).toContain('class="cpin"');
@@ -251,6 +255,36 @@ describe("preview API", () => {
           file: "src/Button.tsx",
         },
       ]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("serves the Brand page, infers/studies brand guidelines, and exports brand.md", async () => {
+    const root = await workspace();
+    const server = await startPreview({ root, port: 0, project: false });
+    try {
+      const page = await fetch(new URL("/brand", server.url));
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain('data-view="brand"');
+      expect(html).toContain("Overall brand design");
+
+      const inferred = await post(server.url, "/api/brand/infer", {});
+      expect(inferred.status).toBe(200);
+      const { brand } = JSON.parse(inferred.text);
+      expect(brand.rules.length).toBeGreaterThanOrEqual(6);
+
+      const mdRes = await fetch(new URL("/export/brand.md", server.url));
+      expect(mdRes.status).toBe(200);
+      expect(await mdRes.text()).toContain("Brand Guidelines");
+
+      const studied = await post(server.url, "/api/brand/study", {
+        name: "Acme",
+        text: "# Acme\nPrimary brand color: #2563eb\nFont: Inter\nRadius: 10px",
+      });
+      expect(studied.status).toBe(200);
+      expect(JSON.parse(studied.text).brand.name).toBe("Acme");
     } finally {
       await server.close();
     }

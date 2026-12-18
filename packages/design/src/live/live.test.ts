@@ -79,14 +79,15 @@ describe("live rendering", () => {
     expect((await indexLive(await scanProject(root))).version).toBe(build.version);
   });
 
-  it("reads path aliases from tsconfig, comments and all", async () => {
+  it("reads path aliases from tsconfig, comments and all, skipping @types overrides", async () => {
     const root = await project({
       "tsconfig.json": `{
   // aliases
-  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"], "ui": ["./src/ui/index.ts"], }, },
+  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"], "ui": ["./src/ui/index.ts"], "react": ["./node_modules/@types/react"], }, },
 }`,
     });
     const aliases = await tsconfigAliases(root);
+    expect(aliases).toHaveLength(2);
     const at = aliases[0] as { find: RegExp; replacement: string };
     expect("@/components/button".replace(at.find, at.replacement)).toBe(
       join(root, "src/components/button"),
@@ -352,6 +353,31 @@ describe("frame sizing", () => {
     ).toEqual({
       width: 200,
       height: 40,
+    });
+    // An absolutely positioned icon inside an input (within the grid bounds) doesn't inflate size.
+    expect(
+      contentSize(grid, [{ box: box(180, 10, 16, 16), position: "absolute", el: el() }], viewport),
+    ).toEqual({
+      width: 200,
+      height: 40,
+    });
+  });
+
+  it("stops a width feedback loop when a full-width component grows with the viewport", async () => {
+    const { resetStableHeight, stableSize } = await import("./frame-core.js");
+    resetStableHeight();
+    expect(stableSize({ width: 320, height: 80 }, { width: 320, height: 120 }, 0)).toEqual({
+      width: 320,
+      height: 80,
+    });
+    expect(stableSize({ width: 322, height: 80 }, { width: 322, height: 120 }, 60)).toEqual({
+      width: 320,
+      height: 80,
+    });
+    // Stays frozen on subsequent reports.
+    expect(stableSize({ width: 324, height: 80 }, { width: 324, height: 120 }, 120)).toEqual({
+      width: 320,
+      height: 80,
     });
   });
 });

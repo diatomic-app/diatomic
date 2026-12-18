@@ -15,16 +15,19 @@ async function project(files: Record<string, string> = {}): Promise<string> {
 }
 
 describe("diatomic setup", () => {
-  it("adds Diatomic to Claude Code's .mcp.json, keeping other servers, and a skill", async () => {
+  it("adds Diatomic to Claude Code's .mcp.json, keeping other servers, and skills", async () => {
     const root = await project({ ".mcp.json": JSON.stringify({ mcpServers: { other: {} } }) });
     const changes = await setupAgent(root, "claude");
-    expect(changes.map((c) => c.status)).toEqual(["added", "added"]);
+    expect(changes.map((c) => c.status)).toEqual(["added", "added", "added"]);
     const json = JSON.parse(await readFile(join(root, ".mcp.json"), "utf8"));
     expect(Object.keys(json.mcpServers)).toEqual(["other", "diatomic"]);
     expect(json.mcpServers.diatomic.args).toContain("mcp");
     expect(await readFile(join(root, ".claude/skills/diatomic/SKILL.md"), "utf8")).toMatch(
       /name: diatomic/,
     );
+    expect(
+      await readFile(join(root, ".claude/skills/diatomic-brand-guidelines/SKILL.md"), "utf8"),
+    ).toMatch(/name: diatomic-brand-guidelines/);
     expect((await setupAgent(root, "claude")).every((c) => c.status === "already")).toBe(true);
   });
 

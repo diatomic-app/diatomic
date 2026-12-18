@@ -25,6 +25,10 @@ const DESIGN_TOOLS = [
   "comments_list",
   "comment_reply",
   "theme_set",
+  "brand_get",
+  "brand_study",
+  "brand_infer",
+  "brand_write",
 ];
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));

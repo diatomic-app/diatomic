@@ -5,6 +5,7 @@
  */
 
 import type { Finding } from "./a11y.js";
+import { BRAND_PAGE_CSS, renderBrandPage } from "./brand-page.js";
 import { CANVAS_SCRIPT } from "./canvas-client.js";
 import { exportComponentCss } from "./export.js";
 import type { LiveBuild, LiveComponent } from "./live/build.js";
@@ -14,8 +15,8 @@ import { EASINGS } from "./theme.js";
 import type { Comment, LoadedComponent, Workspace } from "./workspace.js";
 
 /** Switches page frames between window sizes; the sizes are frame-core's DEVICES. */
-const MODE_TOGGLE = `<div class="seg" role="group" aria-label="Frames in light or dark mode"><button data-mode="light" aria-pressed="true" title="Show frames in light mode">Light</button><button data-mode="dark" aria-pressed="false" title="Show frames in dark mode">Dark</button></div>`;
-const DEVICE_TOGGLE = `<div class="seg" role="group" aria-label="Page size"><button data-device="desktop" aria-pressed="true" title="Desktop, 1280 × 800">Desktop</button><button data-device="tablet" aria-pressed="false" title="Tablet, 768 × 1024">Tablet</button><button data-device="mobile" aria-pressed="false" title="Mobile, 390 × 844">Mobile</button></div>`;
+const MODE_TOGGLE = `<div class="seg" data-canvas-only role="group" aria-label="Frames in light or dark mode"><button data-mode="light" aria-pressed="true" title="Show frames in light mode">Light</button><button data-mode="dark" aria-pressed="false" title="Show frames in dark mode">Dark</button></div>`;
+const DEVICE_TOGGLE = `<div class="seg" data-canvas-only role="group" aria-label="Page size"><button data-device="desktop" aria-pressed="true" title="Desktop, 1280 × 800">Desktop</button><button data-device="tablet" aria-pressed="false" title="Tablet, 768 × 1024">Tablet</button><button data-device="mobile" aria-pressed="false" title="Mobile, 390 × 844">Mobile</button></div>`;
 
 const STATE_LABEL: Record<string, string> = {
   default: "Default",
@@ -158,33 +159,16 @@ function liveFrame(
   return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
-/**
- * The Library: the project's own colors when it has a design system, else the theme's. Font
- * and spacing scales aren't shown: the agent takes them from the theme, so they're rarely what
- * a person needs to look at while building with it.
- */
-function library(ws: Workspace, project?: LiveBuild): string {
+/** Compact summary in the default right sidemenu; full colour, font and brand controls live on the Brand page. */
+function brandSummaryCard(ws: Workspace): string {
   const theme = ws.tokens.theme;
-  const own = project?.colors ?? [];
-  const swatch = (label: string, hex: string, title: string) =>
-    `<li class="sw" title="${escapeHtml(title)}"><span style="background:${escapeHtml(hex)}"></span><code>${escapeHtml(label)}</code></li>`;
-  const colors = own.length
-    ? own
-        .slice(0, 48)
-        .map((c) =>
-          swatch(c.name.replace(/^--(color-)?/, ""), c.hex, `${c.name}: ${c.value} (${c.file})`),
-        )
-        .join("")
-    : Object.entries(ws.tokens.color)
-        .map(([role, hex]) =>
-          swatch(role.replace(/([A-Z])/g, " $1").toLowerCase(), hex, `${role} ${hex}`),
-        )
-        .join("");
-  const source = own.length
-    ? `<p class="hint">From ${escapeHtml([...new Set(own.map((c) => c.file))].slice(0, 3).join(", "))}</p>`
-    : "";
-  return `<dl class="facts"><dt>Brand</dt><dd><span class="dot" style="background:${escapeHtml(theme.seed)}"></span>${escapeHtml(theme.seed)}</dd><dt>Radius</dt><dd>${theme.radius}px</dd></dl>
-<h3>${own.length ? "Your colors" : "Colors"}</h3>${source}<ul class="swatches">${colors}</ul>`;
+  const font =
+    theme.fontFamily
+      .split(",")[0]
+      ?.trim()
+      .replace(/^["']|["']$/g, "") || "system-ui";
+  const count = ws.brand?.rules.length ?? 0;
+  return `<div class="brand-link-card"><div class="brand-link-meta"><span class="dot" style="background:${escapeHtml(theme.seed)}"></span><span>${escapeHtml(theme.seed)} · ${escapeHtml(font)}${count ? ` · ${count} rules` : ""}</span></div><button type="button" class="chip-btn" data-view="brand">Open</button></div>`;
 }
 
 function commentsPanel(ws: Workspace, names: Map<string, string>): string {
@@ -252,8 +236,11 @@ export function renderGallery(
     projectKey?: string;
     /** Whether a live agent is connected to accept prompts directly from the preview. */
     agent?: { connected: boolean; busy?: boolean; label?: string };
+    /** Which top-level page is open initially: canvas (default) or brand. */
+    initialView?: "canvas" | "brand";
   } = {},
 ): string {
+  const initialView = options.initialView ?? "canvas";
   const project = options.project?.components ?? [];
   const t = ws.tokens;
   const c = t.color;
@@ -288,7 +275,11 @@ export function renderGallery(
     ...project.map((x) => [x.slug, x.name] as [string, string]),
   ]);
   const openComments = ws.comments.filter((x) => !x.resolved);
-  const overview = `<section class="ins-sec"><h3>Library</h3>${library(ws, options.project)}</section><section class="ins-sec"><h3>Comments${openComments.length ? ` <span class="n">${openComments.length}</span>` : ""}</h3>${commentsPanel(ws, names)}</section><section class="ins-sec"><h3>Layout</h3>${LAYOUT}</section>`;
+  const overview = `<section class="ins-sec"><h3>Brand</h3>${brandSummaryCard(ws)}</section><section class="ins-sec"><h3>Comments${openComments.length ? ` <span class="n">${openComments.length}</span>` : ""}</h3>${commentsPanel(ws, names)}</section><section class="ins-sec"><h3>Layout</h3>${LAYOUT}</section>`;
+  const brandPage = renderBrandPage(ws, {
+    ...(options.project ? { project: options.project } : {}),
+    ...(options.projectName ? { projectName: options.projectName } : {}),
+  });
   const appFrames = options.project
     ? project
         .map((comp) =>
@@ -517,12 +508,13 @@ details.sub summary{cursor:pointer;color:var(--mute);font-size:12px;padding:2px 
 html[data-ui=dark] .frame-body{color:#16161d}body[data-mode=dark] .frame.app .frame-body{color:#e6e6e9;background:#0b0b0d}iframe.live-frame{color-scheme:light}body[data-mode=dark] iframe.live-frame{color-scheme:dark}
 html[data-ui=dark] .slash{color:#4a4a52}html[data-ui=dark] .seg button[aria-pressed=true]{background:#3a3a43}html[data-ui=dark] .avatar{background:#15803d33;color:#86efac}
 html[data-ui=dark] .ghost-btn:hover{background:#ffffff12}
+${BRAND_PAGE_CSS}
 </style><style>
 :root{--dt-font-family:${t.theme.fontFamily};--dt-radius:${t.radius}px}
 ${componentCss}
-</style></head><body data-live="${options.live ? "true" : "false"}">
-<header class="bar"><button class="icon-btn" data-action="toggle-side" aria-pressed="true" aria-label="Frames panel" title="Frames panel ([)">${ICON_LEFT_PANEL}</button><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</span>${projectLabel}<span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span class="sep"></span>
-<div class="actions">${hasApp ? MODE_TOGGLE : ""}${pageRows.length ? DEVICE_TOGGLE : ""}<div class="zoom"><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button><button class="icon-btn" data-action="toggle-inspector" aria-pressed="true" aria-label="Audit panel" title="Audit panel (])">${ICON_RIGHT_PANEL}</button></div></header>
+</style></head><body data-live="${options.live ? "true" : "false"}" data-view="${initialView}">
+<header class="bar"><button class="icon-btn" data-canvas-only data-action="toggle-side" aria-pressed="true" aria-label="Frames panel" title="Frames panel ([)">${ICON_LEFT_PANEL}</button><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</span>${projectLabel}<div class="seg" role="group" aria-label="Workspace view"><button type="button" data-view="canvas" aria-pressed="${initialView === "canvas" ? "true" : "false"}">Canvas</button><button type="button" data-view="brand" aria-pressed="${initialView === "brand" ? "true" : "false"}">Brand</button></div><span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span class="sep"></span>
+<div class="actions">${hasApp ? MODE_TOGGLE : ""}${pageRows.length ? DEVICE_TOGGLE : ""}<div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button><button class="icon-btn" data-canvas-only data-action="toggle-inspector" aria-pressed="true" aria-label="Audit panel" title="Audit panel (])">${ICON_RIGHT_PANEL}</button></div></header>
 <aside class="side" id="side" aria-label="Frames">${side}</aside>
 <main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${appFrames}${frames}</div>
 <div class="hint-pill" id="panels-hint" role="status" hidden>Panels hidden · <kbd>[</kbd> frames · <kbd>]</kbd> audit · double-click a frame to audit it</div>
@@ -530,6 +522,7 @@ ${componentCss}
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
 <div class="pop" id="thread" hidden></div>
 <div class="menu" id="menu" role="menu" hidden></div></main>
+<main class="brand-page" id="brand-page" aria-label="Brand &amp; Design System">${brandPage}</main>
 <aside class="inspector" id="inspector" aria-label="Audit"></aside>
 <template id="overview">${overview}</template>
 <script type="application/json" id="layout-data">${data}</script>

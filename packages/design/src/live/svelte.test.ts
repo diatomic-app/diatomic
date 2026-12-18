@@ -103,4 +103,76 @@ describe("Svelte and SvelteKit", () => {
       await preview.close();
     }
   });
+
+  it("initializes Svelte 5.61+ DOM operations using the browser condition without invalid_bundler_config", async () => {
+    const { cp, readFile } = await import("node:fs/promises");
+    const root = await mkdtemp(join(tmpdir(), "diatomic-svelte561-"));
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ devDependencies: { svelte: "5.61.0" } }),
+      "utf8",
+    );
+    await mkdir(join(root, "src/lib/components"), { recursive: true });
+    await writeFile(
+      join(root, "src/lib/components/Auth.svelte"),
+      "<button>Sign in</button>",
+      "utf8",
+    );
+    // Copy the installed Svelte package and overlay Svelte 5.61+'s conditional init-operations export.
+    const svelteDir = join(root, "node_modules/svelte");
+    await mkdir(join(root, "node_modules"), { recursive: true });
+    await cp(SVELTE, svelteDir, { recursive: true });
+    const pkgPath = join(svelteDir, "package.json");
+    const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as {
+      version: string;
+      exports: Record<string, unknown>;
+      sideEffects?: string[];
+    };
+    pkg.version = "5.61.0";
+    pkg.sideEffects = [
+      ...(Array.isArray(pkg.sideEffects) ? pkg.sideEffects : []),
+      "./src/internal/init-operations.js",
+      "./src/internal/disclose-version.js",
+    ];
+    pkg.exports["./internal/init-operations"] = {
+      "svelte-custom-renderer": "./src/internal/init-operations.js",
+      browser: "./src/internal/init-operations.js",
+      default: "./src/internal/server/init-operations.js",
+    };
+    await writeFile(pkgPath, JSON.stringify(pkg, null, 2), "utf8");
+    await writeFile(
+      join(svelteDir, "src/internal/init-operations.js"),
+      'import { init_operations } from "./client/dom/operations.js";\nglobalThis.__diatomic_svelte_init_ops = true;\ninit_operations();\n',
+      "utf8",
+    );
+    await mkdir(join(svelteDir, "src/internal/server"), { recursive: true });
+    await writeFile(
+      join(svelteDir, "src/internal/server/init-operations.js"),
+      "// Server no-op: must NOT be selected in browser preview frames.\n",
+      "utf8",
+    );
+
+    await initWorkspace(join(root, "diatomic"));
+    const preview = await startPreview({ root: join(root, "diatomic"), port: 0 });
+    try {
+      const page = await fetchText(preview.url);
+      const origin = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\//.exec(page.body)?.[1];
+      expect(origin).toBeTruthy();
+      const entry = await fetchText(`${origin}/@diatomic/entry/auth`);
+      expect(entry.status).toBe(200);
+      // Both side-effect-only imports must be preserved in the frame entry module.
+      expect(entry.body).toMatch(/init-operations/);
+      expect(entry.body).toMatch(/disclose-version/);
+      // Fetch the pre-bundled init-operations chunk and confirm it resolved to the browser
+      // implementation (running init_operations), NOT the empty server no-op.
+      const initMatch = /import\s+["']([^"']*init-operations[^"']*)["']/.exec(entry.body);
+      expect(initMatch?.[1]).toBeTruthy();
+      const initChunk = await fetchText(`${origin}${initMatch?.[1]}`);
+      expect(initChunk.status).toBe(200);
+      expect(initChunk.body).toContain("__diatomic_svelte_init_ops");
+      expect(initChunk.body).toContain("init_operations");
+    } finally {
+      await preview.close();
+    }
+  });
 });
