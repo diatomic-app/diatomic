@@ -4,4 +4,4 @@
 "@diatomic-app/cli": patch
 ---
 
-Fix the preview header Light / Dark toggle so component and page frames switch themes in both directions across class-based (`.dark`/`.light`), attribute-based (`data-theme`, `data-mode`, `data-color-scheme`, `data-bs-theme`, `data-mantine-color-scheme`), and `color-scheme` themes, re-asserting against app theme scripts and syncing on iframe load.
+Move the Light / Dark and Desktop / Tablet / Mobile preview toggles into the right-hand audit panel as per-frame controls for both pages and components (defaulting each frame's theme to the top-bar interface theme unless overridden), and fix frame Light / Dark theme switching across class-based (`.dark`/`.light`), attribute-based (`data-theme`, `data-mode`, `data-color-scheme`, `data-bs-theme`, `data-mantine-color-scheme`), and `color-scheme` themes.

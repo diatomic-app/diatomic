@@ -16,24 +16,45 @@ export const DEVICES = {
   tablet: { width: 768, height: 1024 },
   mobile: { width: 390, height: 844 },
 } as const;
+export type DeviceName = keyof typeof DEVICES;
 let device: Size = BROWSER;
+let deviceName: DeviceName = "desktop";
 
-/** Show pages at this window size: the canvas's device toggle. */
-export function setDevice(size: Size): void {
+/** Show a page or component at this viewport size: the frame's device toggle. */
+export function setDevice(size: Size, name?: DeviceName): void {
   device = { width: size.width, height: size.height };
-  const style = document.documentElement.style;
-  style.setProperty("--dt-page-w", `${device.width}px`);
-  style.setProperty("--dt-page-h", `${device.height}px`);
+  if (name && name in DEVICES) {
+    deviceName = name;
+  } else {
+    deviceName =
+      size.width <= DEVICES.mobile.width
+        ? "mobile"
+        : size.width <= DEVICES.tablet.width
+          ? "tablet"
+          : "desktop";
+  }
+  resetStableHeight();
+  if (typeof document === "undefined" || !document.documentElement) return;
+  const root = document.documentElement;
+  root.dataset.device = deviceName;
+  root.style.setProperty("--dt-page-w", `${device.width}px`);
+  root.style.setProperty("--dt-page-h", `${device.height}px`);
+}
+
+/** The frame's current viewport preset, as reported to the canvas. */
+export function currentDevice(): DeviceName {
+  return deviceName;
 }
 /**
  * Light or dark, as the canvas chose. Theme code that asks matchMedia for prefers-color-scheme
  * (a "system" theme) is told the chosen mode, and themes switched by classes (Tailwind, shadcn,
  * next-themes), data attributes (`data-theme`, `data-mode`, `data-color-scheme`, etc.) or CSS
  * `color-scheme` are updated in both directions — and re-asserted if the app's own theme code
- * changes them back. The last mode is kept, so the next frame starts in it before the canvas
+ * changes them back. The last mode is kept per frame, so a reload starts in it before the canvas
  * says so.
  */
-const MODE_KEY = "dt-frame-mode";
+const MODE_KEY =
+  typeof location !== "undefined" ? `dt-frame-mode:${location.pathname}` : "dt-frame-mode";
 const THEME_ATTRS = ["data-theme", "data-mode", "data-color-scheme"] as const;
 const OPTIONAL_THEME_ATTRS = ["data-bs-theme", "data-mantine-color-scheme"] as const;
 const MODE_WATCH_ATTRS = ["class", "style", ...THEME_ATTRS, ...OPTIONAL_THEME_ATTRS];
@@ -423,16 +444,24 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     // content, and any menu or dialog it opened.
     const page = Boolean(root.querySelector(".dt-page"));
     const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const measured = page
+      ? device
+      : stableSize(contentSize(grid, overlaysIn(root), viewport), viewport);
+    const reported =
+      !page && deviceName !== "desktop"
+        ? { width: device.width, height: measured.height }
+        : measured;
     parent.postMessage(
       {
         type: "diatomic:frame",
         // The content's own size: the page's would include the frame's current size.
-        ...(page ? device : stableSize(contentSize(grid, overlaysIn(root), viewport), viewport)),
+        ...reported,
         // The person made this change, so the canvas keeps the frame in view.
         interactive: interactedRecently(),
         findings: [...new Set(findings)],
         errors,
         mode: currentMode(),
+        device: currentDevice(),
       },
       "*",
     );
@@ -474,11 +503,16 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   // Colours that animate (a mode switch, a hover) are checked once they settle.
   document.addEventListener("transitionend", later);
   modeHooks.add(later);
-  // The canvas's device toggle: pages take the new window size and report it.
+  // The frame's viewport toggle: pages and components take the chosen width and re-measure.
   window.addEventListener("message", (e) => {
-    const msg = e.data as { type?: string; width?: number; height?: number } | null;
+    const msg = e.data as {
+      type?: string;
+      device?: DeviceName;
+      width?: number;
+      height?: number;
+    } | null;
     if (msg?.type !== "diatomic:device" || !msg.width || !msg.height) return;
-    setDevice({ width: msg.width, height: msg.height });
+    setDevice({ width: msg.width, height: msg.height }, msg.device);
     later();
   });
   new ResizeObserver(later).observe(root);
