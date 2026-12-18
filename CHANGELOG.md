@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
+### Added
+
+- Brand guidelines engine (`studyBrandSource`, `inferBrand`, `saveBrand`, `loadBrand`, `renderBrandMarkdown`, `checkBrandCompliance`) supporting local Markdown/HTML/text/PDF files, raw text, and public web or PDF URLs (with pure-Node `FlateDecode` PDF text extraction and HTML `<style>`/`<meta>` brand hint parsing), saving both `diatomic/brand.json` and `diatomic/brand.md` with explicit `document`, `inferred`, and `recommended` source labels (ALL-153).
+- MCP tools `brand_get`, `brand_study`, `brand_infer`, and `brand_write`, plus the `diatomic-brand-guidelines` harness skill installed by `diatomic setup claude` to enforce consistent brand guideline workflows.
+- Dedicated styled Brand page (`/brand`, toggled via `Canvas | Brand` in the preview header) housing Colour, Typography, Shape & Spacing, and Motion controls alongside live Brand Guidelines cards with source filters and side-by-side `Do` / `Don't` examples; the default right sidemenu now shows a compact Brand link card, Comments, and Layout.
+
+### Fixed
+
+- Input-click component resize bug in live preview frames: added width feedback-loop detection in `stableSize`, restricted `contentSize` anchored-overlay margins to overlays protruding outside the grid, skipped `noteInteraction()` on plain text-input clicks and keystrokes, removed the `+2px` width ratchet on non-page component frames, and prevented spec input clicks from zooming/refitting the canvas.
+- Svelte 5.61+ `invalid_bundler_config` preview crash: added `"browser"` to Vite `resolve.conditions`, preserved side-effect-only Svelte runtime modules (`svelte/internal/init-operations`, `svelte/internal/disclose-version`) in `optimizeDeps`, and explicitly pre-bundled and imported them from the target project's `svelte` exports.
+- Live preview resilience: skipped `@types/*` `tsconfig.json` path overrides (such as `"react": ["./node_modules/@types/react"]`) and made global CSS imports non-fatal in `loadAndMount`.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added
