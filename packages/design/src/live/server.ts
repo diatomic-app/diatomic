@@ -304,6 +304,10 @@ export async function startLiveServer(options: {
       ],
       define: extras.define,
       resolve: {
+        // Always include "browser" so packages with browser-specific entrypoints (such as
+        // svelte/internal/init-operations in Svelte 5.61+) resolve to their client implementation
+        // rather than falling back to the server no-op "default" export.
+        conditions: ["browser", "module", "development", "import", "default"],
         // One copy of each framework, even when a library brings its own.
         dedupe: adapters.flatMap((a) => a.dedupe ?? []),
         alias: [
@@ -318,9 +322,21 @@ export async function startLiveServer(options: {
         // bundle again, and frames already open would keep the old copy of React next to a new
         // one ("Cannot read properties of null (reading 'useContext')").
         entries: first.components.flatMap((c) => [c.file, ...(c.stories ? [c.stories] : [])]),
-        include: adapters
-          .flatMap((a) => a.optimize)
-          .filter((p) => installed(project, p.split("/")[0] as string)),
+        include: [
+          ...adapters.flatMap((a) => [...a.optimize, ...(a.optimizeFor?.(info) ?? [])]),
+        ].filter((p) => installed(project, p.split("/")[0] as string)),
+        rolldownOptions: {
+          // Preserve side-effect-only Svelte runtime modules (init-operations, disclose-version)
+          // so DOM operations are always initialized before mount().
+          treeshake: {
+            moduleSideEffects: (id: string) =>
+              /[\\/]svelte[\\/]src[\\/]internal[\\/](?:init-operations|disclose-version)(?:\.js)?$/.test(
+                id,
+              )
+                ? true
+                : undefined,
+          },
+        },
       },
       server: {
         middlewareMode: true,

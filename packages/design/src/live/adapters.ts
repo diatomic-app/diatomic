@@ -3,7 +3,7 @@
  * the entry module that mounts one. The framework-neutral part of a frame is frame-core.ts.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Alias, Plugin } from "vite";
@@ -49,11 +49,24 @@ export interface LiveAdapter {
   aliases?(project: ProjectInfo): Alias[];
   /** Packages to pre-bundle, so CommonJS packages load as ES modules in the browser. */
   optimize: readonly string[];
+  /** Extra project-dependent packages/subpaths to pre-bundle (e.g. Svelte 5.61+ init-operations). */
+  optimizeFor?(project: ProjectInfo): string[];
   /** The frame's entry module. */
   entry(ctx: EntryContext): string;
 }
 
 const j = JSON.stringify;
+
+/** Read the target project's own svelte/package.json exports map (for Svelte 5.61+ subpaths). */
+function svelteExports(projectRoot: string): Record<string, unknown> {
+  try {
+    const pkgPath = createRequire(join(projectRoot, "package.json")).resolve("svelte/package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { exports?: Record<string, unknown> };
+    return pkg.exports ?? {};
+  } catch {
+    return {};
+  }
+}
 
 /** Load the target and mount it, or show why it can't load. Shared by every adapter. */
 function loadAndMount(ctx: EntryContext, mount: string): string {
@@ -200,15 +213,36 @@ export const LIVE_ADAPTERS: Partial<Record<Framework, LiveAdapter>> = {
       // The project's svelte.config.js is for SvelteKit's whole app (adapters): not loaded.
       return svelte({ configFile: false, preprocess: vitePreprocess() });
     },
-    // The Svelte plugin sets up Svelte's own pre-bundling.
+    dedupe: ["svelte"],
+    // The Svelte plugin sets up Svelte's own pre-bundling, but reads Diatomic's installed
+    // svelte/package.json rather than the project's. Include Svelte 5.61+ side-effect subpaths
+    // from the project's own Svelte so they share the pre-bundled operations.js module state.
     optimize: [],
+    optimizeFor(project) {
+      const exportsMap = svelteExports(project.root);
+      return ["svelte/internal/init-operations", "svelte/internal/disclose-version"].filter(
+        (sub) => `./${sub.slice("svelte/".length)}` in exportsMap,
+      );
+    },
     aliases(project) {
       return project.deps.has("@sveltejs/kit")
         ? [{ find: /^\$lib/, replacement: join(project.root, "src", "lib") }]
         : [];
     },
     entry(ctx) {
+      const exportsMap = svelteExports(ctx.project.root);
+      const sideEffects: string[] = [];
+      // Svelte 5.61+ initializes DOM getters via svelte/internal/init-operations; importing it
+      // explicitly ensures init_operations() runs before mount() even when compiled with an
+      // older Svelte 5.x compiler.
+      if ("./internal/init-operations" in exportsMap) {
+        sideEffects.push('import "svelte/internal/init-operations";');
+      }
+      if ("./internal/disclose-version" in exportsMap) {
+        sideEffects.push('import "svelte/internal/disclose-version";');
+      }
       return [
+        ...sideEffects,
         'import * as Svelte from "svelte";',
         `import { mountSvelte } from ${j(ctx.module("runtime-svelte"))};`,
         loadAndMount(ctx, "((config) => mountSvelte(Svelte, config))"),
