@@ -4,9 +4,21 @@
  * Import "@diatomic-app/cli/mcp-core".
  */
 
-import { type AgentTool, validateArguments } from "@diatomic-app/agent/design-tools";
+import {
+  type AgentTool,
+  COMPONENT_VIEW_URI,
+  validateArguments,
+} from "@diatomic-app/agent/design-tools";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  McpError,
+  ReadResourceRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import { COMPONENT_VIEW_HTML, MCP_APP_MIME_TYPE } from "./component-view.js";
 
 export interface DiatomicMcpOptions {
   tools: readonly AgentTool[];
@@ -16,6 +28,20 @@ export interface DiatomicMcpOptions {
   /** Instructions for the client's model. Default: the local server's, about the live preview. */
   instructions?: string;
 }
+
+/** MCP App views, by URI. A tool names its view in uiResource. */
+const VIEWS = [
+  {
+    uri: COMPONENT_VIEW_URI,
+    name: "component-view",
+    title: "Component preview",
+    description: "Shows a rendered component in every variant and state, with its findings",
+    html: COMPONENT_VIEW_HTML,
+  },
+];
+
+// No csp domains: the view loads nothing, so the host can block all network access.
+const VIEW_META = { ui: { prefersBorder: true, availableDisplayModes: ["inline"] } };
 
 /**
  * An MCP server that offers Diatomic tools to any MCP client, such as Claude Code. Each tool's
@@ -34,7 +60,7 @@ export function createDiatomicMcpServer({
   const server = new Server(
     { name: "diatomic", title: "Diatomic", version, websiteUrl: "https://diatomic.app" },
     {
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, resources: {} },
       instructions,
     },
   );
@@ -46,8 +72,35 @@ export function createDiatomicMcpServer({
       description: tool.description,
       inputSchema: { ...tool.parameters, type: "object" as const },
       annotations: { title: tool.label, ...tool.annotations },
+      // The flat key is the older form, which some clients still read.
+      ...(tool.uiResource
+        ? {
+            _meta: {
+              ui: { resourceUri: tool.uiResource },
+              "ui/resourceUri": tool.uiResource,
+            },
+          }
+        : {}),
     })),
   }));
+
+  const views = VIEWS.filter((v) => tools.some((t) => t.uiResource === v.uri));
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: views.map(({ html: _html, ...view }) => ({
+      ...view,
+      mimeType: MCP_APP_MIME_TYPE,
+      _meta: VIEW_META,
+    })),
+  }));
+
+  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    const view = views.find((v) => v.uri === request.params.uri);
+    if (!view)
+      throw new McpError(ErrorCode.InvalidParams, `Unknown resource ${request.params.uri}`);
+    return {
+      contents: [{ uri: view.uri, mimeType: MCP_APP_MIME_TYPE, text: view.html, _meta: VIEW_META }],
+    };
+  });
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const tool = tools.find((t) => t.name === request.params.name);

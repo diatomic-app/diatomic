@@ -124,6 +124,8 @@ export interface AgentTool<TArgs = Record<string, unknown>, TDetails = unknown> 
   description: string;
   parameters: JsonSchema;
   annotations: ToolAnnotations;
+  /** URI of the MCP App view that shows this tool's result, in clients that support one. */
+  uiResource?: string;
   /** Run this tool alone, never in parallel with other calls from the same message. */
   executionMode?: "parallel" | "sequential";
   execute(

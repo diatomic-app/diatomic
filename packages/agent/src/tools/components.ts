@@ -9,7 +9,6 @@ import {
   describeContext,
   describeDataNeeds,
   describeScan,
-  exportComponentCss,
   importProject,
   inferBrand,
   inferDataNeeds,
@@ -111,14 +110,10 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
     previewLine: (slug) => previewLine(options, slug),
     ...(options.workspace
       ? {
-          extraFiles: async (tokens) => {
-            const ws = await loadWorkspace(options.workspace as string);
-            return {
-              "components.css": ws.components
-                .flatMap((c) => (c.spec ? [exportComponentCss(c.spec, tokens)] : []))
-                .join("\n\n"),
-            };
-          },
+          savedSpecs: async () =>
+            (await loadWorkspace(options.workspace as string)).components.flatMap((c) =>
+              c.spec ? [c.spec] : [],
+            ),
         }
       : {}),
   }) as AgentTool<never>[];

@@ -9,7 +9,7 @@ import { createSpecTools } from "./tools/spec-tools.js";
 import type { AgentTool } from "./types.js";
 
 export { createDesignScaleTool } from "./tools/design-scale.js";
-export { createSpecTools, type SpecToolContext } from "./tools/spec-tools.js";
+export { COMPONENT_VIEW_URI, createSpecTools, type SpecToolContext } from "./tools/spec-tools.js";
 export type { AgentTool, ToolResult } from "./types.js";
 export { validateArguments } from "./validate.js";
 

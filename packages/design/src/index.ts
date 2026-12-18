@@ -44,6 +44,7 @@ export {
   saveExamples,
 } from "./examples.js";
 export { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
+export { exportReact, reactName } from "./export-react.js";
 export {
   ADAPTERS,
   detectFrameworks,
