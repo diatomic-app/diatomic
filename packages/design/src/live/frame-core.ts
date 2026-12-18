@@ -27,41 +27,127 @@ export function setDevice(size: Size): void {
 }
 /**
  * Light or dark, as the canvas chose. Theme code that asks matchMedia for prefers-color-scheme
- * (a "system" theme) is told the chosen mode, and for themes switched by a class (Tailwind's and
- * shadcn's `.dark`) the root gets `dark`, and gets it back if the app's own theme code takes it
- * away. The last mode is kept, so the next frame starts in it before the canvas says so.
+ * (a "system" theme) is told the chosen mode, and themes switched by classes (Tailwind, shadcn,
+ * next-themes), data attributes (`data-theme`, `data-mode`, `data-color-scheme`, etc.) or CSS
+ * `color-scheme` are updated in both directions — and re-asserted if the app's own theme code
+ * changes them back. The last mode is kept, so the next frame starts in it before the canvas
+ * says so.
  */
 const MODE_KEY = "dt-frame-mode";
+const THEME_ATTRS = ["data-theme", "data-mode", "data-color-scheme"] as const;
+const OPTIONAL_THEME_ATTRS = ["data-bs-theme", "data-mantine-color-scheme"] as const;
+const MODE_WATCH_ATTRS = ["class", "style", ...THEME_ATTRS, ...OPTIONAL_THEME_ATTRS];
 let dark = false;
+let applyingMode = false;
 const schemeListeners = new Set<(e: { matches: boolean; media: string }) => void>();
-let addedDark = false;
+const modeHooks = new Set<() => void>();
+
+export interface ThemeTarget {
+  style: { colorScheme: string };
+  classList: {
+    contains(name: string): boolean;
+    add(name: string): void;
+    remove(name: string): void;
+  };
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+}
+
+export interface ThemeBodyTarget {
+  classList: {
+    contains(name: string): boolean;
+    add(name: string): void;
+    remove(name: string): void;
+  };
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+}
+
+/**
+ * Apply light or dark mode to a document root (and optional body). Idempotent: only writes
+ * attributes/classes/styles that actually differ, so observing mutations won't loop.
+ */
+export function applyThemeMode(
+  mode: "light" | "dark",
+  root: ThemeTarget,
+  body?: ThemeBodyTarget | null,
+): boolean {
+  const opposite = mode === "dark" ? "light" : "dark";
+  let changed = false;
+
+  if (root.style.colorScheme !== mode) {
+    root.style.colorScheme = mode;
+    changed = true;
+  }
+
+  if (root.classList.contains(opposite)) {
+    root.classList.remove(opposite);
+    changed = true;
+  }
+  if (!root.classList.contains(mode)) {
+    root.classList.add(mode);
+    changed = true;
+  }
+
+  for (const attr of THEME_ATTRS) {
+    const cur = root.getAttribute(attr);
+    // Preserve custom named themes (e.g. data-theme="corporate"); only control empty or light/dark.
+    if (cur === null || cur === "" || cur === "light" || cur === "dark") {
+      if (cur !== mode) {
+        root.setAttribute(attr, mode);
+        changed = true;
+      }
+    }
+  }
+
+  for (const attr of OPTIONAL_THEME_ATTRS) {
+    if (root.getAttribute(attr) === opposite) {
+      root.setAttribute(attr, mode);
+      changed = true;
+    }
+  }
+
+  if (body) {
+    if (body.classList.contains(opposite)) {
+      body.classList.remove(opposite);
+      body.classList.add(mode);
+      changed = true;
+    }
+    for (const attr of [...THEME_ATTRS, ...OPTIONAL_THEME_ATTRS]) {
+      if (body.getAttribute(attr) === opposite) {
+        body.setAttribute(attr, mode);
+        changed = true;
+      }
+    }
+  }
+
+  return changed;
+}
 
 function applyMode(): void {
-  const root = document.documentElement;
-  if (dark) {
-    root.style.colorScheme = "dark";
-    if (!root.classList.contains("dark")) {
-      root.classList.add("dark");
-      addedDark = true;
-    }
-    root.classList.remove("light");
-  } else if (addedDark) {
-    root.style.colorScheme = "";
-    root.classList.remove("dark");
-    addedDark = false;
+  if (typeof document === "undefined" || !document.documentElement || applyingMode) return;
+  applyingMode = true;
+  try {
+    applyThemeMode(dark ? "dark" : "light", document.documentElement, document.body);
+  } finally {
+    applyingMode = false;
   }
 }
 
 /** Show the frame in dark or light mode: the canvas's Light / Dark toggle. */
 export function setMode(mode: "light" | "dark"): void {
-  if ((mode === "dark") === dark) return;
-  dark = mode === "dark";
+  const next = mode === "dark";
+  const changed = next !== dark;
+  dark = next;
   try {
     localStorage.setItem(MODE_KEY, mode);
   } catch {}
   applyMode();
-  for (const listener of schemeListeners)
-    listener({ matches: dark, media: "(prefers-color-scheme: dark)" });
+  if (changed) {
+    for (const listener of schemeListeners)
+      listener({ matches: dark, media: "(prefers-color-scheme: dark)" });
+  }
+  for (const hook of modeHooks) hook();
 }
 
 function followMode(): void {
@@ -104,9 +190,29 @@ function followMode(): void {
       return list as unknown as MediaQueryList;
     };
   applyMode();
-  new MutationObserver(() => {
-    if (dark && !document.documentElement.classList.contains("dark")) applyMode();
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  const reassert = () => {
+    if (!applyingMode) applyMode();
+  };
+  new MutationObserver(reassert).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: MODE_WATCH_ATTRS,
+  });
+  if (document.body) {
+    new MutationObserver(reassert).observe(document.body, {
+      attributes: true,
+      attributeFilter: MODE_WATCH_ATTRS,
+    });
+  }
+  window.addEventListener("message", (e) => {
+    const msg = e.data as {
+      type?: string;
+      mode?: string;
+      contrast?: { text?: number; large?: number };
+    } | null;
+    if (msg?.type !== "diatomic:mode") return;
+    setMode(msg.mode === "dark" ? "dark" : "light");
+    setContrast(msg.contrast);
+  });
 }
 followMode();
 
@@ -367,19 +473,10 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   window.addEventListener("load", later);
   // Colours that animate (a mode switch, a hover) are checked once they settle.
   document.addEventListener("transitionend", later);
+  modeHooks.add(later);
   // The canvas's device toggle: pages take the new window size and report it.
   window.addEventListener("message", (e) => {
     const msg = e.data as { type?: string; width?: number; height?: number } | null;
-    if (msg?.type === "diatomic:mode") {
-      const { mode, contrast } = msg as {
-        mode?: string;
-        contrast?: { text?: number; large?: number };
-      };
-      setMode(mode === "dark" ? "dark" : "light");
-      setContrast(contrast);
-      later();
-      return;
-    }
     if (msg?.type !== "diatomic:device" || !msg.width || !msg.height) return;
     setDevice({ width: msg.width, height: msg.height });
     later();
