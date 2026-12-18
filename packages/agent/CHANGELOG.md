@@ -1,5 +1,18 @@
 # @diatomic-app/agent
 
+## 0.11.0
+
+### Minor Changes
+
+- 3a2d310: Support multiple model providers in `diatomic login`, `~/.config/diatomic/config.json`, and `diatomic` chat: Claude (Anthropic), OpenRouter, OpenAI, Google Gemini, and custom OpenAI-compatible endpoints via a new streaming `OpenAICompatibleProvider` (ALL-176).
+
+### Patch Changes
+
+- f0d1b47: Security hardening across the hosted Cloudflare MCP Worker, MCP App view, brand URL fetcher, and local preview server: enforce request body size limits, POST-only `/mcp`, security headers, and CPU limits on Cloudflare Workers; add a strict CSP meta tag and surface color validation to the MCP App view; block SSRF to private/loopback/metadata IPs with redirect validation, timeouts, and download size caps in `studyBrandSource`; and enforce `Sec-Fetch-Site` + `X-Content-Type-Options: nosniff` in the preview server.
+- Updated dependencies [3a2d310]
+- Updated dependencies [f0d1b47]
+  - @diatomic-app/design@0.11.0
+
 ## 0.10.0
 
 ### Minor Changes
