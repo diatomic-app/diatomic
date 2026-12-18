@@ -66,6 +66,7 @@ function humanize(name: string): string {
 const FRAME_STYLE = `html,body:not(.dt-page-body){margin:0}
 .dt-page-alone .dt-page{padding:24px;box-sizing:border-box}
 .dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
+html[data-device="tablet"] .dt-grid,html[data-device="mobile"] .dt-grid{width:100%;max-width:100%}
 .dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
 .dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
 .dt-page{width:var(--dt-page-w,1280px);min-height:var(--dt-page-h,800px)}

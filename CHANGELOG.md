@@ -17,7 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - Generated colors pass the accessibility checks for any brand color. Some, such as `#4f46e5`, gave buttons a focus fill under 3:1, or focus and hover text under 4.5:1. Where no fill stands out from both the button and the page, the button shows a focus ring (ALL-140).
 - Badges and pill buttons draw as pills in the all-states view, as they export, instead of ovals, and an input's error message no longer shows escaped characters (ALL-140).
-- Preview Light / Dark toggle actively switches component and page frames in both directions across class-based (`.dark`/`.light`), attribute-based (`data-theme`, `data-mode`, `data-color-scheme`, `data-bs-theme`, `data-mantine-color-scheme`), and CSS `color-scheme` themes without getting stuck in dark mode, re-asserts via `MutationObserver` against app theme scripts, and syncs immediately when live iframes load.
+- Preview Light / Dark and Desktop / Tablet / Mobile controls now live in the right-hand audit panel per frame (for both pages and components), with the top-bar interface theme setting the default per-frame theme unless overridden; Light / Dark actively switches class-based (`.dark`/`.light`), attribute-based (`data-theme`, `data-mode`, `data-color-scheme`, `data-bs-theme`, `data-mantine-color-scheme`), and CSS `color-scheme` themes in both directions without getting stuck, re-asserts via `MutationObserver`, and syncs on iframe load.
 
 ## [0.9.0] - 2026-12-18
 
