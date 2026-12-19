@@ -42,6 +42,8 @@ describe("parseArgs", () => {
   it("parses login, logout and mcp --http", () => {
     expect(parseArgs(["login"], {}).command).toBe("login");
     expect(parseArgs(["logout"], {}).command).toBe("logout");
+    expect(parseArgs(["status"], {}).command).toBe("status");
+    expect(parseArgs(["doctor", "--fix"], {})).toMatchObject({ command: "doctor", fix: true });
     expect(parseArgs(["mcp", "--http", "--port", "8080", "--host", "0.0.0.0"], {})).toMatchObject({
       command: "mcp",
       http: true,

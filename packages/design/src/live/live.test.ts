@@ -363,6 +363,48 @@ describe("frame sizing", () => {
     });
   });
 
+  it("shifts the grid for left/top-overflowing dropdowns and sizes inner modals", async () => {
+    const { contentLayout } = await import("./frame-core.js");
+    const box = (left: number, top: number, width: number, height: number) => ({
+      left,
+      top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+    });
+    const el = () =>
+      ({
+        hasAttribute: () => false,
+        style: { top: "", transform: "" },
+      }) as unknown as Element;
+    const viewport = { width: 240, height: 120 };
+    // Right-aligned dropdown extending left of the grid (e.g. AccountPicker):
+    // grid is 0..188, dropdown is -156..164 (width 320, bottom 280).
+    const first = contentLayout(
+      box(0, 0, 188, 60),
+      [{ box: box(-156, 44, 320, 236), position: "absolute", el: el() }],
+      viewport,
+    );
+    expect(first).toEqual({ width: 352, height: 288, shiftX: 164, shiftY: 0 });
+    // After applying shiftX=164 to the root, grid moves to 164..352 and dropdown to 8..328.
+    // The computed layout must stay identical (zero oscillation).
+    const afterShift = contentLayout(
+      box(164, 0, 188, 60),
+      [{ box: box(8, 44, 320, 236), position: "absolute", el: el() }],
+      { width: 352, height: 288 },
+    );
+    expect(afterShift).toEqual(first);
+    // Inner modal panel inside a fixed inset-0 backdrop:
+    expect(
+      contentLayout(
+        box(0, 0, 200, 40),
+        [{ box: box(10, 10, 440, 320), position: "modal", el: el() }],
+        viewport,
+      ),
+    ).toEqual({ width: 504, height: 384, shiftX: 0, shiftY: 0 });
+  });
+
   it("stops a width feedback loop when a full-width component grows with the viewport", async () => {
     const { resetStableHeight, stableSize } = await import("./frame-core.js");
     resetStableHeight();

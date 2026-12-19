@@ -98,10 +98,11 @@ describe("canvas page", () => {
     expect(connectedHtml).toContain('"agent":{"connected":true,"busy":false}');
   });
 
-  it("closes the side menu on focus and avoids title/panel overlap", async () => {
+  it("keeps the side menu displayed on focus and avoids title/panel overlap", async () => {
     const html = renderGallery(await loadWorkspace(await workspace()));
     expect(html).toContain("function focusFrame(slug)");
-    expect(html).toContain('if (panels.side) setPanel("side", false)');
+    expect(html).not.toContain('if (panels.side) setPanel("side", false)');
+    expect(html).toContain("if (!awaitingSize) fit([f], 1, true)");
     expect(html).toContain("layout.frames[lastDragged] = pos(drag.frame)");
     expect(html).toContain("x0 < b.x + b.w + 24");
     expect(html).toContain(
