@@ -177,13 +177,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
-  function fit(list, maxZ) {
+  function fit(list, maxZ, smooth) {
     const b = bounds(list);
     const r = canvas.getBoundingClientRect();
     const pad = 64;
     const z = Math.min(maxZ || 1, Math.max(MIN_Z, Math.min((r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h)));
-    view = { z: z, x: (r.width - b.w * z) / 2 - b.x * z, y: (r.height - b.h * z) / 2 - b.y * z };
-    apply();
+    const next = { z: z, x: (r.width - b.w * z) / 2 - b.x * z, y: (r.height - b.h * z) / 2 - b.y * z };
+    if (smooth) glide(next);
+    else { view = next; apply(); }
   }
 
   function zoomAt(factor, cx, cy) {
@@ -212,13 +213,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (li) li.classList.toggle("current", on);
     }
     const f = allFrames().find((x) => x.dataset.slug === selected);
-    focusAfterResize = focus && f && f.classList.contains("app") && !liveSized.has(selected) ? selected : "";
-    if (focus && f) { autoFit = false; fit([f], 1); }
+    const awaitingSize = !!(focus && f && f.classList.contains("app") && !liveSized.has(selected));
+    focusAfterResize = awaitingSize ? selected : "";
+    if (focus && f) {
+      autoFit = false;
+      if (!awaitingSize) fit([f], 1, true);
+    }
     updateStepper();
     renderInspector();
   }
   function focusFrame(slug) {
-    if (panels.side) setPanel("side", false);
     select(slug, true);
   }
 
@@ -276,7 +280,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     } else if (frame) {
       if (typing(e.target)) {
         if (selected !== frame.dataset.slug) select(frame.dataset.slug);
-      } else if (panels.side || selected !== frame.dataset.slug) {
+      } else if (selected !== frame.dataset.slug) {
         focusFrame(frame.dataset.slug);
       }
       return;
@@ -304,7 +308,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         lastDragged = drag.frame.dataset.slug;
         layout.frames[lastDragged] = pos(drag.frame);
         save();
-      } else if (panels.side || !drag.wasSelected) {
+      } else if (!drag.wasSelected) {
         focusFrame(drag.frame.dataset.slug);
       }
     }
@@ -1221,7 +1225,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         else if (focusAfterResize) {
           const target = frames().find((x) => x.dataset.slug === focusAfterResize);
           focusAfterResize = "";
-          if (target) fit([target], 1);
+          if (target) fit([target], 1, true);
         } else if (keepSlug) keepInView(keepSlug);
         keepSlug = "";
       });

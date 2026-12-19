@@ -8,6 +8,7 @@ import { doctor } from "./commands/doctor.js";
 import { mcp } from "./commands/mcp.js";
 import { importCommand, preview } from "./commands/preview.js";
 import { setup } from "./commands/setup.js";
+import { status } from "./commands/status.js";
 import { clearApiKey, configPath } from "./config.js";
 import { loginFlow } from "./login.js";
 
@@ -58,7 +59,21 @@ async function main(): Promise<number> {
     case "setup":
       return setup(cwd, options.agent, root);
     case "doctor":
-      return doctor(cwd, { port: options.previewPort, host: options.host });
+      return doctor(cwd, {
+        port: options.previewPort,
+        host: options.host,
+        fix: options.fix,
+        root,
+      });
+    case "status":
+      return status(cwd, root, {
+        port: options.previewPort,
+        host: options.host,
+        ...(options.provider ? { provider: options.provider } : {}),
+        model: options.model,
+        modelExplicit: options.modelExplicit,
+        ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+      });
     case "preview":
       return preview(options, cwd, root);
     default:

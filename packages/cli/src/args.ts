@@ -39,6 +39,8 @@ export interface CliOptions {
   cwd: string;
   yolo: boolean;
   allowOutsideCwd: boolean;
+  /** diatomic doctor --fix: apply safe automatic fixes. */
+  fix: boolean;
   help: boolean;
   /** --help-all: every command and option. */
   helpAll: boolean;
@@ -46,13 +48,14 @@ export interface CliOptions {
 }
 
 export type Command =
-  "chat" | "mcp" | "preview" | "import" | "setup" | "doctor" | "login" | "logout";
+  "chat" | "mcp" | "preview" | "import" | "setup" | "doctor" | "status" | "login" | "logout";
 const COMMANDS: readonly Command[] = [
   "mcp",
   "preview",
   "import",
   "setup",
   "doctor",
+  "status",
   "login",
   "logout",
 ];
@@ -65,7 +68,7 @@ export const HELP = `diatomic: design with an agent, previewed live in your brow
   diatomic "<prompt>"   Run one prompt and exit
   diatomic preview [file]  Open the live preview, on that component or page
   diatomic setup        Use Diatomic from Claude Code, Codex, OpenCode, Gemini CLI or Pi here
-  diatomic doctor       Check this project can render in the preview
+  diatomic doctor [--fix]  Check this project and apply automatic fixes
   diatomic mcp          Serve Diatomic to Claude Code, Codex or another MCP client
   diatomic login        Save an API key (Claude, OpenRouter, OpenAI, Gemini, or custom)
 
@@ -79,12 +82,14 @@ All options: diatomic --help-all`;
 export const HELP_ALL = `${HELP.slice(0, HELP.indexOf("\n\nAll options"))}
 
 More commands:
+  diatomic status       Show connected agent/model, configured coding agents, and what's loaded
   diatomic import       Pull the project's design tokens into diatomic/ again
   diatomic logout [provider]  Forget saved API key(s)
   diatomic mcp --http   Serve the design tools over Streamable HTTP at /mcp
                         (--port <n>, default 3333 or PORT; --host <addr>, default 127.0.0.1)
 
 More options:
+  --fix                 doctor: apply safe automatic fixes (init workspace, run setup)
   --provider <name>     claude | openrouter | openai | gemini | custom (or DIATOMIC_PROVIDER)
   --base-url <url>      OpenAI-compatible API base URL (or DIATOMIC_BASE_URL)
   -m, --model <id>      Model (default per provider, or DIATOMIC_MODEL)
@@ -131,6 +136,7 @@ export function parseArgs(
     cwd: process.cwd(),
     yolo: false,
     allowOutsideCwd: false,
+    fix: false,
     help: false,
     helpAll: false,
     version: false,
@@ -182,6 +188,9 @@ export function parseArgs(
         break;
       case "--allow-outside-cwd":
         options.allowOutsideCwd = true;
+        break;
+      case "--fix":
+        options.fix = true;
         break;
       case "--with-file-tools":
         options.withFileTools = true;

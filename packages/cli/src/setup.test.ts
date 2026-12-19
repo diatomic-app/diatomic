@@ -123,5 +123,46 @@ describe("diatomic doctor", () => {
     expect(text.some((t) => /^fail React isn't installed/.test(t))).toBe(true);
     expect(text).toContain("warn No frame wrapper (diatomic/preview.tsx)");
     expect(text).toContain("warn Not set up for a coding agent yet");
+    expect(
+      checks.some(
+        (c) => c.text === "No diatomic/ workspace yet" && typeof c.autoFix === "function",
+      ),
+    ).toBe(true);
+  });
+
+  it("auto-fixes a missing diatomic/ workspace when --fix is used", async () => {
+    const { existsSync } = await import("node:fs");
+    const { doctor } = await import("./commands/doctor.js");
+    const root = await project({
+      "package.json": JSON.stringify({ dependencies: { react: "19" } }),
+      "src/components/Button.tsx": "export function Button() { return <button /> }",
+    });
+    const ws = join(root, "diatomic");
+    expect(existsSync(ws)).toBe(false);
+    await doctor(root, { port: 0, host: "127.0.0.1", fix: true, root: ws });
+    expect(existsSync(ws)).toBe(true);
+  });
+});
+
+describe("diatomic status", () => {
+  it("reports connected provider, configured coding agents, and loaded workspace", async () => {
+    const { collectStatus } = await import("./commands/status.js");
+    const root = await project({
+      "package.json": JSON.stringify({ dependencies: { react: "19" } }),
+      "src/components/Button.tsx": "export function Button() { return <button /> }",
+      ".mcp.json": JSON.stringify({ mcpServers: { diatomic: { command: "diatomic" } } }),
+    });
+    const snap = await collectStatus(root, join(root, "diatomic"), {
+      port: 0,
+      host: "127.0.0.1",
+      configPath: join(root, "no-config.json"),
+      env: { OPENROUTER_API_KEY: "test-or-key" },
+    });
+    expect(snap.auth).toMatchObject({ provider: "openrouter", source: "env" });
+    expect(snap.codingAgents).toContain("Claude Code");
+    expect(snap.frameworks).toContain("React");
+    expect(snap.projectComponents).toBe(1);
+    expect(snap.workspaceInitialized).toBe(false);
+    expect(snap.preview.running).toBe(false);
   });
 });

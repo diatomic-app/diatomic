@@ -366,37 +366,69 @@ function anchored(el: Element, position: string, box: Box, viewport: Size): bool
   return style?.top !== "" || style?.transform !== "";
 }
 
+export interface ContentLayout extends Size {
+  shiftX: number;
+  shiftY: number;
+}
+
 /**
- * The size a component frame needs: its content, plus any overlay it opened. Menus, popovers
- * and dialogs are often drawn outside the content (in a portal on the body, or positioned
- * absolutely), so they don't make the content any bigger, and without this the frame would cut
- * them off.
+ * The size and offset a component frame needs: its content, plus any overlay it opened.
+ * Menus, popovers and dialogs are often drawn outside the content (in a portal on the body, or
+ * positioned absolutely), including to the left or above the trigger (e.g. right-aligned dropdowns).
+ * Shifting the root by `shiftX`/`shiftY` keeps left/top-extending overlays inside the frame while
+ * keeping `box.left - grid.left` invariant across reports so the frame never oscillates.
  */
+export function contentLayout(
+  grid: Box,
+  overlays: { box: Box; position: string; el: Element }[],
+  viewport: Size,
+): ContentLayout {
+  let shiftX = 0;
+  let shiftY = 0;
+  let rightExtent = grid.width;
+  let bottomExtent = grid.height;
+  let modalWidth = 0;
+  let modalHeight = 0;
+  for (const { box, position, el } of overlays) {
+    if (box.width < 1 || box.height < 1) continue;
+    // A backdrop is exactly the window's size, whatever that is, so it says nothing about the room
+    // the content needs. (A dialog bigger than the frame is not a backdrop.)
+    if (
+      position !== "modal" &&
+      Math.abs(box.width - viewport.width) <= 2 &&
+      Math.abs(box.height - viewport.height) <= 2
+    )
+      continue;
+    if (position !== "modal" && anchored(el, position, box, viewport)) {
+      // A little room past its edge, so its shadow and border aren't cut off — only when it
+      // actually extends outside the grid (not an icon or label positioned inside an input).
+      if (box.left < grid.left) shiftX = Math.max(shiftX, grid.left - box.left + ANCHORED_MARGIN);
+      if (box.top < grid.top) shiftY = Math.max(shiftY, grid.top - box.top + ANCHORED_MARGIN);
+      if (box.right > grid.right)
+        rightExtent = Math.max(rightExtent, box.right - grid.left + ANCHORED_MARGIN);
+      if (box.bottom > grid.bottom)
+        bottomExtent = Math.max(bottomExtent, box.bottom - grid.top + ANCHORED_MARGIN);
+    } else {
+      modalWidth = Math.max(modalWidth, box.width + OVERLAY_MARGIN * 2);
+      modalHeight = Math.max(modalHeight, box.height + OVERLAY_MARGIN * 2);
+    }
+  }
+  return {
+    width: Math.ceil(Math.max(shiftX + rightExtent, modalWidth)),
+    height: Math.ceil(Math.max(shiftY + bottomExtent, modalHeight)),
+    shiftX: Math.ceil(shiftX),
+    shiftY: Math.ceil(shiftY),
+  };
+}
+
+/** The size a component frame needs: its content, plus any overlay it opened. */
 export function contentSize(
   grid: Box,
   overlays: { box: Box; position: string; el: Element }[],
   viewport: Size,
 ): Size {
-  let width = grid.width;
-  let height = grid.height;
-  for (const { box, position, el } of overlays) {
-    if (box.width < 1 || box.height < 1) continue;
-    // A backdrop is exactly the window's size, whatever that is, so it says nothing about the room
-    // the content needs. (A dialog bigger than the frame is not a backdrop.)
-    if (Math.abs(box.width - viewport.width) <= 2 && Math.abs(box.height - viewport.height) <= 2)
-      continue;
-    if (anchored(el, position, box, viewport)) {
-      // A little room past its edge, so its shadow and border aren't cut off — only when it
-      // actually extends outside the grid (not an icon or label positioned inside an input).
-      if (box.right > grid.right) width = Math.max(width, box.right - grid.left + ANCHORED_MARGIN);
-      if (box.bottom > grid.bottom)
-        height = Math.max(height, box.bottom - grid.top + ANCHORED_MARGIN);
-    } else {
-      width = Math.max(width, box.width + OVERLAY_MARGIN * 2);
-      height = Math.max(height, box.height + OVERLAY_MARGIN * 2);
-    }
-  }
-  return { width: Math.ceil(width), height: Math.ceil(height) };
+  const { width, height } = contentLayout(grid, overlays, viewport);
+  return { width, height };
 }
 
 /** Whether an element sits inside an ancestor that clips its overflow. */
@@ -409,8 +441,28 @@ function clipped(el: Element): boolean {
   return false;
 }
 
+function isFullViewport(box: Box, viewport: Size): boolean {
+  return Math.abs(box.width - viewport.width) <= 2 && Math.abs(box.height - viewport.height) <= 2;
+}
+
+function modalBox(el: Element, rect: Box): Box {
+  const width = Math.max(rect.width, Math.min(el.scrollWidth || 0, 1200));
+  const height = Math.max(rect.height, Math.min(el.scrollHeight || 0, 900));
+  return {
+    top: rect.top,
+    left: rect.left,
+    width,
+    height,
+    right: rect.left + width,
+    bottom: rect.top + height,
+  };
+}
+
 /** Overlays shown in the frame right now: anything positioned out of the normal flow. */
-function overlaysIn(root: HTMLElement): { box: Box; position: string; el: Element }[] {
+function overlaysIn(
+  root: HTMLElement,
+  viewport: Size,
+): { box: Box; position: string; el: Element }[] {
   const found: { box: Box; position: string; el: Element }[] = [];
   const all = document.body.getElementsByTagName("*");
   // A component frame holds a handful of elements; stop early on a huge one rather than stall.
@@ -423,7 +475,29 @@ function overlaysIn(root: HTMLElement): { box: Box; position: string; el: Elemen
     // Inside something that clips it (a carousel, a scroll area), a bigger frame wouldn't show
     // it anyway.
     if (style.position === "absolute" && clipped(el)) continue;
-    found.push({ box: el.getBoundingClientRect(), position: style.position, el });
+    const rect = el.getBoundingClientRect();
+    // A full-viewport fixed wrapper (e.g. `fixed inset-0 flex items-center justify-center`) is
+    // a modal backdrop; measure its visible inner dialog children so modals aren't clipped.
+    if (style.position === "fixed" && isFullViewport(rect, viewport)) {
+      for (const child of Array.from(el.children)) {
+        if (child.tagName === "SCRIPT" || child.tagName === "STYLE") continue;
+        const cStyle = getComputedStyle(child);
+        if (cStyle.display === "none" || cStyle.visibility === "hidden") continue;
+        const cRect = child.getBoundingClientRect();
+        if (cRect.width < 1 || cRect.height < 1 || isFullViewport(cRect, viewport)) continue;
+        found.push({ box: modalBox(child, cRect), position: "modal", el: child });
+      }
+      continue;
+    }
+    const isDialog =
+      el.tagName === "DIALOG" ||
+      el.getAttribute("role") === "dialog" ||
+      el.getAttribute("role") === "alertdialog";
+    found.push({
+      box: isDialog ? modalBox(el, rect) : rect,
+      position: isDialog && style.position === "fixed" ? "modal" : style.position,
+      el,
+    });
   }
   return found;
 }
@@ -444,9 +518,15 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     // content, and any menu or dialog it opened.
     const page = Boolean(root.querySelector(".dt-page"));
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const measured = page
-      ? device
-      : stableSize(contentSize(grid, overlaysIn(root), viewport), viewport);
+    let measured: Size;
+    if (page) {
+      measured = device;
+    } else {
+      const layout = contentLayout(grid, overlaysIn(root, viewport), viewport);
+      root.style.paddingLeft = layout.shiftX > 0 ? `${layout.shiftX}px` : "";
+      root.style.paddingTop = layout.shiftY > 0 ? `${layout.shiftY}px` : "";
+      measured = stableSize({ width: layout.width, height: layout.height }, viewport);
+    }
     const reported =
       !page && deviceName !== "desktop"
         ? { width: device.width, height: measured.height }
@@ -487,7 +567,10 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     );
   };
   const interacted = (e: Event) => {
-    if (isTextField(e.target)) return;
+    if (isTextField(e.target)) {
+      if (e.type === "pointerdown") noteInteraction();
+      return;
+    }
     noteInteraction();
     later();
     window.setTimeout(later, 350);
