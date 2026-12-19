@@ -67,6 +67,7 @@ export {
 export { installed, PREVIEW_FILES, previewFile, unsupported } from "./live/build.js";
 export { projectViteExtras } from "./live/project-config.js";
 export {
+  type AgentChatMessage,
   type AgentPrompt,
   type AgentStatus,
   type PreviewOptions,

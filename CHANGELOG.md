@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Terminal chat working spinner (with elapsed timer on long turns), persistent prompt history (`~/.config/diatomic/history`, `0600`) wired into Up/Down arrow recall, and a `/history` command to list the current session's conversation turns.
+- Live chat transcript feed (`GET /api/chat` + SSE `chat` / `chat-history` events), animated working/typing indicator, and Up/Down prompt history recall in the preview right-hand agent panel.
+
+### Changed
+
+- Relaxed `looksLikeApiKey()` in `@diatomic-app/cli` from brittle provider prefix regexes to header-injection / whitespace / minimum-length validation so new key formats (such as Gemini `AQ.` keys) are accepted and validated by the provider API itself.
+
+### Fixed
+
+- Unwrapped JSON-array HTTP error bodies (such as Google Gemini's `[{"error":{"message":...}}]`) in `OpenAICompatibleProvider` so API errors display cleanly instead of raw JSON.
+
 ## [0.11.0] - 2026-12-18
 
 ### Added

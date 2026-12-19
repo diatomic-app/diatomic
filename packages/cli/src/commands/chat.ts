@@ -11,6 +11,7 @@ import {
 import { createApprover } from "../approval.js";
 import { type CliOptions, HELP } from "../args.js";
 import { loadConfig, resolveAuth } from "../config.js";
+import { appendHistory, loadHistory } from "../history.js";
 import { loginFlow } from "../login.js";
 import { createPreviewManager, workspaceExists } from "../preview.js";
 import { bold, cyan, dim, Renderer, red, summarizeArgs, usageLine } from "../render.js";
@@ -40,6 +41,18 @@ export async function chat(
   let closed = false;
   let runningPreviewPrompt = false;
   let rlRef: ReturnType<typeof createInterface> | undefined;
+  let msgSeq = 0;
+  const nextId = (prefix: string) => `${prefix}-${Date.now()}-${++msgSeq}`;
+  const pushUserMessage = (text: string) => {
+    preview.pushChat({
+      id: nextId("u"),
+      role: "user",
+      text,
+      status: "done",
+      createdAt: new Date().toISOString(),
+    });
+  };
+
   const preview = createPreviewManager({
     root,
     port: options.previewPort,
@@ -54,19 +67,29 @@ export async function chat(
           }),
           onPrompt: async ({ prompt }) => {
             if (!agent || closed) return;
+            pushUserMessage(prompt);
+            void appendHistory(prompt).catch(() => {});
             if (agent.isRunning) {
               agent.steer(prompt);
               process.stdout.write(dim("\n(from preview: steered the running agent)\n"));
               return;
             }
             runningPreviewPrompt = true;
-            preview.setAgentStatus({ connected: true, busy: true });
+            preview.setAgentStatus({ connected: true, busy: true, label: "Thinking…" });
             process.stdout.write(`\n${bold("›")} ${prompt}\n`);
             try {
               await agent.prompt(prompt);
               process.stdout.write(`${dim(usageLine(agent.messages))}\n`);
             } catch (error) {
-              process.stdout.write(`${red((error as Error).message)}\n`);
+              const msg = (error as Error).message;
+              preview.pushChat({
+                id: nextId("e"),
+                role: "assistant",
+                text: msg,
+                status: "error",
+                createdAt: new Date().toISOString(),
+              });
+              process.stdout.write(`${red(msg)}\n`);
             } finally {
               runningPreviewPrompt = false;
               preview.setAgentStatus({ connected: !closed, busy: false });
@@ -102,20 +125,93 @@ export async function chat(
           model: auth.model,
           ...(auth.apiKey ? { apiKey: auth.apiKey } : {}),
         });
-  // The preview lights up the frames the agent is changing, while it changes them.
+  // The preview lights up the frames the agent is changing and streams the live chat transcript.
   const running = new Map<string, { tool: string; args: unknown }>();
+  let assistantId = "";
+  let assistantText = "";
+  let assistantAt = "";
   const showActivity = (event: AgentEvent) => {
     if (event.type === "agent_start") {
-      preview.setAgentStatus({ connected: true, busy: true });
-    } else if (event.type === "agent_end") {
-      preview.setAgentStatus({ connected: !closed, busy: false });
+      preview.setAgentStatus({ connected: true, busy: true, label: "Thinking…" });
+    } else if (event.type === "turn_start") {
+      assistantId = "";
+      assistantText = "";
+      assistantAt = "";
+      preview.setAgentStatus({ connected: true, busy: true, label: "Thinking…" });
+    } else if (event.type === "message_update") {
+      if (event.event.type === "text_delta") {
+        if (!assistantId) {
+          assistantId = nextId("a");
+          assistantAt = new Date().toISOString();
+        }
+        assistantText += event.event.delta;
+        preview.setAgentStatus({ connected: true, busy: true, label: "Responding…" });
+        preview.pushChat({
+          id: assistantId,
+          role: "assistant",
+          text: assistantText,
+          status: "streaming",
+          createdAt: assistantAt,
+        });
+      } else if (event.event.type === "toolcall_start") {
+        preview.setAgentStatus({
+          connected: true,
+          busy: true,
+          label: `Preparing ${event.event.name}…`,
+        });
+      }
+    } else if (event.type === "message_end" && event.message.role === "assistant") {
+      const text = event.message.content
+        .filter((b): b is { type: "text"; text: string } => b.type === "text")
+        .map((b) => b.text)
+        .join("");
+      const isErr = event.message.stopReason === "error";
+      const finalText = isErr
+        ? (event.message.errorMessage ?? "Request failed")
+        : text || assistantText;
+      if (finalText || assistantId) {
+        preview.pushChat({
+          id: assistantId || nextId("a"),
+          role: "assistant",
+          text: finalText,
+          status: isErr ? "error" : "done",
+          createdAt: assistantAt || new Date().toISOString(),
+        });
+      }
+      assistantId = "";
+      assistantText = "";
     } else if (event.type === "tool_execution_start") {
       running.set(event.toolCallId, { tool: event.toolName, args: event.args });
       preview.activity({ tool: event.toolName, args: event.args, done: false });
+      preview.setAgentStatus({
+        connected: true,
+        busy: true,
+        label: `Running ${event.toolName}…`,
+      });
+      preview.pushChat({
+        id: event.toolCallId,
+        role: "tool",
+        tool: event.toolName,
+        text: summarizeArgs(event.args),
+        status: "streaming",
+        createdAt: new Date().toISOString(),
+      });
     } else if (event.type === "tool_execution_end") {
       const call = running.get(event.toolCallId);
       running.delete(event.toolCallId);
-      if (call) preview.activity({ ...call, done: true });
+      if (call) {
+        preview.activity({ ...call, done: true });
+        preview.pushChat({
+          id: event.toolCallId,
+          role: "tool",
+          tool: call.tool,
+          text: summarizeArgs(call.args),
+          status: event.isError ? "error" : "done",
+          createdAt: new Date().toISOString(),
+        });
+      }
+    } else if (event.type === "agent_end") {
+      preview.setAgentStatus({ connected: !closed, busy: false });
     }
   };
   const describe = ({ tool, args }: { tool: { name: string }; args: unknown }) =>
@@ -131,18 +227,24 @@ export async function chat(
       beforeToolCall: createApprover({ yolo: options.yolo, describe }),
     });
     agent.subscribe(renderer.handle);
-    process.on("SIGINT", () => agent.abort());
+    process.on("SIGINT", () => {
+      renderer.stopSpinner();
+      agent.abort();
+    });
     const final = await agent.prompt(options.prompt);
+    renderer.stopSpinner();
     process.stderr.write(`${dim(usageLine(agent.messages))}\n`);
     return final && final.stopReason !== "error" && final.stopReason !== "aborted" ? 0 : 1;
   }
 
   // Chat mode.
   const interactive = process.stdin.isTTY === true;
+  const savedHistory = interactive ? await loadHistory() : [];
   const rl = createInterface({
     input: process.stdin,
     output: process.stdout,
     terminal: interactive,
+    ...(savedHistory.length ? { history: savedHistory } : {}),
   });
   rlRef = rl;
 
@@ -168,6 +270,8 @@ export async function chat(
     else if (interactive && agent?.isRunning) {
       if (line.trim()) {
         agent.steer(line.trim());
+        pushUserMessage(line.trim());
+        void appendHistory(line.trim()).catch(() => {});
         process.stdout.write(dim("(noted: sent to the agent before its next step)\n"));
       }
     } else queued.push(line);
@@ -179,6 +283,7 @@ export async function chat(
 
   let asking = false;
   const ask = async (question: string) => {
+    renderer.stopSpinner();
     process.stdout.write(`${question}\n`);
     rl.setPrompt(cyan("? "));
     rl.prompt();
@@ -209,6 +314,7 @@ export async function chat(
 
   let lastInterrupt = 0;
   rl.on("SIGINT", () => {
+    renderer.stopSpinner();
     if (asking) deliver("n");
     if (chat.isRunning) {
       chat.abort();
@@ -236,18 +342,47 @@ export async function chat(
       process.stdout.write(`${HELP}\n`);
       continue;
     }
+    if (line === "/history") {
+      const turns = chat.messages.filter((m) => m.role === "user" || m.role === "assistant");
+      if (!turns.length) {
+        process.stdout.write(dim("No messages in this conversation yet.\n"));
+      } else {
+        for (const [i, m] of turns.entries()) {
+          const text =
+            m.role === "user"
+              ? typeof m.content === "string"
+                ? m.content
+                : m.content.map((c) => c.text).join(" ")
+              : m.content
+                  .filter((b): b is { type: "text"; text: string } => b.type === "text")
+                  .map((b) => b.text)
+                  .join(" ");
+          const flat = text.replace(/\s+/g, " ").trim();
+          const summary = flat.length > 100 ? `${flat.slice(0, 99)}…` : flat || "(tool call)";
+          const tag = m.role === "user" ? bold("you") : cyan("agent");
+          process.stdout.write(`${dim(`${i + 1}.`)} ${tag}: ${summary}\n`);
+        }
+      }
+      continue;
+    }
     if (line === "/reset") {
       chat.reset();
+      preview.clearChat();
       process.stdout.write(dim("Started a new conversation.\n"));
       continue;
     }
+    pushUserMessage(line);
+    void appendHistory(line).catch(() => {});
     try {
       await chat.prompt(line);
+      renderer.stopSpinner();
       process.stdout.write(`${dim(usageLine(chat.messages))}\n`);
     } catch (error) {
+      renderer.stopSpinner();
       process.stdout.write(`${red((error as Error).message)}\n`);
     }
   }
+  renderer.stopSpinner();
   rl.close();
   preview.setAgentStatus({ connected: false });
   await preview.close();

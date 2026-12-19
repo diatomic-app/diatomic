@@ -116,6 +116,36 @@ describe("startPreview", () => {
       await server.close();
     }
   }, 10_000);
+
+  it("stores, upserts, and clears chat history over /api/chat", async () => {
+    const root = join(await mkdtemp(join(tmpdir(), "diatomic-pv-chat-")), "diatomic");
+    const server = await startPreview({ root, port: 0 });
+    try {
+      server.pushChat({ id: "u1", role: "user", text: "Make a button", timestamp: 1 });
+      server.pushChat({ id: "a1", role: "assistant", text: "Work", streaming: true, timestamp: 2 });
+      server.pushChat({
+        id: "a1",
+        role: "assistant",
+        text: "Working on it",
+        streaming: false,
+        timestamp: 2,
+      });
+
+      const list = (await (await fetch(new URL("/api/chat", server.url))).json()) as Array<{
+        id: string;
+        text: string;
+        streaming?: boolean;
+      }>;
+      expect(list).toHaveLength(2);
+      expect(list[1]).toMatchObject({ id: "a1", text: "Working on it", streaming: false });
+
+      server.clearChat();
+      const cleared = (await (await fetch(new URL("/api/chat", server.url))).json()) as unknown[];
+      expect(cleared).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  }, 10_000);
 });
 
 describe("focus states", () => {

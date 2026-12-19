@@ -164,6 +164,31 @@ describe("OpenAICompatibleProvider", () => {
     expect(msg.errorMessage).toContain("Incorrect API key");
   });
 
+  it("unwraps JSON-array HTTP error bodies", async () => {
+    const provider = new OpenAICompatibleProvider({
+      name: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-2.5-pro",
+      apiKey: "test-bad-key",
+      fetch: async () =>
+        new Response(
+          JSON.stringify([{ error: { code: 400, message: "Please pass a valid API key" } }]),
+          {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          },
+        ),
+    });
+
+    const msg = await provider.stream(
+      { systemPrompt: "", messages: [{ role: "user", content: "hi", timestamp: 1 }], tools: [] },
+      () => {},
+    );
+    expect(msg.stopReason).toBe("error");
+    expect(msg.errorMessage).toContain("400");
+    expect(msg.errorMessage).toContain("Please pass a valid API key");
+  });
+
   it("handles non-streaming JSON responses", async () => {
     const provider = new OpenAICompatibleProvider({
       name: "gemini",

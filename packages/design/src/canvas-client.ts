@@ -686,10 +686,43 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         (c.replies && c.replies.length ? " · " + c.replies.length + (c.replies.length === 1 ? " reply" : " replies") : "") +
         "</span></span></button>").join("") : "<p class=empty>No comments on this frame yet.</p>") + "</section>";
   }
+  let chatMessages = [];
+  let promptHistory = [];
+  let promptHistIdx = -1;
+  function chatFeedHtml() {
+    const items = chatMessages.slice(-40).map((m) => {
+      if (m.role === "tool") {
+        return "<div class=\"chat-msg tool\" data-status=\"" + esc(m.status || "done") + "\"><i></i><span>" +
+          esc((m.tool || "tool") + (m.text ? " " + m.text : "")) + "</span></div>";
+      }
+      const cls = m.role === "user" ? "user" : (m.status === "error" ? "assistant error" : "assistant");
+      return "<div class=\"chat-msg " + cls + "\">" + esc(m.text || "") + "</div>";
+    });
+    if (agentState.connected && agentState.busy) {
+      const label = agentState.label || "Working…";
+      items.push("<div class=chat-typing><span class=dots aria-hidden=true><i></i><i></i><i></i></span><span>" + esc(label) + "</span></div>");
+    }
+    return items.join("");
+  }
+  function syncChatFeed() {
+    const feed = $("#chat-feed");
+    if (!feed) return;
+    feed.innerHTML = chatFeedHtml();
+    feed.scrollTop = feed.scrollHeight;
+  }
+  function upsertChat(msg) {
+    if (!msg || !msg.id) return;
+    const i = chatMessages.findIndex((x) => x.id === msg.id);
+    if (i >= 0) chatMessages[i] = msg;
+    else chatMessages.push(msg);
+    if (chatMessages.length > 100) chatMessages = chatMessages.slice(-100);
+    syncChatFeed();
+  }
   function ask(name) {
-    if (askFor !== selected) { askDraft = ""; askFor = selected; }
+    if (askFor !== selected) { askDraft = ""; askFor = selected; promptHistIdx = -1; }
     const m = askStatusMeta();
-    return "<div class=grow></div><form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
+    return "<div class=grow></div><div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
+      "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
       "<div class=ask-row><span class=ask-status data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span></span>" +
       "<button type=submit class=send aria-label=\"" + esc(m.actionLabel) + "\" title=\"" + esc(m.actionTitle) + "\">" + SEND_ICON + "</button></div></form>";
   }
@@ -841,12 +874,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }).then((out) => {
       if (btn) btn.disabled = false;
       if (out.ok) {
+        const sent = askDraft.trim();
+        if (sent && promptHistory[promptHistory.length - 1] !== sent) promptHistory.push(sent);
+        promptHistIdx = -1;
         askDraft = "";
         if (ta) ta.value = "";
         toast(out.res && out.res.queued ? "Sent to steer your agent." : "Sent to your agent.", true);
       } else if (out.status === 503) {
         agentState = { connected: false };
         syncAskStatus();
+        syncChatFeed();
         copy(text, "Agent disconnected — prompt copied instead.");
       } else {
         toast("Couldn't send prompt: " + (out.msg || "HTTP " + out.status), false);
@@ -855,17 +892,36 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (btn) btn.disabled = false;
       agentState = { connected: false };
       syncAskStatus();
+      syncChatFeed();
       copy(text, "Agent disconnected — prompt copied instead.");
     });
   });
   document.addEventListener("input", (e) => {
-    if (e.target.closest && e.target.closest("#ask")) askDraft = e.target.value;
+    if (e.target.closest && e.target.closest("#ask")) { askDraft = e.target.value; promptHistIdx = -1; }
     if (e.target.id === "find") filterFrames();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest && e.target.closest("#ask") && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    const askForm = e.target.closest && e.target.closest("#ask");
+    if (!askForm) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      e.target.closest("#ask").requestSubmit();
+      askForm.requestSubmit();
+      return;
+    }
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && promptHistory.length && e.target.tagName === "TEXTAREA") {
+      const ta = e.target;
+      if (e.key === "ArrowUp" && ta.selectionStart === 0 && ta.selectionEnd === 0) {
+        e.preventDefault();
+        promptHistIdx = promptHistIdx < 0 ? promptHistory.length - 1 : Math.max(0, promptHistIdx - 1);
+        ta.value = promptHistory[promptHistIdx] || "";
+        askDraft = ta.value;
+      } else if (e.key === "ArrowDown" && promptHistIdx >= 0 && ta.selectionStart === ta.value.length) {
+        e.preventDefault();
+        promptHistIdx++;
+        if (promptHistIdx >= promptHistory.length) { promptHistIdx = -1; ta.value = ""; }
+        else ta.value = promptHistory[promptHistIdx] || "";
+        askDraft = ta.value;
+      }
     }
   });
   document.addEventListener("toggle", (e) => {
@@ -1440,11 +1496,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es = new EventSource("/events");
       es.onmessage = reload;
       es.addEventListener("agent", (e) => onAgent(JSON.parse(e.data)));
-      es.addEventListener("status", (e) => { agentState = JSON.parse(e.data) || { connected: false }; syncAskStatus(); });
+      es.addEventListener("status", (e) => { agentState = JSON.parse(e.data) || { connected: false }; syncAskStatus(); syncChatFeed(); });
+      es.addEventListener("chat-history", (e) => { chatMessages = JSON.parse(e.data) || []; syncChatFeed(); });
+      es.addEventListener("chat", (e) => upsertChat(JSON.parse(e.data)));
       es.addEventListener("changed", (e) => { const slugs = JSON.parse(e.data).slugs; openFrames(slugs); markEditing(slugs, "Updated", 2200); });
       // EventSource fires its own "open" event, with no data, when it connects.
       es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
-      es.onerror = () => { if (agentState.connected) { agentState = { connected: false }; syncAskStatus(); } es.close(); setTimeout(connect, 1000); };
+      es.onerror = () => { if (agentState.connected) { agentState = { connected: false }; syncAskStatus(); syncChatFeed(); } es.close(); setTimeout(connect, 1000); };
     };
     connect();
   }
