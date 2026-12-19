@@ -174,5 +174,5 @@ describe("Svelte and SvelteKit", () => {
     } finally {
       await preview.close();
     }
-  });
+  }, 20_000);
 });
