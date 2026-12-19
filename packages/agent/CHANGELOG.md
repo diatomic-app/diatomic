@@ -1,5 +1,14 @@
 # @diatomic-app/agent
 
+## 0.12.0
+
+### Patch Changes
+
+- 3d5ea99: Add persistent chat history and working indicators across both the terminal chat and live preview right panel, relax `looksLikeApiKey()` from brittle provider prefix regexes to header-injection/length validation, and unwrap JSON-array HTTP error bodies (such as Gemini's error format).
+- Updated dependencies [3d5ea99]
+- Updated dependencies [20b6477]
+  - @diatomic-app/design@0.12.0
+
 ## 0.11.0
 
 ### Minor Changes

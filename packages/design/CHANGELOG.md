@@ -1,5 +1,15 @@
 # @diatomic-app/design
 
+## 0.12.0
+
+### Minor Changes
+
+- 3d5ea99: Add persistent chat history and working indicators across both the terminal chat and live preview right panel, relax `looksLikeApiKey()` from brittle provider prefix regexes to header-injection/length validation, and unwrap JSON-array HTTP error bodies (such as Gemini's error format).
+
+### Patch Changes
+
+- 20b6477: Fix live preview frame resizing for left/top-overflowing popovers (like right-aligned dropdowns) and inner modals inside fixed backdrops, keep the left side menu displayed when focusing frames with smooth snap focus, add `diatomic status` for a local readout of connected agents and loaded workspace state, and add `diatomic doctor --fix`.
+
 ## 0.11.0
 
 ### Patch Changes
