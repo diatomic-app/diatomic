@@ -1,5 +1,11 @@
 # @diatomic-app/design
 
+## 0.11.1
+
+### Patch Changes
+
+- fe1bc4d: Accept Google Gemini API keys starting with `AQ.` (in addition to `AIza`) in `diatomic login`.
+
 ## 0.11.0
 
 ### Patch Changes

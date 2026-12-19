@@ -10,6 +10,12 @@
   words.
 -->
 
+## 0.11.1 · 2026-12-18
+
+Patch fix for Google Gemini API key validation in `diatomic login`.
+
+- `diatomic login` now accepts Google Gemini API keys starting with `AQ.` (e.g. `AQ.Ab...`) in addition to `AIza`.
+
 ## 0.11.0 · 2026-12-18
 
 Connect Diatomic to Claude, OpenRouter, OpenAI, Google Gemini, or any custom OpenAI-compatible endpoint from `diatomic login`, alongside security hardening for the hosted MCP Worker, MCP App view, brand URL fetcher, and local preview server.
