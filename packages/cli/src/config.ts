@@ -109,7 +109,7 @@ export function looksLikeApiKey(key: string, provider: ProviderId = "anthropic")
     case "openai":
       return /^sk-[A-Za-z0-9_-]{20,}$/.test(trimmed);
     case "gemini":
-      return /^AIza[A-Za-z0-9_-]{20,}$/.test(trimmed);
+      return /^(?:AIza|AQ\.)[A-Za-z0-9_.-]{20,}$/.test(trimmed);
     case "custom":
       return trimmed.length > 0;
   }

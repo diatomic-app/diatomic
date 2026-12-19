@@ -171,6 +171,7 @@ describe("config", () => {
     expect(looksLikeApiKey(`sk-ant-${"a".repeat(24)}`, "openrouter")).toBe(false);
     expect(looksLikeApiKey(`sk-proj-${"a".repeat(24)}`, "openai")).toBe(true);
     expect(looksLikeApiKey(`AIza${"a".repeat(24)}`, "gemini")).toBe(true);
+    expect(looksLikeApiKey(`AQ.Ab${"a".repeat(24)}`, "gemini")).toBe(true);
     expect(looksLikeApiKey("any-token", "custom")).toBe(true);
     expect(looksLikeApiKey("   ", "custom")).toBe(false);
   });

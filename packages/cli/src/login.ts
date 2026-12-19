@@ -36,7 +36,7 @@ const KEY_HINT: Record<ProviderId, string> = {
   anthropic: "Anthropic API keys start with sk-ant-.",
   openrouter: "OpenRouter API keys start with sk-or-v1-.",
   openai: "OpenAI API keys start with sk-.",
-  gemini: "Google Gemini API keys start with AIza.",
+  gemini: "Google Gemini API keys start with AIza or AQ. (e.g. AQ.Ab...).",
   custom: "Enter a non-empty API key (or press Enter to skip for local servers).",
 };
 

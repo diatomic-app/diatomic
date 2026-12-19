@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `diatomic login` now accepts Google Gemini API keys starting with `AQ.` (e.g. `AQ.Ab...`) in addition to `AIza`.
+
 ## [0.11.0] - 2026-12-18
 
 ### Added
