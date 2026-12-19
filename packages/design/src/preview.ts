@@ -40,6 +40,15 @@ export interface AgentStatus {
   label?: string;
 }
 
+export interface AgentChatMessage {
+  id: string;
+  role: "user" | "assistant" | "tool";
+  text: string;
+  status?: "streaming" | "done" | "error";
+  tool?: string;
+  createdAt: string;
+}
+
 export interface PreviewOptions {
   /** The workspace folder (…/diatomic). */
   root: string;
@@ -67,14 +76,21 @@ export interface PreviewServer {
   agentActivity(activity: { tool: string; args: unknown; done: boolean }): void;
   /** Push updated agent connection/busy status to open preview pages. */
   setAgentStatus(status: AgentStatus): void;
+  /** Upsert a chat transcript entry and broadcast it to open preview pages. */
+  pushChat(message: AgentChatMessage): void;
+  /** Clear the chat transcript shown in open preview pages. */
+  clearChat(): void;
   close(): Promise<void>;
 }
+
+const MAX_CHAT_HISTORY = 100;
 
 export async function startPreview(options: PreviewOptions): Promise<PreviewServer> {
   const host = options.host ?? "127.0.0.1";
   await mkdir(options.root, { recursive: true });
   const clients = new Set<ServerResponse>();
   let status: AgentStatus = options.agentStatus?.() ?? { connected: Boolean(options.onPrompt) };
+  let chatHistory: AgentChatMessage[] = [];
   const currentStatus = (): AgentStatus => options.agentStatus?.() ?? status;
   const notify = () => {
     for (const client of clients) client.write("data: changed\n\n");
@@ -253,9 +269,12 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           });
           res.write(": connected\n\n");
           res.write(`event: status\ndata: ${JSON.stringify(currentStatus())}\n\n`);
+          res.write(`event: chat-history\ndata: ${JSON.stringify(chatHistory)}\n\n`);
           clients.add(res);
           req.on("close", () => clients.delete(res));
           return;
+        case "/api/chat":
+          return send(res, 200, "application/json", JSON.stringify(chatHistory));
         case "/api/workspace": {
           const ws = await loadWorkspace(options.root);
           return send(
@@ -382,6 +401,19 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     setAgentStatus(next) {
       status = next;
       emit("status", next);
+    },
+    pushChat(message) {
+      const idx = chatHistory.findIndex((m) => m.id === message.id);
+      if (idx >= 0) chatHistory[idx] = message;
+      else chatHistory.push(message);
+      if (chatHistory.length > MAX_CHAT_HISTORY) {
+        chatHistory = chatHistory.slice(-MAX_CHAT_HISTORY);
+      }
+      emit("chat", message);
+    },
+    clearChat() {
+      chatHistory = [];
+      emit("chat-history", chatHistory);
     },
     close: async () => {
       clearTimeout(timer);

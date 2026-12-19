@@ -32,13 +32,7 @@ export function readSecret(question: string): Promise<string> {
   });
 }
 
-const KEY_HINT: Record<ProviderId, string> = {
-  anthropic: "Anthropic API keys start with sk-ant-.",
-  openrouter: "OpenRouter API keys start with sk-or-v1-.",
-  openai: "OpenAI API keys start with sk-.",
-  gemini: "Google Gemini API keys start with AIza.",
-  custom: "Enter a non-empty API key (or press Enter to skip for local servers).",
-};
+const KEY_HINT = "API keys must be at least 12 characters with no spaces or line breaks.";
 
 async function pickProvider(): Promise<ProviderId | undefined> {
   process.stdout.write(`
@@ -126,7 +120,7 @@ ${provider === "anthropic" ? `\n${dim("Already use the `ant` CLI? Press Enter to
       return false;
     }
     if (!looksLikeApiKey(key, provider)) {
-      process.stdout.write(red(`That doesn't look right. ${KEY_HINT[provider]} Try again.\n`));
+      process.stdout.write(red(`That doesn't look right. ${KEY_HINT} Try again.\n`));
       continue;
     }
 

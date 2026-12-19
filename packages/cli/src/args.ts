@@ -97,7 +97,7 @@ More options:
 
 Credentials: diatomic login, ANTHROPIC_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or \`ant auth login\`.
 In a chat: type while the agent works to steer it. Ctrl+C stops a run, twice quits.
-Chat commands: /reset, /help, /exit.`;
+Chat commands: /history, /reset, /help, /exit.`;
 
 function parseProvider(raw: string, flag: string): ProviderId {
   const id = normalizeProviderId(raw);

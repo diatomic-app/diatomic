@@ -143,6 +143,27 @@ describe("Renderer", () => {
     expect(out).toContain("a.txt");
     expect(out).toContain("Error: nope");
   });
+
+  it("shows a TTY working spinner and clears it when output streams", () => {
+    let out = "";
+    const r = new Renderer({ write: (s) => (out += s), isTTY: true });
+    const message = {
+      role: "assistant" as const,
+      content: [],
+      provider: "p",
+      model: "m",
+      stopReason: "stop" as const,
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      timestamp: 0,
+    };
+    r.handle({ type: "agent_start" });
+    expect(out).toContain("Thinking");
+    r.handle({ type: "message_update", message, event: { type: "text_delta", delta: "Hi" } });
+    expect(out).toContain("\r\x1b[2K");
+    expect(out).toContain("Hi");
+    r.handle({ type: "agent_end", messages: [] });
+    r.stopSpinner();
+  });
 });
 
 describe("config", () => {
@@ -163,16 +184,42 @@ describe("config", () => {
     expect(await loadConfig(path)).toEqual({});
   });
 
-  it("recognizes API keys for each provider", async () => {
+  it("validates API keys without brittle prefix lock-in", async () => {
     const { looksLikeApiKey } = await import("./config.js");
     expect(looksLikeApiKey(`sk-ant-${"a".repeat(24)}`)).toBe(true);
-    expect(looksLikeApiKey("hello")).toBe(false);
     expect(looksLikeApiKey(`sk-or-v1-${"a".repeat(24)}`, "openrouter")).toBe(true);
-    expect(looksLikeApiKey(`sk-ant-${"a".repeat(24)}`, "openrouter")).toBe(false);
     expect(looksLikeApiKey(`sk-proj-${"a".repeat(24)}`, "openai")).toBe(true);
     expect(looksLikeApiKey(`AIza${"a".repeat(24)}`, "gemini")).toBe(true);
+    expect(looksLikeApiKey(`AQ.Ab${"a".repeat(24)}`, "gemini")).toBe(true);
+    expect(looksLikeApiKey(`any-future-format-${"a".repeat(12)}`, "openrouter")).toBe(true);
+    // Rejects too-short strings, whitespace, and header-injection control characters.
+    expect(looksLikeApiKey("hello")).toBe(false);
+    expect(looksLikeApiKey("key with spaces here", "gemini")).toBe(false);
+    expect(looksLikeApiKey(`validkey12345\r\nX-Injected: 1`, "openai")).toBe(false);
+    expect(looksLikeApiKey(`validkey12345\nnextline`, "anthropic")).toBe(false);
+    expect(looksLikeApiKey(`validkey12345\x00null`, "gemini")).toBe(false);
     expect(looksLikeApiKey("any-token", "custom")).toBe(true);
     expect(looksLikeApiKey("   ", "custom")).toBe(false);
+    expect(looksLikeApiKey("bad\r\nheader", "custom")).toBe(false);
+  });
+
+  it("persists, deduplicates, and reloads chat history with 0600 permissions", async () => {
+    const { mkdtemp, stat } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { appendHistory, loadHistory } = await import("./history.js");
+    const dir = await mkdtemp(join(tmpdir(), "diatomic-hist-"));
+    const path = join(dir, "diatomic", "history");
+
+    expect(await loadHistory(path)).toEqual([]);
+    await appendHistory("first prompt", path);
+    await appendHistory("first prompt", path); // consecutive repeat ignored
+    await appendHistory("line one\nline two", path);
+    await appendHistory("first prompt", path); // non-consecutive repeat kept
+
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // Most-recent-first for Node readline.
+    expect(await loadHistory(path)).toEqual(["first prompt", "line one\nline two", "first prompt"]);
   });
 
   it("resolves multi-provider credentials from env, saved config, and overrides", async () => {

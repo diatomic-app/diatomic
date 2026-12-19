@@ -479,8 +479,12 @@ function mapFinishReason(reason: string | null, hasToolCalls: boolean): StopReas
 function describeHttpError(provider: string, status: number, body: string): string {
   let detail = "";
   try {
-    const parsed = JSON.parse(body) as { error?: { message?: string }; message?: string };
-    detail = parsed.error?.message ?? parsed.message ?? "";
+    const raw = JSON.parse(body) as unknown;
+    const parsed = (Array.isArray(raw) ? raw[0] : raw) as {
+      error?: { message?: string };
+      message?: string;
+    };
+    detail = parsed?.error?.message ?? parsed?.message ?? "";
   } catch {
     detail = body.trim().slice(0, 200);
   }

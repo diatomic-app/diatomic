@@ -99,20 +99,20 @@ export async function clearApiKey(path = configPath(), provider?: ProviderId): P
   return true;
 }
 
+/**
+ * Basic sanity and security check for an API key: rejects empty strings, whitespace, and ASCII
+ * control characters (which would corrupt HTTP headers), without locking out new provider key
+ * prefixes — the provider's own API validates the key.
+ */
 export function looksLikeApiKey(key: string, provider: ProviderId = "anthropic"): boolean {
   const trimmed = key.trim();
-  switch (provider) {
-    case "anthropic":
-      return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(trimmed);
-    case "openrouter":
-      return /^sk-or-(?:v1-)?[A-Za-z0-9_-]{16,}$/.test(trimmed);
-    case "openai":
-      return /^sk-[A-Za-z0-9_-]{20,}$/.test(trimmed);
-    case "gemini":
-      return /^AIza[A-Za-z0-9_-]{20,}$/.test(trimmed);
-    case "custom":
-      return trimmed.length > 0;
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return false;
   }
+  if (provider === "custom") return true;
+  return trimmed.length >= 12;
 }
 
 function envKeyFor(provider: ProviderId, env: NodeJS.ProcessEnv): string | undefined {

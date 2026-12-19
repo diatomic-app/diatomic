@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
+  type AgentChatMessage,
   type AgentPrompt,
   type AgentStatus,
   type PreviewServer,
@@ -15,6 +16,10 @@ export interface PreviewManager {
   activity(activity: { tool: string; args: unknown; done: boolean }): void;
   /** Update the agent connection/busy status shown in the preview UI. */
   setAgentStatus(status: AgentStatus): void;
+  /** Upsert a chat message in the preview UI's live chat history. */
+  pushChat(message: AgentChatMessage): void;
+  /** Clear the preview UI's chat history. */
+  clearChat(): void;
   close(): Promise<void>;
 }
 
@@ -37,6 +42,7 @@ export function createPreviewManager(options: {
   let server: PreviewServer | undefined;
   let starting: Promise<void> | undefined;
   let latestStatus: AgentStatus | undefined;
+  const bufferedChat: AgentChatMessage[] = [];
   const manager: PreviewManager = {
     url: () => server?.url,
     ensure() {
@@ -55,6 +61,7 @@ export function createPreviewManager(options: {
                 : {}),
           });
           if (latestStatus) server.setAgentStatus(latestStatus);
+          for (const msg of bufferedChat) server.pushChat(msg);
           options.log(`Preview: ${server.url}`);
           if (options.open)
             openInBrowser(
@@ -76,6 +83,17 @@ export function createPreviewManager(options: {
     setAgentStatus(status) {
       latestStatus = status;
       server?.setAgentStatus(status);
+    },
+    pushChat(message) {
+      const idx = bufferedChat.findIndex((m) => m.id === message.id);
+      if (idx >= 0) bufferedChat[idx] = message;
+      else bufferedChat.push(message);
+      if (bufferedChat.length > 100) bufferedChat.splice(0, bufferedChat.length - 100);
+      server?.pushChat(message);
+    },
+    clearChat() {
+      bufferedChat.length = 0;
+      server?.clearChat();
     },
     async close() {
       await server?.close();
