@@ -10,6 +10,14 @@
   words.
 -->
 
+## 0.11.0 · 2026-12-18
+
+Connect Diatomic to Claude, OpenRouter, OpenAI, Google Gemini, or any custom OpenAI-compatible endpoint from `diatomic login`, alongside security hardening for the hosted MCP Worker, MCP App view, brand URL fetcher, and local preview server.
+
+- `diatomic login` now lets you pick **Claude (Anthropic)**, **OpenRouter**, **OpenAI**, **Google Gemini**, or a **custom OpenAI-compatible** endpoint (Ollama, LiteLLM, Groq, etc.), or run `diatomic login <provider>` directly; switch anytime with `--provider`, `--base-url`, or environment variables (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`).
+- Added a zero-dependency streaming `OpenAICompatibleProvider` in `@diatomic-app/agent` supporting SSE text, reasoning, and tool-call streaming.
+- Hardened the Cloudflare MCP Worker (`apps/mcp`) with a 256 KB body size limit, POST-only `/mcp`, explicit `cpu_ms` limits, and defensive response headers, added a strict CSP meta tag and hex surface validation to the MCP App HTML view, added SSRF/redirect/size-limit protections to brand URL fetching, and enforced `Sec-Fetch-Site` + `X-Content-Type-Options: nosniff` in the local preview server.
+
 ## 0.10.0 · 2026-12-18
 
 React component export, in-chat MCP Apps previews for Claude and ChatGPT, Gemini CLI and Pi setup with shared skills, and per-frame Light/Dark and responsive viewport controls in the preview.
