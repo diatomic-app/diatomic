@@ -1,5 +1,14 @@
 # @diatomic-app/cli
 
+## 0.12.1
+
+### Patch Changes
+
+- Updated dependencies [55f2361]
+- Updated dependencies [4138f89]
+  - @diatomic-app/agent@0.12.1
+  - @diatomic-app/design@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes

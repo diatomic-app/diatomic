@@ -1,5 +1,11 @@
 # @diatomic-app/design
 
+## 0.12.1
+
+### Patch Changes
+
+- 4138f89: Re-fit a newly focused frame after async resize settles and add mocked harness demos to the site and docs.
+
 ## 0.12.0
 
 ### Minor Changes

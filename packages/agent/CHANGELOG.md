@@ -1,5 +1,13 @@
 # @diatomic-app/agent
 
+## 0.12.1
+
+### Patch Changes
+
+- 55f2361: Preserve and replay Gemini `extra_content.google.thought_signature` (and `thought_signature`) on tool calls in `OpenAICompatibleProvider` so multi-turn tool calling works with Gemini 2.5/3.x models.
+- Updated dependencies [4138f89]
+  - @diatomic-app/design@0.12.1
+
 ## 0.12.0
 
 ### Patch Changes
