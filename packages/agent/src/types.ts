@@ -25,6 +25,9 @@ export interface ToolCall {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  /** Provider-specific tool call metadata (e.g. Gemini's `extra_content.google.thought_signature`), replayed unchanged. */
+  extraContent?: Record<string, unknown>;
+  thoughtSignature?: string;
 }
 
 export interface Usage {

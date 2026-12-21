@@ -97,6 +97,8 @@ export interface OpenAIMessage {
     id: string;
     type: "function";
     function: { name: string; arguments: string };
+    extra_content?: Record<string, unknown>;
+    thought_signature?: string;
   }>;
   tool_call_id?: string;
 }
@@ -120,6 +122,8 @@ interface StreamChunk {
         index?: number;
         id?: string;
         function?: { name?: string; arguments?: string };
+        extra_content?: Record<string, unknown>;
+        thought_signature?: string;
       }>;
     };
     finish_reason?: string | null;
@@ -130,6 +134,8 @@ interface StreamChunk {
       tool_calls?: Array<{
         id?: string;
         function?: { name?: string; arguments?: string };
+        extra_content?: Record<string, unknown>;
+        thought_signature?: string;
       }>;
     };
   }>;
@@ -231,7 +237,14 @@ export class OpenAICompatibleProvider implements ModelProvider {
     };
     const pendingCalls = new Map<
       number,
-      { id: string; name: string; rawArgs: string; started: boolean }
+      {
+        id: string;
+        name: string;
+        rawArgs: string;
+        started: boolean;
+        extraContent?: Record<string, unknown>;
+        thoughtSignature?: string;
+      }
     >();
 
     try {
@@ -287,6 +300,12 @@ export class OpenAICompatibleProvider implements ModelProvider {
               if (tc.id) entry.id = tc.id;
               if (tc.function?.name) entry.name += tc.function.name;
               if (tc.function?.arguments) entry.rawArgs += tc.function.arguments;
+              if (tc.extra_content) {
+                entry.extraContent = entry.extraContent
+                  ? { ...entry.extraContent, ...tc.extra_content }
+                  : { ...tc.extra_content };
+              }
+              if (tc.thought_signature) entry.thoughtSignature = tc.thought_signature;
               if (!entry.started && entry.name) {
                 entry.started = true;
                 onEvent({ type: "toolcall_start", id: entry.id, name: entry.name });
@@ -311,6 +330,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
         id: entry.id,
         name: entry.name,
         arguments: parseToolArguments(entry.rawArgs),
+        ...(entry.extraContent ? { extraContent: entry.extraContent } : {}),
+        ...(entry.thoughtSignature ? { thoughtSignature: entry.thoughtSignature } : {}),
       });
     }
 
@@ -360,6 +381,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
         id,
         name,
         arguments: parseToolArguments(tc.function?.arguments ?? ""),
+        ...(tc.extra_content ? { extraContent: tc.extra_content } : {}),
+        ...(tc.thought_signature ? { thoughtSignature: tc.thought_signature } : {}),
       });
     }
     const hasToolCalls = content.some((b) => b.type === "toolCall");
@@ -409,6 +432,8 @@ export function toOpenAIMessages(systemPrompt: string, messages: Message[]): Ope
             id: block.id,
             type: "function",
             function: { name: block.name, arguments: JSON.stringify(block.arguments) },
+            ...(block.extraContent ? { extra_content: block.extraContent } : {}),
+            ...(block.thoughtSignature ? { thought_signature: block.thoughtSignature } : {}),
           });
         }
       }

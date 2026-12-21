@@ -217,4 +217,58 @@ describe("OpenAICompatibleProvider", () => {
     expect(msg.content).toEqual([{ type: "text", text: "Done." }]);
     expect(msg.usage.inputTokens).toBe(5);
   });
+
+  it("preserves and replays Gemini thought_signature extra_content on tool calls", async () => {
+    const provider = new OpenAICompatibleProvider({
+      name: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-3.8-flash",
+      apiKey: "test-gem-key",
+      fetch: async () =>
+        sseResponse([
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_g1","function":{"name":"component_data","arguments":"{\\"file\\":\\"Tx.svelte\\"}"},"extra_content":{"google":{"thought_signature":"sig_abc123"}}}]}}]}\n',
+          'data: {"choices":[{"finish_reason":"tool_calls"}]}\n',
+          "data: [DONE]\n\n",
+        ]),
+    });
+
+    const msg = await provider.stream(
+      { systemPrompt: "", messages: [{ role: "user", content: "hi", timestamp: 1 }], tools: [] },
+      () => {},
+    );
+    expect(msg.content).toEqual([
+      {
+        type: "toolCall",
+        id: "call_g1",
+        name: "component_data",
+        arguments: { file: "Tx.svelte" },
+        extraContent: { google: { thought_signature: "sig_abc123" } },
+      },
+    ]);
+
+    const replayed = toOpenAIMessages("", [
+      { role: "user", content: "hi", timestamp: 1 },
+      msg,
+      {
+        role: "toolResult",
+        toolCallId: "call_g1",
+        toolName: "component_data",
+        isError: false,
+        content: [{ type: "text", text: "ok" }],
+        timestamp: 2,
+      },
+    ]);
+    expect(replayed[1]).toEqual({
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "call_g1",
+          type: "function",
+          function: { name: "component_data", arguments: '{"file":"Tx.svelte"}' },
+          extra_content: { google: { thought_signature: "sig_abc123" } },
+        },
+      ],
+    });
+  });
 });
