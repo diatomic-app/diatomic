@@ -4,9 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-21
+
+### Added
+
+- Mocked harness utilization demos on the `diatomic.app` homepage landing area and in the docs (`index` and `preview`), plus updated docs for `diatomic status`, `diatomic doctor --fix`, multi-provider `diatomic login`, Antigravity MCP setup, and `brand_*` tools.
+
 ### Fixed
 
 - Preserved and replayed Gemini `extra_content.google.thought_signature` (and `thought_signature`) on tool calls in `OpenAICompatibleProvider` so multi-turn tool use succeeds with Gemini models.
+- Newly focused preview frames now automatically re-fit and center cleanly on the first click after async Vite compilation/resize, even when other frames post messages concurrently.
 
 ## [0.12.0] - 2026-12-19
 

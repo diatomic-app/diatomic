@@ -10,6 +10,24 @@
   words.
 -->
 
+## 0.12.1 · 2026-12-21
+
+Gemini tool-call `thought_signature` replay, first-click frame centering after async compilation, and mocked harness demos on the site and docs.
+
+- Preserved and replayed Gemini `extra_content.google.thought_signature` (and `thought_signature`) on tool calls in `OpenAICompatibleProvider` so multi-turn tool use succeeds with Gemini models.
+- Newly focused preview frames now automatically re-fit and center cleanly on the first click after async Vite compilation/resize, even when other frames post messages concurrently.
+- Added mocked harness utilization demos to `diatomic.app` and the docs (`index` and `preview`), and updated the CLI, MCP, and Tools docs with `status`, `doctor --fix`, multi-provider `login`, Antigravity MCP config, and `brand_*` tools.
+
+## 0.12.0 · 2026-12-19
+
+New `diatomic status` and `diatomic doctor --fix` commands, live chat history and working indicators in both the terminal and preview, smoother frame focus and modal sizing, and relaxed API key validation.
+
+- `diatomic status`: fast local snapshot showing the connected chat provider/model, configured coding agents (MCP), running preview server, detected project components/pages/tokens, and `diatomic/` workspace state.
+- `diatomic doctor --fix`: applies safe automatic fixes (initializing `diatomic/` and running `diatomic setup`), detects an already-running Diatomic preview on the port, and reports multi-provider auth status.
+- Terminal chat working spinner with elapsed timer, persistent prompt history (`~/.config/diatomic/history`, `0600`) with Up/Down recall, and `/history` to list current turns — mirrored by a live chat feed and typing indicator in the preview's right-hand agent panel.
+- Focusing a frame keeps the left side menu open and glides smoothly, inner modal panels inside `fixed` backdrops are measured accurately so modals aren't clipped, and right-aligned dropdowns/popovers expand frames without oscillating.
+- Relaxed `looksLikeApiKey()` to header-injection/whitespace/length validation so new key formats (such as Gemini `AQ.` keys) are accepted, and unwrapped JSON-array HTTP error bodies from Gemini.
+
 ## 0.11.0 · 2026-12-18
 
 Connect Diatomic to Claude, OpenRouter, OpenAI, Google Gemini, or any custom OpenAI-compatible endpoint from `diatomic login`, alongside security hardening for the hosted MCP Worker, MCP App view, brand URL fetcher, and local preview server.
