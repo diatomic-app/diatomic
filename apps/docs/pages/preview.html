@@ -77,6 +77,22 @@ diatomic preview</code></pre>
   <li>A frame whose source changes for any other reason, such as your own edit, flashes "Updated".</li>
   <li>The agent can read your comments with <code>comments_list</code>, act on them, then reply and resolve them with <code>comment_reply</code>.</li>
 </ul>
+<section class="demo-card" aria-label="Mocked preview comment workflow">
+  <div class="demo-card-head">
+    <span>Frame: CheckoutSummary · Mobile (390px) · Dark</span>
+    <span class="demo-pill pass">Resolved</span>
+  </div>
+  <div class="demo-card-body">
+    <div class="demo-comment">
+      <strong>Designer</strong> <span class="meta">pinned at (24, 180)</span>
+      <div>Tighten mobile padding and use our brand purple for the focus ring.</div>
+    </div>
+    <div class="demo-comment">
+      <strong>Agent</strong> <span class="meta">via <code>comment_reply</code></span>
+      <div>Updated <code>CheckoutSummary.tsx</code> to <code>p-4</code> on mobile and <code>ring-[var(--brand-500)]</code>. Contrast checked at 6.8:1.</div>
+    </div>
+  </div>
+</section>
 
 <h2>Accessibility checks</h2>
 <p>

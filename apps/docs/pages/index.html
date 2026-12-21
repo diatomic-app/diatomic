@@ -48,6 +48,19 @@ diatomic</code></pre>
   Before it builds, the agent reads your project's tokens, components, pages and docs, so new work
   reuses what you have. Diatomic asks before it writes a file or runs a command.
 </p>
+<section class="demo-card" aria-label="Mocked accessibility check and fix">
+  <div class="demo-card-head">
+    <span>Mocked run · Danger button</span>
+    <span class="demo-pill pass">WCAG 2.2 AA</span>
+  </div>
+  <div class="demo-card-body">
+    <div class="mono"><code>&gt; make a danger button that matches our design system and check it for accessibility</code></div>
+    <div class="mono">● <code>project_scan</code> → 14 tokens, 8 components (React)</div>
+    <div class="mono">● <code>component_save</code> → <span class="demo-pill warn">contrast 4.1:1 on hover</span></div>
+    <div class="mono">● <code>component_save</code> → darkened hover fill to <code>#a71d2a</code> (5.4:1)</div>
+    <div class="mono">✓ <code>component_check</code> → 0 findings · 40px target · focus ring visible</div>
+  </div>
+</section>
 
 <h2>Use it from Claude Code</h2>
 <p>Add Diatomic as an MCP server once, for every project:</p>

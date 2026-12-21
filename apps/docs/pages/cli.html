@@ -7,12 +7,15 @@
   <tbody>
     <tr><td><code>diatomic</code></td><td>Chat with the agent in this folder.</td></tr>
     <tr><td><code>diatomic "&lt;prompt&gt;"</code></td><td>Run one prompt and exit.</td></tr>
-    <tr><td><code>diatomic preview</code></td><td>Open the live preview of this project's components.</td></tr>
+    <tr><td><code>diatomic preview [file]</code></td><td>Open the live preview of this project's components.</td></tr>
+    <tr><td><code>diatomic setup [agent]</code></td><td>Configure Claude Code, Codex, OpenCode, Gemini CLI or Pi for this project.</td></tr>
+    <tr><td><code>diatomic doctor [--fix]</code></td><td>Check this project and apply safe automatic fixes.</td></tr>
+    <tr><td><code>diatomic status</code></td><td>Show connected agent/model, configured coding agents, and what's loaded.</td></tr>
     <tr><td><code>diatomic import</code></td><td>Pull the project's design tokens into <code>diatomic/</code> again.</td></tr>
     <tr><td><code>diatomic mcp</code></td><td>Serve Diatomic to Claude Code, Codex or another MCP client over stdio.</td></tr>
     <tr><td><code>diatomic mcp --http</code></td><td>Serve the design tools over Streamable HTTP at <code>/mcp</code>.</td></tr>
-    <tr><td><code>diatomic login</code></td><td>Save your Anthropic API key.</td></tr>
-    <tr><td><code>diatomic logout</code></td><td>Forget the saved API key.</td></tr>
+    <tr><td><code>diatomic login [provider]</code></td><td>Save an API key (Claude, OpenRouter, OpenAI, Gemini, or custom).</td></tr>
+    <tr><td><code>diatomic logout [provider]</code></td><td>Forget saved API key(s).</td></tr>
   </tbody>
 </table>
 

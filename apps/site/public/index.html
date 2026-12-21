@@ -36,6 +36,48 @@
         open source.
       </p>
 
+      <section class="demo" aria-label="Mocked harness session">
+        <div class="demo-pane demo-cli">
+          <div class="demo-bar">
+            <span class="demo-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="demo-title">diatomic v{{version}} · ~/acme-app</span>
+          </div>
+          <div class="demo-log">
+            <div class="demo-prompt"><span class="prompt-sig">›</span> make a danger button that matches our tokens and check contrast</div>
+            <div class="demo-step"><span class="dot ok">●</span> <code>project_context</code> <span class="muted">12 CSS vars · Button.tsx</span></div>
+            <div class="demo-step"><span class="dot ok">●</span> <code>component_save</code> <span class="muted">diatomic/components/danger-button.json</span></div>
+            <div class="demo-step"><span class="dot ok">●</span> <code>component_check</code> <span class="pass">✓ WCAG 2.2 AA · 7.4:1 · 40px target</span></div>
+            <div class="demo-reply">Saved <strong>Danger button</strong> using <code>--red-600</code> and <code>--radius-md</code>. Ready in preview.</div>
+          </div>
+        </div>
+        <div class="demo-pane demo-canvas">
+          <div class="demo-bar">
+            <span class="demo-title">Preview · Danger button</span>
+            <span class="demo-badge">AA Pass</span>
+          </div>
+          <div class="demo-frame">
+            <div class="demo-variants">
+              <div class="demo-state">
+                <span class="btn-mock btn-default">Delete project</span>
+                <span class="demo-state-label">default</span>
+              </div>
+              <div class="demo-state">
+                <span class="btn-mock btn-hover">Delete project</span>
+                <span class="demo-state-label">hover</span>
+              </div>
+              <div class="demo-state">
+                <span class="btn-mock btn-focus">Delete project</span>
+                <span class="demo-state-label">focus</span>
+              </div>
+              <div class="demo-state">
+                <span class="btn-mock btn-disabled" aria-disabled="true">Delete project</span>
+                <span class="demo-state-label">disabled</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="install" aria-label="Install">
         <div class="cmd">
           <span class="label">CLI</span>

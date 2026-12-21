@@ -360,3 +360,76 @@ kbd {
     padding: 2rem 1.25rem 4rem;
   }
 }
+
+.demo-card {
+  margin: 1.25rem 0 1.5rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.demo-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid var(--line);
+  font:
+    0.76rem / 1 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  color: var(--dim);
+}
+
+.demo-card-body {
+  padding: 0.85rem 1rem;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+}
+
+.demo-card-body .mono {
+  font:
+    0.8rem / 1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
+.demo-pill {
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.72rem;
+  border: 1px solid var(--line);
+}
+
+.demo-pill.pass {
+  color: var(--green);
+  border-color: rgb(43 214 123 / 0.35);
+  background: rgb(43 214 123 / 0.1);
+}
+
+.demo-pill.warn {
+  color: #f2c94c;
+  border-color: rgb(242 201 76 / 0.35);
+  background: rgb(242 201 76 / 0.1);
+}
+
+.demo-comment {
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / 0.02);
+}
+
+.demo-comment strong {
+  color: var(--fg);
+}
+
+.demo-comment .meta {
+  color: var(--dim);
+  font-size: 0.78rem;
+}
