@@ -216,8 +216,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const awaitingSize = !!(focus && f && f.classList.contains("app") && !liveSized.has(selected));
     focusAfterResize = awaitingSize ? selected : "";
     if (focus && f) {
+      recentFocus = selected;
+      recentFocusAt = Date.now();
       autoFit = false;
       if (!awaitingSize) fit([f], 1, true);
+    } else {
+      recentFocus = "";
+      pendingRefitSlug = "";
     }
     updateStepper();
     renderInspector();
@@ -248,6 +253,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     e.preventDefault();
     autoFit = false;
     focusAfterResize = "";
+    recentFocus = "";
+    pendingRefitSlug = "";
     const r = canvas.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
     else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
@@ -270,6 +277,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     if (e.button === 1 || spaceDown || (!frame && e.button === 0)) {
       focusAfterResize = "";
+      recentFocus = "";
+      pendingRefitSlug = "";
       drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
       canvas.classList.add("panning");
       if (!frame && !spaceDown && e.button === 0) select("");
@@ -1118,6 +1127,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   const liveFindings = new Map();
   const liveSized = new Set();
   let focusAfterResize = "";
+  let recentFocus = "";
+  let recentFocusAt = 0;
+  let pendingRefitSlug = "";
   let replaceTimer = 0;
   let keepSlug = "";
   const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1205,6 +1217,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (msg.mode && msg.mode !== frameMode(slug)) sendMode(frame, iframe);
     liveSized.add(slug);
     const resized = resizeFrame(frame, iframe, msg.width, msg.height);
+    if (resized && !msg.interactive && slug === recentFocus && Date.now() - recentFocusAt < 5000) {
+      pendingRefitSlug = slug;
+    }
     liveFindings.set(slug, (msg.errors || []).concat(msg.findings || []));
     showLiveFindings(frame);
     // The person opened or closed something in this frame: keep it in view once it settles.
@@ -1222,10 +1237,15 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         if (drag) return;
         place(true);
         if (autoFit) fit(frames());
-        else if (focusAfterResize) {
+        else if (focusAfterResize && liveSized.has(focusAfterResize)) {
           const target = frames().find((x) => x.dataset.slug === focusAfterResize);
           focusAfterResize = "";
+          pendingRefitSlug = "";
           if (target) fit([target], 1, true);
+        } else if (pendingRefitSlug) {
+          const target = frames().find((x) => x.dataset.slug === pendingRefitSlug);
+          pendingRefitSlug = "";
+          if (target && selected === target.dataset.slug) fit([target], 1, true);
         } else if (keepSlug) keepInView(keepSlug);
         keepSlug = "";
       });
