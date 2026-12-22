@@ -1,3 +1,5 @@
+import type { Mode, Question } from "./ask.js";
+
 /** One call the agent made to a tool, as shown in the preview's chat. */
 export interface ToolCall {
   id: string;
@@ -16,6 +18,11 @@ export interface TurnEvents {
   /** The current message ended: later text starts a new one. */
   endText(): void;
   tool(call: ToolCall): void;
+  /**
+   * Ask the person about a change, in ask mode. False when they say no, when the turn is stopped,
+   * or when `withdrawn` says the agent no longer needs to know.
+   */
+  ask(question: Question, withdrawn?: AbortSignal): Promise<boolean>;
 }
 
 export interface Option {
@@ -42,11 +49,17 @@ export interface Choice {
   effort?: string;
 }
 
+/** What one turn runs with. */
+export interface TurnChoice extends Choice {
+  /** Absent: auto. */
+  mode?: Mode;
+}
+
 /** A conversation with one agent. Turns run one at a time and share the conversation. */
 export interface AgentSession {
   options(): Promise<AgentOptions>;
   /** Run one turn. Rejects with a message fit to show when it fails; resolves when stopped. */
-  run(prompt: string, choice: Choice, events: TurnEvents, signal: AbortSignal): Promise<void>;
+  run(prompt: string, choice: TurnChoice, events: TurnEvents, signal: AbortSignal): Promise<void>;
   close(): void;
 }
 
@@ -57,6 +70,8 @@ export interface SessionContext {
   mcp: string[];
   /** Let the agent do things it would ask about (--yolo). */
   yolo: boolean;
+  /** Diatomic's MCP tools that change the design, which ask mode asks about. */
+  writeTools: readonly string[];
 }
 
 export const EFFORT_NAMES: Record<string, string> = {

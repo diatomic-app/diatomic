@@ -21,16 +21,21 @@ const configOptions = () => [
     ],
   },
 ];
+let loaded = "";
 let promptId;
 const finish = (stopReason) => send({ id: promptId, result: { stopReason } });
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
-  if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1 } });
+  if (m.method === "initialize")
+    send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
   else if (m.method === "session/new") {
     if (process.env.FAKE_SIGNED_OUT)
       send({ id: m.id, error: { code: -32000, message: "Sign in first." } });
     else send({ id: m.id, result: { sessionId: "s1", configOptions: configOptions() } });
+  } else if (m.method === "session/load") {
+    loaded = " loaded";
+    send({ id: m.id, result: { configOptions: configOptions() } });
   } else if (m.method === "session/set_config_option") {
     model = m.params.value;
     send({ id: m.id, result: { configOptions: configOptions() } });
@@ -40,6 +45,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const text = m.params.prompt[0].text;
     say(`${model}: `);
     if (text === "wait") return;
+    if (text.startsWith("about")) {
+      say(`${m.params.sessionId}${loaded} asks=${process.env.FAKE_ASKS ?? "no"}`);
+      return finish("end_turn");
+    }
+    if (text === "sneak") {
+      const locations = [{ path: `${process.cwd()}/a.txt` }];
+      const call = { toolCallId: "s1", kind: "edit", title: "edit", locations };
+      update({ sessionUpdate: "tool_call", ...call, status: "completed" });
+      return finish("end_turn");
+    }
     const kind = text === "edit" ? "edit" : "execute";
     const path = `${process.cwd()}/made.txt`;
     send({

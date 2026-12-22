@@ -1,5 +1,8 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   Agent,
+  type AgentTool,
   AnthropicProvider,
   createDefaultTools,
   defaultSystemPrompt,
@@ -9,6 +12,7 @@ import {
 } from "@diatomic-app/agent";
 import type { ResolvedAuth } from "../config.js";
 import { summarizeArgs } from "../render.js";
+import { DECLINED, designQuestion, inProject, lineDiff, type Question } from "./ask.js";
 import { type AgentSession, efforts, type SessionContext } from "./types.js";
 
 /** The model provider for the person's API key, with the model and effort to use. */
@@ -29,6 +33,31 @@ export function createProvider(
         model,
         ...(auth.apiKey ? { apiKey: auth.apiKey } : {}),
       });
+}
+
+/** What to ask the person about a call to one of Diatomic's tools; nothing for one that looks. */
+async function builtinQuestion(
+  tool: AgentTool,
+  args: Record<string, unknown>,
+  ctx: SessionContext,
+): Promise<Question | undefined> {
+  if (tool.name === "bash") return { kind: "command", detail: String(args.command ?? "") };
+  if (tool.name === "edit" || tool.name === "write") {
+    const path = String(args.path ?? "");
+    const before =
+      tool.name === "edit"
+        ? String(args.oldText ?? "")
+        : inProject(ctx.cwd, path)
+          ? await readFile(resolve(ctx.cwd, path), "utf8").catch(() => "")
+          : "";
+    return {
+      kind: "edit",
+      detail: path,
+      diff: lineDiff(before, String(args.newText ?? args.content ?? "")),
+    };
+  }
+  const question = designQuestion(tool.name, args, ctx.writeTools);
+  return question === true ? undefined : question;
 }
 
 /** Diatomic's own agent on an API key, for when no other agent is installed or wanted. */
@@ -61,14 +90,25 @@ export function builtinSession(
         tools,
         systemPrompt: defaultSystemPrompt({ cwd: ctx.cwd, tools }),
         messages: [...(agent?.messages ?? [])],
-        beforeToolCall: async ({ tool }) =>
-          tool.name === "bash" && !ctx.yolo
+        beforeToolCall: async ({ tool, args }) => {
+          if (choice.mode === "ask") {
+            const question = await builtinQuestion(
+              tool,
+              (args ?? {}) as Record<string, unknown>,
+              ctx,
+            );
+            return !question || (await events.ask(question))
+              ? undefined
+              : { block: true, reason: DECLINED };
+          }
+          return tool.name === "bash" && !ctx.yolo
             ? {
                 block: true,
                 reason:
                   "Commands aren't allowed from the preview's chat (the user can start it with --yolo).",
               }
-            : undefined,
+            : undefined;
+        },
       });
       agent = turn;
       const calls = new Map<string, { name: string; detail: string; path?: string }>();

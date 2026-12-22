@@ -87,7 +87,7 @@ The preview at http://127.0.0.1:4800 works like a design tool. The sidebar has *
 
 Components designed in Diatomic itself are JSON specs in `diatomic/components/`, rendered from the theme. The model writes specs, never raw colors or pixel values, and the renderer turns them into UI, with every variant and state checked for accessibility. **Export** in the header downloads their design tokens (DTCG JSON), CSS variables and component CSS. Ask your agent to export them as React for typed components with their stylesheets.
 
-`diatomic preview` also gives you a chat with an agent you already have. Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi (with `pi-acp`) and Grok Build are found on your PATH and use their own sign-in; without one, your saved API key is used. Pick the agent, model and effort in the Ask panel, stop a turn, or undo the files it changed.
+`diatomic preview` also gives you a chat with an agent you already have. Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi (with `pi-acp`) and Grok Build are found on your PATH and use their own sign-in; without one, your saved API key is used. Pick the agent, model and effort in the Ask panel, stop a turn, or undo the files it changed. **Auto** lets the agent change files in the project itself; **Ask** shows you each change first, to allow, decline or answer with something else. In Ask, commands follow the agent's own rules and it asks about the rest. Pi can't ask, so it only works in Auto.
 
 When you chat with `diatomic` in a folder that has a `diatomic/` workspace, the preview starts with it; otherwise it starts the first time the agent saves a component. `--no-preview`, `--no-open` and `--preview-port` change that.
 

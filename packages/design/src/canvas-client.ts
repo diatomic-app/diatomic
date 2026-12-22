@@ -757,6 +757,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       else if (a === "copy-fix") copy(fixes[Number(t.dataset.i)] || "", "Fix prompt copied. Paste it to your agent.");
       else if (a === "agents") openAgents();
       else if (a === "stop-turn") sendTurn("/api/prompt/stop", {}, "Couldn't stop the agent");
+      else if (a === "mode") setMode(t.dataset.mode);
+      else if (a === "answer") {
+        for (const b of t.parentElement.children) b.disabled = true;
+        sendTurn("/api/agents/answer", { id: t.dataset.id, answer: t.dataset.answer }, "Couldn't answer").then(() => {
+          syncChatFeed();
+          ($(".ask-btns button") || $("#ask textarea")).focus();
+        });
+      }
       else if (a === "undo-turn") { t.disabled = true; sendTurn("/api/prompt/undo", { id: t.dataset.id }, "Couldn't undo").then(() => { t.disabled = false; }); }
       else if (a === "show-me") { const f = frames().find((x) => x.dataset.slug === selected); if (f) { autoFit = false; fit([f], 1, true); } }
       else if (a === "zoom-in") zoomCenter(1.2);
@@ -974,6 +982,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let unread = false;
   let agentState = data.agent || { connected: false };
   function askStatusMeta() {
+    if (agentState.connected && agentState.waiting) {
+      return {
+        text: agentState.label,
+        title: "Answer above, or type what to do instead",
+        actionLabel: "Say what to do instead",
+        actionTitle: "Say no, and send this instead (↵ or ⌘↵)",
+      };
+    }
     if (agentState.connected && agentState.busy) {
       return {
         text: agentState.label || "Agent working…",
@@ -1019,6 +1035,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     const stop = form.querySelector(".stop");
     if (stop) stop.hidden = !agentState.canStop;
+    const mode = form.querySelector("#mode");
+    mode.hidden = !agentState.mode;
+    for (const b of mode.children) b.setAttribute("aria-pressed", b.dataset.mode === agentState.mode ? "true" : "false");
     syncRail();
   }
 
@@ -1055,6 +1074,19 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let chatMessages = [];
   let promptHistory = [];
   let promptHistIdx = -1;
+  // Something the agent wants to do, with the change it would make.
+  function askCardHtml(m) {
+    const waiting = m.answer === "waiting";
+    const what = m.ask === "command" ? "run a command" : m.ask === "edit" ? "make a change" : "use a tool";
+    const title = waiting ? "Your agent wants to " + what : (m.answer === "yes" ? "You allowed this" : "Not allowed");
+    const diff = m.diff ? "<pre class=ask-diff tabindex=0 aria-label=\"What changes\">" + m.diff.split("\n").map((l) =>
+      "<span" + (l[0] === "+" ? " class=add" : l[0] === "-" ? " class=del" : "") + ">" + (esc(l) || " ") + "</span>").join("") + "</pre>" : "";
+    const btn = (answer, label, cls) => "<button type=button class=" + cls + " data-action=answer data-answer=" + answer + " data-id=\"" + esc(m.id) + "\">" + label + "</button>";
+    return "<div class=\"chat-msg ask-card\" data-answer=" + esc(m.answer || "no") + "><p class=ask-title>" + title + "</p><p class=ask-what>" + esc(m.text) + "</p>" +
+      (waiting ? diff + "<div class=ask-btns>" + btn("yes", "Allow", "allow-btn") + (m.ask === "edit" ? btn("all", "Allow all edits", "ghost-btn") : "") + btn("no", "Don't allow", "ghost-btn") + "</div>" +
+        "<p class=ask-hint>Or type what to do instead.</p>"
+        : m.diff ? "<details><summary>Show the change</summary>" + diff + "</details>" : "") + "</div>";
+  }
   function chatFeedHtml() {
     const shown = chatMessages.slice(-40);
     const items = shown.map((m) => {
@@ -1062,6 +1094,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         return "<div class=\"chat-msg tool\" data-status=\"" + esc(m.status || "done") + "\"><i></i><span>" +
           esc((m.tool || "tool") + (m.text ? " " + m.text : "")) + "</span></div>";
       }
+      if (m.role === "ask") return askCardHtml(m);
       if (m.role === "note") return "<div class=\"chat-msg note-line\">" + esc(m.text) + "</div>";
       if (m.role === "changes") {
         const files = m.files || [];
@@ -1080,7 +1113,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     // A new chat starts clean, with the one before it folded above.
     const start = shown.map((m) => !!m.fresh).lastIndexOf(true);
     if (start > 0) items.unshift("<details class=earlier><summary>Earlier chat</summary><div>" + items.splice(0, start).join("") + "</div></details>");
-    if (agentState.connected && agentState.busy) {
+    if (agentState.connected && agentState.busy && !agentState.waiting) {
       const label = agentState.label || "Working…";
       items.push("<div class=chat-typing><span class=dots aria-hidden=true><i></i><i></i><i></i></span><span>" + esc(label) + "</span></div>");
     }
@@ -1112,7 +1145,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (i >= 0) chatMessages[i] = msg;
     else chatMessages.push(msg);
     if (chatMessages.length > 100) chatMessages = chatMessages.slice(-100);
-    if (panels.dock !== "ask" && (msg.role === "assistant" || msg.role === "changes")) { unread = true; syncRail(); }
+    if (panels.dock !== "ask" && (msg.role === "assistant" || msg.role === "changes" || msg.role === "ask")) {
+      unread = true;
+      syncRail();
+      if (msg.role === "ask" && msg.answer === "waiting") toast("Your agent is asking before it goes on. Open the chat to answer.", true);
+    }
     syncChatFeed();
   }
   // The chat is drawn once, so a redraw of the component's panel never touches what's typed here.
@@ -1120,12 +1157,22 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const m = askStatusMeta();
     return (agentState.agent ? "<button type=button class=ask-status data-action=agents aria-haspopup=dialog" : "<span class=ask-status") + " data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span>" + (agentState.agent ? CHEVRON + "</button>" : "</span>");
   }
+  // Whether the agent makes changes itself, or asks before each one.
+  function modeHtml() {
+    const seg = (mode, label, title) => "<button type=button data-action=mode data-mode=" + mode + " aria-pressed=" + (agentState.mode === mode ? "true" : "false") + " title=\"" + title + "\">" + label + "</button>";
+    return "<div class=mode id=mode role=group aria-label=\"How changes are made\"" + (agentState.mode ? "" : " hidden") + ">" +
+      seg("auto", "Auto", "Your agent makes changes itself. You can undo them.") + seg("ask", "Ask", "Your agent asks you before each change.") + "</div>";
+  }
+  function setMode(mode) {
+    if (mode === agentState.mode) return;
+    sendTurn("/api/agents/mode", { mode: mode }, "Couldn't change the mode");
+  }
   function drawAsk() {
     const m = askStatusMeta();
     $("#ask-panel").innerHTML = "<div class=ask-head><h2>Ask</h2><span id=ask-about></span><button type=button class=ghost-btn data-action=pick-clear id=ask-whole hidden>Whole frame</button></div>" +
       "<div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
       "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\"></textarea>" +
-      "<div class=ask-row>" + askStatusHtml() +
+      "<div class=ask-row>" + askStatusHtml() + modeHtml() +
       "<button type=button class=\"send stop\" data-action=stop-turn aria-label=\"Stop the agent\" title=\"Stop the agent\"" + (agentState.canStop ? "" : " hidden") + "><svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=currentColor><rect x=2.5 y=2.5 width=7 height=7 rx=1.5 /></svg></button>" +
       "<button type=submit class=send aria-label=\"" + esc(m.actionLabel) + "\" title=\"" + esc(m.actionTitle) + "\">" + SEND_ICON + "</button></div></form>";
   }

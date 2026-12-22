@@ -6,8 +6,14 @@ export function start(
   command: string,
   args: string[],
   cwd: string,
+  env: Record<string, string> = {},
 ): { child: ChildProcessWithoutNullStreams; stderr: () => string } {
-  const child = spawn(command, args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(command, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  });
   let errors = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => {
@@ -38,9 +44,16 @@ export function parseLine(line: string): Record<string, unknown> | undefined {
   }
 }
 
+/** Writes to a running command's stdin, one JSON message per line. */
+export interface JsonLinesInput {
+  send(message: Record<string, unknown>): void;
+  end(): void;
+}
+
 /**
  * Run a command that prints one JSON event per line, with the prompt on its stdin. Resolves with
- * the exit code once it has exited and every line has been handled.
+ * the exit code once it has exited and every line has been handled. An interactive command's
+ * stdin stays open for answers, until `io.end`.
  */
 export async function runJsonLines(options: {
   command: string;
@@ -48,7 +61,8 @@ export async function runJsonLines(options: {
   cwd: string;
   input: string;
   signal: AbortSignal;
-  onEvent: (event: Record<string, unknown>) => void;
+  onEvent: (event: Record<string, unknown>, io: JsonLinesInput) => void;
+  interactive?: boolean;
 }): Promise<{ code: number | null; stderr: string }> {
   if (options.signal.aborted) return { code: null, stderr: "" };
   const { child, stderr } = start(options.command, options.args, options.cwd);
@@ -61,10 +75,17 @@ export async function runJsonLines(options: {
     });
     // Without this, a command that can't start would reject before anything awaits it.
     exited.catch(() => {});
-    child.stdin.end(options.input);
+    if (options.interactive) child.stdin.write(`${options.input}\n`);
+    else child.stdin.end(options.input);
+    const io: JsonLinesInput = {
+      send: (message) => {
+        if (child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`);
+      },
+      end: () => child.stdin.end(),
+    };
     for await (const line of createInterface({ input: child.stdout })) {
       const event = parseLine(line);
-      if (event && !options.signal.aborted) options.onEvent(event);
+      if (event && !options.signal.aborted) options.onEvent(event, io);
     }
     return { code: await exited, stderr: stderr() };
   } finally {

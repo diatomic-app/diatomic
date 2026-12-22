@@ -1,4 +1,6 @@
-import { lastLine, runJsonLines } from "./process.js";
+import { readFileSync } from "node:fs";
+import { DECLINED, designQuestion, inProject, lineDiff, OUTSIDE, type Question } from "./ask.js";
+import { type JsonLinesInput, lastLine, runJsonLines } from "./process.js";
 import { type AgentSession, efforts, type SessionContext, type TurnEvents } from "./types.js";
 
 type Json = Record<string, unknown>;
@@ -68,6 +70,78 @@ export function claudeEvents(events: TurnEvents) {
 /** mcp__diatomic__component_check → component_check. */
 const toolName = (name: string) => name.replace(/^mcp__diatomic__/, "");
 
+const EDITS = new Set(["Edit", "Write", "NotebookEdit"]);
+
+const read = (path: string) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+};
+
+/** What to ask the person about a tool call, or a yes or no that needs no question. */
+export function claudeQuestion(name: string, input: Json, ctx: SessionContext): Question | boolean {
+  const path = input.file_path ?? input.notebook_path ?? input.path;
+  if (typeof path === "string" && !ctx.yolo && !inProject(ctx.cwd, path)) return false;
+  if (EDITS.has(name)) {
+    const file = String(path ?? "");
+    const diff =
+      name === "Write"
+        ? lineDiff(read(file), String(input.content ?? ""))
+        : lineDiff(
+            String(input.old_string ?? ""),
+            String(input.new_string ?? input.new_source ?? ""),
+          );
+    return { kind: "edit", detail: file, diff };
+  }
+  if (name === "Bash") return { kind: "command", detail: String(input.command ?? "") };
+  if (name.startsWith("mcp__diatomic__"))
+    return designQuestion(toolName(name), input, ctx.writeTools);
+  return { kind: "tool", detail: [name, path ?? input.url ?? ""].filter(Boolean).join(" ") };
+}
+
+/** Answers Claude Code's permission questions, which come as control requests in ask mode. */
+export function claudeAnswers(events: TurnEvents, ctx: SessionContext) {
+  const open = new Map<string, AbortController>();
+  return (event: Json, io: JsonLinesInput): void => {
+    const id = String(event.request_id);
+    if (event.type === "control_cancel_request") {
+      open.get(id)?.abort();
+      return;
+    }
+    const request = (event.request ?? {}) as Json;
+    const reply = (response: Json) =>
+      io.send({ type: "control_response", response: { request_id: id, ...response } });
+    if (request.subtype !== "can_use_tool") {
+      reply({ subtype: "error", error: "Not supported" });
+      return;
+    }
+    const input = (request.input ?? {}) as Json;
+    const question = claudeQuestion(String(request.tool_name), input, ctx);
+    const deny = (message: string) =>
+      reply({ subtype: "success", response: { behavior: "deny", message } });
+    if (!question) {
+      deny(OUTSIDE);
+      return;
+    }
+    const allow = () =>
+      reply({ subtype: "success", response: { behavior: "allow", updatedInput: input } });
+    if (question === true) {
+      allow();
+      return;
+    }
+    const withdrawn = new AbortController();
+    open.set(id, withdrawn);
+    void events.ask(question, withdrawn.signal).then((yes) => {
+      open.delete(id);
+      if (withdrawn.signal.aborted) return;
+      if (yes) allow();
+      else deny(DECLINED);
+    });
+  };
+}
+
 /**
  * Claude Code, run as the person installed it and signed in to it. Diatomic never sees its
  * credentials. Each turn is one `claude -p`, resuming the same session.
@@ -90,6 +164,8 @@ export function claudeSession(command: string, ctx: SessionContext): AgentSessio
     async run(prompt, choice, events, signal) {
       const [mcpCommand, ...mcpArgs] = ctx.mcp;
       const { state, handle } = claudeEvents(events);
+      const ask = choice.mode === "ask";
+      const answer = claudeAnswers(events, ctx);
       const { code, stderr } = await runJsonLines({
         command,
         args: [
@@ -97,9 +173,22 @@ export function claudeSession(command: string, ctx: SessionContext): AgentSessio
           "--output-format=stream-json",
           "--verbose",
           "--include-partial-messages",
-          // File edits in the project go ahead. Anything else follows the person's own rules, and
-          // is refused where Claude Code would have asked, because there's nobody to ask here.
-          `--permission-mode=${ctx.yolo ? "bypassPermissions" : "acceptEdits"}`,
+          ...(ask
+            ? [
+                "--input-format=stream-json",
+                "--permission-mode=default",
+                "--permission-prompt-tool=stdio",
+                // Edits are asked about even where the person's own rules allow them. Commands
+                // follow those rules, and Claude Code asks about the rest.
+                `--settings=${JSON.stringify({ permissions: { ask: [...EDITS, ...ctx.writeTools.map((t) => `mcp__diatomic__${t}`)] } })}`,
+              ]
+            : [
+                // File edits in the project go ahead. Anything else follows the person's own
+                // rules, and is refused where Claude Code would have asked.
+                `--permission-mode=${ctx.yolo ? "bypassPermissions" : "acceptEdits"}`,
+              ]),
+          // Its questions come as text, which the person answers with their next message.
+          "--disallowedTools=AskUserQuestion",
           "--allowedTools=mcp__diatomic",
           `--mcp-config=${JSON.stringify({ mcpServers: { diatomic: { command: mcpCommand, args: mcpArgs } } })}`,
           ...(choice.model ? [`--model=${choice.model}`] : []),
@@ -107,9 +196,16 @@ export function claudeSession(command: string, ctx: SessionContext): AgentSessio
           ...(session ? [`--resume=${session}`] : []),
         ],
         cwd: ctx.cwd,
-        input: prompt,
+        input: ask
+          ? JSON.stringify({ type: "user", message: { role: "user", content: prompt } })
+          : prompt,
+        interactive: ask,
         signal,
-        onEvent: handle,
+        onEvent(event, io) {
+          if (String(event.type).startsWith("control_")) answer(event, io);
+          else handle(event);
+          if (ask && event.type === "result") io.end();
+        },
       });
       if (state.session) session = state.session;
       if (signal.aborted) return;

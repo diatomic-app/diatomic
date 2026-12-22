@@ -13,9 +13,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentChatMessage } from "@diatomic-app/design";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { acpSession, allows } from "./acp.js";
-import { claudeEvents } from "./claude.js";
-import { codexEvents } from "./codex.js";
+import { acpSession, allows, questionFor } from "./acp.js";
+import { designQuestion, lineDiff, type Question } from "./ask.js";
+import { claudeAnswers, claudeEvents, claudeQuestion } from "./claude.js";
+import { codexEvents, codexQuestion } from "./codex.js";
 import { createAgentHub, type HubAgent, type SavedChoice } from "./hub.js";
 import { Snapshots } from "./snapshot.js";
 import type { AgentSession, ToolCall, TurnEvents } from "./types.js";
@@ -48,6 +49,7 @@ function recorder() {
       if (seen.text.at(-1)) seen.text.push("");
     },
     tool: (c) => seen.tools.push(c),
+    ask: async () => false,
   };
   return { seen, events };
 }
@@ -152,9 +154,114 @@ describe("what an agent may do without asking", () => {
   });
 });
 
+describe("what ask mode asks about", () => {
+  const ctx = { cwd: "/p", mcp: [], yolo: false, writeTools: ["theme_set"] };
+  it("shows the lines that change", () => {
+    expect(lineDiff("a\nb\nc\n", "a\nB\nc\n")).toBe("-b\n+B");
+    expect(lineDiff("", "x\ny\n")).toBe("+x\n+y");
+    expect(lineDiff("", "x\n".repeat(70)).split("\n").at(-1)).toBe(" … 10 more lines");
+  });
+  it("asks an ACP agent's edits, commands and design changes", () => {
+    const path = "/p/a.tsx";
+    const content = [{ type: "diff", path, oldText: "a", newText: "b" }];
+    expect(questionFor({ kind: "edit", content }, ctx)).toEqual({
+      kind: "edit",
+      detail: path,
+      diff: "-a\n+b",
+    });
+    expect(questionFor({ kind: "execute", title: "ls" }, ctx)).toEqual({
+      kind: "command",
+      detail: "ls",
+    });
+    expect(questionFor({ kind: "other", title: "diatomic_theme_set" }, ctx)).toMatchObject({
+      kind: "edit",
+    });
+    expect(questionFor({ kind: "other", title: "diatomic_component_list" }, ctx)).toBe(true);
+    expect(questionFor({ kind: "other", title: "mail_send" }, ctx)).toMatchObject({ kind: "tool" });
+  });
+  it("asks about a design tool only when it changes something", () => {
+    const writes = ["theme_set", "design_export"];
+    expect(designQuestion("component_list", {}, writes)).toBe(true);
+    expect(designQuestion("theme_set", { radius: 9 }, writes)).toMatchObject({
+      detail: "theme_set (radius: 9)",
+    });
+    expect(designQuestion("design_export", { react: true }, writes)).toBe(true);
+    expect(designQuestion("design_export", { save: true }, writes)).toMatchObject({ kind: "edit" });
+    // OpenCode asks before it says what the arguments are.
+    expect(designQuestion("design_export", {}, writes)).toMatchObject({ kind: "edit" });
+  });
+  it("never offers a change outside the project", () => {
+    for (const path of ["/etc/x", "/p/../q", "/project/a"]) {
+      expect(questionFor({ kind: "edit", locations: [{ path }] }, ctx)).toBe(false);
+      expect(claudeQuestion("Write", { file_path: path, content: "" }, ctx)).toBe(false);
+      const item = { changes: [{ path, kind: { type: "add" }, diff: "" }] };
+      expect(codexQuestion("item/fileChange/requestApproval", {}, item, ctx)).toBe(false);
+    }
+    expect(questionFor({ kind: "edit" }, ctx)).toBe(false);
+    expect(codexQuestion("item/fileChange/requestApproval", {}, undefined, ctx)).toBe(false);
+  });
+  it("shows Codex's change and command plainly", () => {
+    const item = {
+      changes: [{ path: "/p/a", kind: { type: "update" }, diff: "@@ -1 +1 @@\n-a\n+b\n" }],
+    };
+    expect(codexQuestion("item/fileChange/requestApproval", {}, item, ctx)).toMatchObject({
+      diff: "-a\n+b",
+    });
+    const params = { command: "/bin/bash -lc 'touch c.txt'" };
+    expect(codexQuestion("item/commandExecution/requestApproval", params, {}, ctx)).toEqual({
+      kind: "command",
+      detail: "touch c.txt",
+    });
+  });
+  it("answers Claude Code, unless it takes the question back", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const io = { send: (m: Record<string, unknown>) => sent.push(m), end() {} };
+    const asked: Question[] = [];
+    let settle = (_yes: boolean) => {};
+    const ask = (q: Question) => {
+      asked.push(q);
+      return new Promise<boolean>((done) => {
+        settle = done;
+      });
+    };
+    const answer = claudeAnswers({ ...recorder().events, ask }, ctx);
+    const request = (id: string, tool_name: string, input: unknown) =>
+      answer(
+        {
+          type: "control_request",
+          request_id: id,
+          request: { subtype: "can_use_tool", tool_name, input },
+        },
+        io,
+      );
+    request("1", "Bash", { command: "ls" });
+    settle(true);
+    await new Promise((r) => setTimeout(r));
+    expect(sent.pop()).toMatchObject({
+      response: {
+        request_id: "1",
+        response: { behavior: "allow", updatedInput: { command: "ls" } },
+      },
+    });
+    request("2", "Write", { file_path: "/etc/x", content: "" });
+    expect(sent.pop()).toMatchObject({ response: { response: { behavior: "deny" } } });
+    request("3", "Bash", { command: "ls" });
+    answer({ type: "control_cancel_request", request_id: "3" }, io);
+    settle(false);
+    await new Promise((r) => setTimeout(r));
+    expect(sent).toEqual([]);
+    expect(asked).toHaveLength(2);
+  });
+});
+
 describe("an ACP agent", () => {
   let session: AgentSession;
-  const ctx = () => ({ cwd: dir, mcp: ["diatomic", "mcp"], yolo: false });
+  const ctx = () => ({
+    cwd: dir,
+    mcp: ["diatomic", "mcp"],
+    yolo: false,
+    writeTools: ["theme_set"],
+  });
   const run = async (prompt: string, model?: string) => {
     const { seen, events } = recorder();
     await session.run(prompt, model ? { model } : {}, events, new AbortController().signal);
@@ -180,6 +287,48 @@ describe("an ACP agent", () => {
     expect(edit.tools.at(-1)).toMatchObject({ path: file("made.txt"), status: "done" });
     expect(existsSync(file("made.txt"))).toBe(true);
     expect((await run("command")).text).toContain("no");
+  });
+
+  it("asks in ask mode, and does what the answer says", async () => {
+    const asked: Question[] = [];
+    const turn = async (prompt: string, yes: boolean) => {
+      const { seen, events } = recorder();
+      const ask = async (q: Question) => {
+        asked.push(q);
+        return yes;
+      };
+      const signal = new AbortController().signal;
+      await session.run(prompt, { mode: "ask" }, { ...events, ask }, signal);
+      return seen.text.join("");
+    };
+    expect(await turn("edit", false)).toContain("no");
+    expect(existsSync(file("made.txt"))).toBe(false);
+    expect(await turn("command", true)).toContain("once");
+    expect(asked.map((q) => q.kind)).toEqual(["edit", "command"]);
+  });
+
+  it("stops an agent that edits without asking in ask mode", async () => {
+    const { events } = recorder();
+    const signal = new AbortController().signal;
+    await expect(session.run("sneak", { mode: "ask" }, events, signal)).rejects.toThrow(
+      "without asking",
+    );
+    await session.run("sneak", {}, events, signal);
+  });
+
+  it("restarts with its asking environment, and keeps the conversation", async () => {
+    session.close();
+    session = acpSession(process.execPath, [FAKE], "Fake", ctx(), {
+      env: () => ({ FAKE_ASKS: "1" }),
+    });
+    const say = async (mode: "auto" | "ask") => {
+      const { seen, events } = recorder();
+      await session.run("about", { mode }, events, new AbortController().signal);
+      return seen.text.join("");
+    };
+    expect(await say("auto")).toBe("small: s1 asks=no");
+    expect(await say("ask")).toBe("small: s1 loaded asks=1");
+    expect(await say("auto")).toBe("small: s1 loaded asks=no");
   });
 
   it("stops a turn and stays usable", async () => {
@@ -269,13 +418,14 @@ describe("undoing a turn", () => {
 });
 
 describe("the hub", () => {
-  const setup = (run: AgentSession["run"], saved?: SavedChoice) => {
+  const setup = (run: AgentSession["run"], saved?: SavedChoice, asks = true) => {
     const chat = new Map<string, AgentChatMessage>();
     const kept: SavedChoice[] = [];
     const opened: string[] = [];
     const agent = (id: string): HubAgent => ({
       id,
       label: id.toUpperCase(),
+      asks,
       open: () => {
         opened.push(id);
         return {
@@ -393,6 +543,7 @@ describe("the hub", () => {
     expect(hub.status().label).toBe("A · One · High");
     expect(kept.at(-1)).toEqual({
       agent: "a",
+      mode: "auto",
       choices: { a: { model: "m1", effort: "high" }, b: { model: "m1" } },
     });
     await expect(hub.select({ agent: "a", model: "--yolo" })).rejects.toThrow("valid model");
@@ -400,7 +551,77 @@ describe("the hub", () => {
     await hub.select({ agent: "a", model: "" });
     hub.prompt({ prompt: "one" });
     await idle();
-    expect(used).toEqual({ effort: "high" });
+    expect(used).toEqual({ effort: "high", mode: "auto" });
+    await hub.close();
+  });
+
+  const waiting = async (hub: ReturnType<typeof createAgentHub>, log: () => AgentChatMessage[]) => {
+    while (!hub.status().waiting) await new Promise((r) => setTimeout(r, 5));
+    return log().filter((m) => m.answer === "waiting");
+  };
+
+  it("asks about each change, and allowing all edits leaves commands to ask", async () => {
+    const got: boolean[] = [];
+    const { hub, idle, log, kept } = setup(async (prompt, choice, { ask }) => {
+      expect(choice.mode).toBe("ask");
+      expect(prompt).toContain("Ask mode");
+      got.push(await ask({ kind: "edit", detail: file("a.txt"), diff: "+x" }));
+      got.push(await ask({ kind: "edit", detail: "b" }));
+      got.push(await ask({ kind: "command", detail: "rm -rf x" }));
+    });
+    await hub.setMode("ask");
+    expect(kept.at(-1)).toMatchObject({ mode: "ask" });
+    hub.prompt({ prompt: "one" });
+    const [first] = await waiting(hub, log);
+    expect(first).toMatchObject({ role: "ask", ask: "edit", text: "a.txt", diff: "+x" });
+    hub.answer(first?.id ?? "", "all");
+    const [command] = await waiting(hub, log);
+    expect(command).toMatchObject({ ask: "command", text: "rm -rf x" });
+    // Changing to auto says yes to edits only.
+    await hub.setMode("auto");
+    expect(hub.status()).toMatchObject({ waiting: true, mode: "auto" });
+    hub.answer(command?.id ?? "", "no");
+    await idle();
+    expect(got).toEqual([true, true, false]);
+    expect(() => hub.answer(command?.id ?? "", "yes")).toThrow("any more");
+    await hub.close();
+  });
+
+  it("takes a message typed in place of an answer as a no, and runs it next", async () => {
+    const ran: string[] = [];
+    const { hub, idle, log } = setup(
+      async (prompt, _choice, { ask }, signal) => {
+        ran.push(prompt.split("\n")[0] ?? "");
+        if (ran.length > 1) return;
+        expect(await ask({ kind: "edit", detail: "a.txt" })).toBe(false);
+        expect(signal.aborted).toBe(true);
+      },
+      { mode: "ask" },
+    );
+    hub.prompt({ prompt: "one" });
+    hub.prompt({ prompt: "later" });
+    await waiting(hub, log);
+    hub.prompt({ prompt: "blue instead" });
+    await idle();
+    expect(ran).toEqual(["one", "blue instead", "later"]);
+    expect(log().filter((m) => m.role === "note")).toEqual([]);
+    expect(log().find((m) => m.role === "ask")?.answer).toBe("no");
+    await hub.close();
+  });
+
+  it("doesn't start an agent that can't ask in ask mode", async () => {
+    let ran = false;
+    const { hub, idle, log } = setup(
+      async () => {
+        ran = true;
+      },
+      { mode: "ask" },
+      false,
+    );
+    hub.prompt({ prompt: "one" });
+    await idle();
+    expect(ran).toBe(false);
+    expect(log().at(-1)).toMatchObject({ status: "error" });
     await hub.close();
   });
 });
