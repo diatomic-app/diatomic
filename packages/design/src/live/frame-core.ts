@@ -392,15 +392,10 @@ export function contentLayout(
   let modalWidth = 0;
   let modalHeight = 0;
   for (const { box, position, el } of overlays) {
-    if (box.width < 1 || box.height < 1) continue;
+    if (isEmpty(box)) continue;
     // A backdrop is exactly the window's size, whatever that is, so it says nothing about the room
     // the content needs. (A dialog bigger than the frame is not a backdrop.)
-    if (
-      position !== "modal" &&
-      Math.abs(box.width - viewport.width) <= 2 &&
-      Math.abs(box.height - viewport.height) <= 2
-    )
-      continue;
+    if (position !== "modal" && isFullViewport(box, viewport)) continue;
     if (position !== "modal" && anchored(el, position, box, viewport)) {
       // A little room past its edge, so its shadow and border aren't cut off — only when it
       // actually extends outside the grid (not an icon or label positioned inside an input).
@@ -411,8 +406,12 @@ export function contentLayout(
       if (box.bottom > grid.bottom)
         bottomExtent = Math.max(bottomExtent, box.bottom - grid.top + ANCHORED_MARGIN);
     } else {
-      modalWidth = Math.max(modalWidth, box.width + OVERLAY_MARGIN * 2);
-      modalHeight = Math.max(modalHeight, box.height + OVERLAY_MARGIN * 2);
+      // A bar or side panel stretched across the window would follow the frame as it grows, so
+      // it gets the size it has in a real window.
+      const across = Math.abs(box.width - viewport.width) <= 2;
+      const down = Math.abs(box.height - viewport.height) <= 2;
+      modalWidth = Math.max(modalWidth, across ? device.width : box.width + OVERLAY_MARGIN * 2);
+      modalHeight = Math.max(modalHeight, down ? device.height : box.height + OVERLAY_MARGIN * 2);
     }
   }
   return {
@@ -420,6 +419,31 @@ export function contentLayout(
     height: Math.ceil(Math.max(shiftY + bottomExtent, modalHeight)),
     shiftX: Math.ceil(shiftX),
     shiftY: Math.ceil(shiftY),
+  };
+}
+
+/**
+ * The window a component runs in: a browser window of the chosen device, or larger when its
+ * content is. The canvas shows only the part the content takes up. In a window as small as the
+ * component, media queries pick the phone layout, heights in vh collapse, and menus have no room
+ * to open where they would in the app. An overlay placed by the window (a centred dialog, a
+ * toast) would sit outside the part that shows, so while one is open the window fits the frame.
+ */
+export function componentWindow(
+  size: Size,
+  overlays: { box: Box; position: string; el: Element }[],
+  viewport: Size,
+): Size {
+  const placedByWindow = overlays.some(
+    ({ box, position, el }) =>
+      !isEmpty(box) &&
+      (position === "modal" ||
+        (!isFullViewport(box, viewport) && !anchored(el, position, box, viewport))),
+  );
+  if (placedByWindow) return size;
+  return {
+    width: Math.max(size.width, device.width),
+    height: Math.max(size.height, device.height),
   };
 }
 
@@ -441,6 +465,10 @@ function clipped(el: Element): boolean {
     if (style.position === "fixed") return false;
   }
   return false;
+}
+
+function isEmpty(box: Box): boolean {
+  return box.width < 1 || box.height < 1;
 }
 
 function isFullViewport(box: Box, viewport: Size): boolean {
@@ -520,9 +548,94 @@ function widenContainers(root: HTMLElement): void {
   }
 }
 
+/** Whether an element takes part in the normal flow, so it should fit inside its parent. */
+function inFlow(style: CSSStyleDeclaration): boolean {
+  return (
+    (style.position === "static" || style.position === "relative") &&
+    style.display !== "none" &&
+    style.float === "none"
+  );
+}
+
+/** Whether something in the example sticks out of the right side of the box it's in. */
+function spills(slot: HTMLElement): boolean {
+  for (const el of Array.from(slot.querySelectorAll<HTMLElement>("*")).slice(0, 500)) {
+    // Cheap test first; it also counts badges and icons placed over an edge on purpose.
+    if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 1) continue;
+    if (getComputedStyle(el).overflowX !== "visible") continue;
+    const edge = el.getBoundingClientRect().right + 1;
+    for (const child of Array.from(el.children)) {
+      if (child.getBoundingClientRect().right <= edge) continue;
+      const style = getComputedStyle(child);
+      if (inFlow(style) && !style.marginRight.startsWith("-") && !style.marginLeft.startsWith("-"))
+        return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * An example is as wide as its content, so a box sized as a share of its parent
+ * (max-width: 78%) comes out narrower than what's in it. Give those a parent with a width.
+ */
+const ROOMIER = [CONTAINER_WIDTH, 480, 640];
+const unfixable = new WeakSet<HTMLElement>();
+function widenSpills(root: HTMLElement): void {
+  for (const slot of Array.from(root.querySelectorAll<HTMLElement>(".dt-slot"))) {
+    if (slot.style.width || unfixable.has(slot) || !spills(slot)) continue;
+    slot.style.maxWidth = "100%";
+    const fits = ROOMIER.some((width) => {
+      slot.style.width = `${width}px`;
+      return !spills(slot);
+    });
+    if (fits) continue;
+    // It sticks out at any width, so that's how it's built.
+    slot.style.width = slot.style.maxWidth = "";
+    unfixable.add(slot);
+  }
+}
+
+/** Whether an element is drawn as a box of its own: rounded, with an edge or a fill. */
+function isCard(style: CSSStyleDeclaration): boolean {
+  return (
+    Number.parseFloat(style.borderTopLeftRadius) > 0 &&
+    Number.parseFloat(style.borderBottomLeftRadius) > 0 &&
+    (Number.parseFloat(style.borderTopWidth) > 0 ||
+      style.boxShadow !== "none" ||
+      !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor))
+  );
+}
+
+/**
+ * A component made of several cards, one after the other, leaves the space between them to the
+ * page it's in, so on its own they'd touch. Mark those for the frame's default gap (FRAME_STYLE).
+ */
+function spaceCards(root: HTMLElement): void {
+  for (const el of Array.from(root.querySelectorAll("[data-dt-gap]")))
+    el.removeAttribute("data-dt-gap");
+  for (const slot of Array.from(root.querySelectorAll(".dt-slot, .dt-page-alone .dt-page"))) {
+    const cards = Array.from(slot.children)
+      .map((el) => ({ el, style: getComputedStyle(el), box: el.getBoundingClientRect() }))
+      .filter(({ style, box }) => inFlow(style) && !isEmpty(box));
+    // Measured before any is marked, as each mark moves the cards after it.
+    const touching = cards.filter(({ style, box }, i) => {
+      const above = cards[i - 1];
+      return (
+        above !== undefined &&
+        Math.abs(box.top - above.box.bottom) < 1 &&
+        isCard(style) &&
+        isCard(above.style)
+      );
+    });
+    for (const { el } of touching) el.setAttribute("data-dt-gap", "");
+  }
+}
+
 export function startReporting(root: HTMLElement, errors: string[], notes: string[] = []): void {
   const report = () => {
     widenContainers(root);
+    widenSpills(root);
+    spaceCards(root);
     const findings: string[] = [...notes];
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const overlays = overlaysIn(root, viewport);
@@ -534,7 +647,9 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
       const box = slot.getBoundingClientRect();
       if (!inPortal && (slot.childElementCount === 0 || box.height < 1))
         findings.push(
-          "Renders nothing on its own. Add a story or an example to show it with content.",
+          slot.childElementCount > 0 && deviceName === "desktop"
+            ? "Shows nothing at desktop size. Try it at Mobile, or add an example with content."
+            : "Renders nothing on its own. Add a story or an example to show it with content.",
         );
     }
     findings.push(...contrastProblems(root));
@@ -543,6 +658,7 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     // content, and any menu or dialog it opened.
     const page = Boolean(root.querySelector(".dt-page"));
     let measured: Size;
+    let runsIn: Size | undefined;
     if (page) {
       measured = device;
     } else {
@@ -555,11 +671,14 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
       !page && deviceName !== "desktop"
         ? { width: device.width, height: measured.height }
         : measured;
+    if (!page) runsIn = componentWindow(reported, overlays, viewport);
     parent.postMessage(
       {
         type: "diatomic:frame",
         // The content's own size: the page's would include the frame's current size.
         ...reported,
+        // The window to run it in, when that's larger than the part to show.
+        ...(runsIn ? { window: runsIn } : {}),
         // The person made this change, so the canvas keeps the frame in view.
         interactive: interactedRecently(),
         findings: [...new Set(findings)],
@@ -607,12 +726,33 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   // The canvas's panel shortcuts also work after a click in the frame, unless the component
   // uses the key itself or the person is typing.
   window.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.defaultPrevented || e.altKey) return;
+    if (e.metaKey || e.ctrlKey) {
+      // The zoom keys zoom the canvas, as they do outside a frame, not the browser page.
+      if (!/^[=+-]$/.test(e.key) || parent === window) return;
+      e.preventDefault();
+      parent.postMessage({ type: "diatomic:key", key: e.key }, "*");
+      return;
+    }
     if (e.key !== "[" && e.key !== "]") return;
     const el = e.target as HTMLElement | null;
     if (el?.isContentEditable || isTextField(el) || el?.tagName === "SELECT") return;
     parent.postMessage({ type: "diatomic:key", key: e.key }, "*");
   });
+  // A pinch, or Ctrl/Cmd and the wheel, would zoom the whole browser page. It's meant for the
+  // canvas, which never sees a wheel event over a frame, so pass it on.
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || parent === window) return;
+      e.preventDefault();
+      parent.postMessage(
+        { type: "diatomic:zoom", deltaY: e.deltaY, x: e.clientX, y: e.clientY },
+        "*",
+      );
+    },
+    { passive: false },
+  );
   // Double-clicking a frame's content focuses the frame on the canvas, as on its title.
   document.addEventListener("dblclick", () => parent.postMessage({ type: "diatomic:focus" }, "*"));
   window.addEventListener("load", later);
