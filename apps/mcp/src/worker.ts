@@ -24,8 +24,9 @@ export interface Env {
 const INSTRUCTIONS =
   "Diatomic's design tools compute from their arguments: design_scale for spacing and type scales from a base and ratio, component_render to render a component spec in every variant and state with a theme, component_check for WCAG 2.2 accessibility findings, and design_export for DTCG JSON and CSS tokens. Colors and sizes come from the theme: write specs, never raw values. To render a project's own components live, install the Diatomic CLI (https://diatomic.app).";
 
+// Not exported: Workers refuses to start when the entry module exports anything but handlers.
 /** Maximum JSON-RPC request body accepted by /mcp (256 KB). */
-export const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_BYTES = 256 * 1024;
 
 const CORS = {
   "access-control-allow-origin": "*",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import worker from "./worker.js";
+import worker, * as entry from "./worker.js";
 
 const env = {};
 const post = (body: unknown, headers: Record<string, string> = {}) =>
@@ -17,6 +17,10 @@ const post = (body: unknown, headers: Record<string, string> = {}) =>
   );
 
 describe("hosted MCP worker", () => {
+  it("exports only the handler, or Workers refuses to start it", () => {
+    expect(Object.keys(entry)).toEqual(["default"]);
+  });
+
   it("lists only the stateless design tools, all read-only", async () => {
     const res = await post({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
