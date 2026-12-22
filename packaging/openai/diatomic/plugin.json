@@ -1,0 +1,92 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "diatomic",
+  "version": "1.0.0",
+  "description": "Design, check and export UI components with your own design system.",
+  "author": {
+    "name": "Diatomic",
+    "url": "https://diatomic.app"
+  },
+  "homepage": "https://diatomic.app",
+  "repository": "https://github.com/diatomic-app/diatomic",
+  "license": "MIT",
+  "keywords": ["design", "design-system", "components", "accessibility", "tokens"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Diatomic",
+        "shortDescription": "Design with your design system",
+        "longDescription": "Diatomic gives your agent design tools that follow rules instead of guesses. Describe a component and it renders every variant and state with your theme, and checks each one for accessibility: text and UI contrast, focus states, target size and labels (WCAG 2.2). It builds spacing and type scales from a base unit and ratio, and exports your tokens as DTCG JSON and CSS variables, and your components as typed React.\n\nInstall the Diatomic CLI to go further: your project's real components and pages render live in your browser as the agent edits them.",
+        "developerName": "Diatomic",
+        "category": "Developer Tools",
+        "capabilities": ["Render components", "Check accessibility", "Export design tokens"],
+        "websiteURL": "https://diatomic.app",
+        "supportURL": "https://diatomic.app/support",
+        "privacyPolicyURL": "https://diatomic.app/privacy",
+        "termsOfServiceURL": "https://diatomic.app/terms",
+        "defaultPrompt": [
+          "Make a primary, secondary and danger button from brand color #4f46e5, and check them for accessibility.",
+          "Give me a spacing scale on a 4px base and a type scale at a 1.25 ratio from 16px.",
+          "Is a primary button accessible with brand color #22c55e? Fix the theme if not."
+        ],
+        "brandColor": "#7c4dff",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "A spacing and type scale from a base unit and ratio",
+              "prompt": "Generate a spacing scale with a 4px base and a type scale with ratio 1.25 from 16px.",
+              "tools_triggered": "design_scale",
+              "expected_behavior": "Spacing steps (4, 8, 12, 16, 24, 32 and up) and type sizes rounded to whole pixels."
+            },
+            {
+              "description": "A component in several variants and sizes",
+              "prompt": "Render a button called Save in primary and secondary, sizes sm and md, from brand #4f46e5.",
+              "tools_triggered": "component_render",
+              "expected_behavior": "Every variant and state of the button, its CSS, and any accessibility findings."
+            },
+            {
+              "description": "An accessibility check on a light brand color",
+              "prompt": "Check whether a primary badge labelled New passes accessibility with brand color #22c55e.",
+              "tools_triggered": "component_check",
+              "expected_behavior": "Findings with the contrast ratio and what's required, or a pass."
+            },
+            {
+              "description": "Tokens and React code for a component",
+              "prompt": "Export a Save button for brand #0ea5e9 with 8px radius as React.",
+              "tools_triggered": "design_export",
+              "expected_behavior": "DTCG tokens, CSS variables, and the button as typed React with its stylesheet."
+            },
+            {
+              "description": "Rendering a component and fixing what the check finds",
+              "prompt": "Make an email input with a placeholder and help text, show all its states, and fix any contrast problems.",
+              "tools_triggered": "component_render, component_check",
+              "expected_behavior": "The input in all its states, with the theme or spec adjusted until the check passes."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Nothing to do with design",
+              "prompt": "What's the weather in Paris?"
+            },
+            {
+              "description": "Needs access to the person's files, which these tools don't have",
+              "prompt": "Read my project's files and change the header component."
+            },
+            {
+              "description": "A writing task",
+              "prompt": "Write a cover letter for a design job."
+            }
+          ]
+        },
+        "commerce": false
+      },
+      "publication": {
+        "release_notes": "First release: spacing and type scales, component rendering in every variant and state, WCAG 2.2 accessibility checks, and export to DTCG tokens, CSS and React."
+      }
+    }
+  }
+}
