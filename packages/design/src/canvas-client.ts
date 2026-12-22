@@ -214,6 +214,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       f.style.top = y0 + "px";
       placed.push({ x: x0, y: y0, w: w0, h: h0 });
     }
+    followFocus();
     if (!from) return;
     for (const [f, p] of from) {
       const q = pos(f);
@@ -224,6 +225,25 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         { duration: FRAME_MS, easing: EASE },
       );
     }
+  }
+
+  // Frames that load late push the others along. Move the view with the focused one, so it stays
+  // where the person is looking.
+  function followFocus() {
+    const f = recentFocus && frames().find((x) => x.dataset.slug === recentFocus);
+    if (!f) return;
+    const was = focusPos, now = pos(f);
+    focusPos = now;
+    if (!was || !view || autoFit || drag) return;
+    if (Math.abs(now.x - was.x) < 1 && Math.abs(now.y - was.y) < 1) return;
+    glide({ z: view.z, x: view.x - (now.x - was.x) * view.z, y: view.y - (now.y - was.y) * view.z });
+  }
+  function clearFocus() {
+    focusAfterResize = "";
+    recentFocus = "";
+    pendingRefitSlug = "";
+    focusPos = null;
+    clearTimeout(focusTimer);
   }
 
   function bounds(list) {
@@ -238,6 +258,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function fit(list, maxZ, smooth) {
+    // Showing several frames is a new view, not the focused frame's.
+    if (list.length > 1) clearFocus();
     const b = bounds(list);
     const r = canvas.getBoundingClientRect();
     const pad = 64;
@@ -277,16 +299,25 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     const f = allFrames().find((x) => x.dataset.slug === selected);
     const awaitingSize = !!(focus && f && f.classList.contains("app") && !liveSized.has(selected));
-    focusAfterResize = awaitingSize ? selected : "";
     if (focus && f) {
+      clearFocus();
       recentFocus = selected;
       recentFocusAt = Date.now();
+      focusPos = pos(f);
       autoFit = false;
       if (!awaitingSize) fit([f], 1, true);
-    } else {
-      recentFocus = "";
-      pendingRefitSlug = "";
-    }
+      else {
+        focusAfterResize = selected;
+        // A lazy iframe far outside the view never loads, so its size would never come.
+        const iframe = f.querySelector("iframe.live-frame");
+        if (iframe) iframe.loading = "eager";
+        // Go to a slow or broken frame anyway; it's fitted again once its size is known.
+        focusTimer = setTimeout(() => {
+          const waiting = focusAfterResize && !drag && frames().find((x) => x.dataset.slug === focusAfterResize);
+          if (waiting) fit([waiting], 1, true);
+        }, 500);
+      }
+    } else if (changed) clearFocus(); // A reload selects the same frame again and keeps its focus.
     updateStepper();
     renderInspector();
     if (changed && !calm()) $("#inspector").animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 120, easing: EASE });
@@ -519,9 +550,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // The person moves the view themselves: stop fitting it to the frames.
   function takeView() {
     autoFit = false;
-    focusAfterResize = "";
-    recentFocus = "";
-    pendingRefitSlug = "";
+    clearFocus();
     stopGlide();
   }
   function wheelZoom(deltaY, x, y) {
@@ -556,9 +585,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       return;
     }
     if (e.button === 1 || spaceDown || (!frame && e.button === 0)) {
-      focusAfterResize = "";
-      recentFocus = "";
-      pendingRefitSlug = "";
+      clearFocus();
       stopGlide();
       drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
       canvas.classList.add("panning");
@@ -1764,6 +1791,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let focusAfterResize = "";
   let recentFocus = "";
   let recentFocusAt = 0;
+  // Where the focused frame was last placed, and the wait before going to one with no size yet.
+  let focusPos = null;
+  let focusTimer = 0;
   let pendingRefitSlug = "";
   let replaceTimer = 0;
   let keepSlug = "";
@@ -1933,7 +1963,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
   // Lay the frames out again once they've settled at their new sizes, and keep what the person
   // is looking at in view.
+  let layoutRun = 0;
   function afterResize() {
+    const run = ++layoutRun;
     clearTimeout(replaceTimer);
     replaceTimer = setTimeout(() => {
       if (drag) return;
@@ -1946,6 +1978,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         if (drag) return;
         place(true);
         if (autoFit) fit(frames(), 1, true);
+        // Another frame reported meanwhile and may still be easing: focus once that has settled.
+        else if (run !== layoutRun && (focusAfterResize || pendingRefitSlug)) return;
         else if (focusAfterResize && liveSized.has(focusAfterResize)) {
           const target = frames().find((x) => x.dataset.slug === focusAfterResize);
           focusAfterResize = "";
