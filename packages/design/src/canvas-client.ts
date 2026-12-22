@@ -516,17 +516,26 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
   }
 
-  canvas.addEventListener("wheel", (e) => {
-    e.preventDefault();
+  // The person moves the view themselves: stop fitting it to the frames.
+  function takeView() {
     autoFit = false;
     focusAfterResize = "";
     recentFocus = "";
     pendingRefitSlug = "";
     stopGlide();
+  }
+  function wheelZoom(deltaY, x, y) {
+    takeView();
     const r = canvas.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
-    else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
+    zoomAt(Math.exp(-deltaY * 0.01), x - r.left, y - r.top);
+  }
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) wheelZoom(e.deltaY, e.clientX, e.clientY);
+    else { takeView(); view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
   }, { passive: false });
+  // A pinch over the panels would zoom the whole browser page and break the layout.
+  window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.target.closest(".pop, .menu, .stepper, .pick-bar")) return;
@@ -623,6 +632,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       return;
     }
     if (typing(e.target)) return;
+    // The zoom keys zoom the canvas, not the page. Ctrl/Cmd+0 still resets the browser's zoom.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && /^[=+-]$/.test(e.key)) { e.preventDefault(); zoomCenter(e.key === "-" ? 1 / 1.2 : 1.2); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) { /* leave browser shortcuts alone */ }
     else if (e.key === "[") { setPanel("side", !panels.side); return; }
     else if (e.key === "]") { toggleDock(); return; }
@@ -1726,7 +1737,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const shown = frame.querySelector("iframe.live-frame");
     iframe.classList.add("incoming");
     // Same window as the one on screen, so it lays out as it will be shown.
-    iframe.style.width = shown.style.width; iframe.style.height = shown.style.height;
+    iframe.style.cssText = shown.style.cssText;
     iframe.removeAttribute("loading");
     iframe.dataset.modeBound = "1";
     bindLoad(frame, iframe);
@@ -1796,19 +1807,28 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   // Size a live frame to its content. The iframe takes its new size at once, so the content
   // inside never sees an in-between window, and the frame around it eases from the old size to
-  // the new one. Returns whether the size changed.
-  function resizeFrame(frame, iframe, width, height) {
+  // the new one. A component runs in a browser-sized window (win), and the iframe's margins and
+  // clip leave only its content showing. Returns whether the size changed.
+  function setWindow(iframe, w, h, win) {
+    const ww = Math.max(w, Math.min(2400, (win && win.width) || 0));
+    const wh = Math.max(h, Math.min(4000, (win && win.height) || 0));
+    iframe.style.width = ww + "px";
+    iframe.style.height = wh + "px";
+    iframe.style.margin = "0 " + (w - ww) + "px " + (h - wh) + "px 0";
+    iframe.style.clipPath = ww > w || wh > h ? "inset(0 " + (ww - w) + "px " + (wh - h) + "px 0 round 10px)" : "none";
+  }
+  function resizeFrame(frame, iframe, width, height, win) {
     const pad = frame.dataset.kind === "page" ? 2 : 0;
     const w = Math.max(240, Math.min(2400, (width || 0) + pad));
     const h = Math.max(40, Math.min(4000, height || 0));
-    const ow = parseFloat(iframe.style.width) || iframe.offsetWidth;
-    const oh = parseFloat(iframe.style.height) || iframe.offsetHeight;
+    const box = getComputedStyle(iframe);
+    const ow = iframe.offsetWidth + parseFloat(box.marginRight);
+    const oh = iframe.offsetHeight + parseFloat(box.marginBottom);
     const body = iframe.parentElement;
     const before = sizeOf(body);
     const held = releaseBody(body);
+    setWindow(iframe, w, h, win);
     if (!held && Math.abs(ow - w) < 1 && Math.abs(oh - h) < 1) return false;
-    iframe.style.width = w + "px";
-    iframe.style.height = h + "px";
     easeBody(body, before);
     return true;
   }
@@ -1862,16 +1882,22 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   window.addEventListener("message", (e) => {
     const msg = e.data;
-    if (!msg || !/^diatomic:(frame|focus|key|picked|pick-ready)$/.test(msg.type)) return;
+    if (!msg || !/^diatomic:(frame|focus|key|zoom|picked|pick-ready)$/.test(msg.type)) return;
     const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
     if (!iframe) return;
     // The frame has the keyboard after a click in it, so it passes the panel shortcuts on.
     if (msg.type === "diatomic:key") {
       if (msg.key === "[") setPanel("side", !panels.side);
       else if (msg.key === "]") toggleDock();
+      else if (/^[=+-]$/.test(msg.key)) zoomCenter(msg.key === "-" ? 1 / 1.2 : 1.2);
       else if (msg.key === "v") setPicking(!picking);
       else if (msg.key === "c") setCommenting(!commenting);
       else if (msg.key === "Escape" && (picking || commenting || pick)) escape();
+      return;
+    }
+    if (msg.type === "diatomic:zoom") {
+      const r = iframe.getBoundingClientRect();
+      if (Number.isFinite(msg.deltaY)) wheelZoom(msg.deltaY, r.left + msg.x * view.z, r.top + msg.y * view.z);
       return;
     }
     if (msg.type === "diatomic:pick-ready") { startPicker(iframe.closest(".frame"), iframe); return; }
@@ -1893,7 +1919,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else if (frame.dataset.kind === "page" && msg.width !== DEVICES[targetDevice].width) sendDevice(frame, iframe);
     if (msg.mode && msg.mode !== frameMode(slug)) sendMode(frame, iframe);
     liveSized.add(slug);
-    const resized = resizeFrame(frame, iframe, msg.width, msg.height);
+    const resized = resizeFrame(frame, iframe, msg.width, msg.height, msg.window);
     if (resized && !msg.interactive && slug === recentFocus && Date.now() - recentFocusAt < 5000) {
       pendingRefitSlug = slug;
     }
@@ -1965,10 +1991,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (frame.dataset.kind === "page") {
         iframe.style.width = size.width + 2 + "px";
         iframe.style.height = size.height + "px";
-      } else if (dev !== "desktop") {
-        iframe.style.width = size.width + "px";
       } else {
-        iframe.style.width = "1100px";
+        setWindow(iframe, Math.min(size.width, 1100), size.height, size);
       }
       if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:device", device: dev, width: size.width, height: size.height }, "*");
     }

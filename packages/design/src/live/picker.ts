@@ -203,7 +203,12 @@ export function startPicking(): void {
     if (!pickable(el)) return undefined;
     const fills = (root: Element) => {
       const box = root.getBoundingClientRect();
-      return box.width * box.height > innerWidth * innerHeight * 0.9;
+      // A component's window is larger than the part that shows, which is its examples.
+      const shown = document.querySelector<HTMLElement>(".dt-grid");
+      const area = shown
+        ? shown.offsetWidth * shown.offsetHeight
+        : window.innerWidth * window.innerHeight;
+      return box.width * box.height > area * 0.9;
     };
     return targetOf(
       el,

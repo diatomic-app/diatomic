@@ -480,10 +480,10 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .frow.editing .name::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--accent);animation:dt-pulse 1s ease-in-out infinite}
 .frame.editing .frame-title{color:var(--accent-ink)}.frame.editing .frame-title::after{content:attr(data-edit-label);padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:500}
 @media (prefers-reduced-motion:reduce){.agent-pill i,.ask-status i,.rail i,.chat-typing i,.chat-msg.tool i,.frow.editing .name::after,.frame.editing .frame-body::before{animation:none!important}}
-.frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;border-radius:10px;width:320px;height:120px;background:transparent}
+.frame.app .frame-body{display:flow-root;padding:0;min-width:240px}.live-frame{display:block;border:0;border-radius:10px;width:1280px;height:800px;margin:0 -960px -680px 0;clip-path:inset(0 960px 680px 0 round 10px);background:transparent}
 /* A new build loads behind the one on screen, then the old one fades away over it. */
 .live-frame.incoming{position:absolute;left:0;top:0;visibility:hidden}.outgoing{position:absolute;left:0;top:0;border:0;border-radius:10px;z-index:1;pointer-events:none}
-.frame[data-kind=page] .live-frame{width:1282px;height:800px}
+.frame[data-kind=page] .live-frame{width:1282px;height:800px;margin:0;clip-path:none}
 .frame.app pre.err{margin:16px;white-space:pre-wrap;max-width:480px;font:12px/1.5 var(--mono);color:var(--warn-ink)}
 .stepper{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 16px);overflow-x:auto;scrollbar-width:none;display:flex;align-items:center;gap:4px;padding:4px;border-radius:10px;background:var(--panel);box-shadow:0 1px 2px #14141e0f,0 6px 20px #14141e14;z-index:2;white-space:nowrap}
 .stepper button{all:unset;box-sizing:border-box;height:30px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}.stepper button:hover{background:var(--hover)}

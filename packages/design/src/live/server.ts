@@ -63,12 +63,16 @@ function humanize(name: string): string {
 // Pages keep the browser's default body margin, as in the app (unless the app's CSS resets it).
 // A page shown alone, without the app layout that would space it, gets the same inset as a
 // component frame, so its content doesn't touch the frame's edge.
+// A component's frame starts at the window's top left corner, whatever the app's own page does
+// (Vite's starter centres #root).
 export const FRAME_STYLE = `html,body:not(.dt-page-body){margin:0}
+html body:not(.dt-page-body){display:block;margin:0;padding:0}html body:not(.dt-page-body)>#root{max-width:none;margin:0;padding:0}
 .dt-page-alone .dt-page{padding:24px;box-sizing:border-box}
 .dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
 html[data-device="tablet"] .dt-grid,html[data-device="mobile"] .dt-grid{width:100%;max-width:100%}
 .dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
 .dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
+[data-dt-gap]{margin-top:16px!important}
 .dt-page{width:var(--dt-page-w,1280px);min-height:var(--dt-page-h,800px)}
 .dt-error{margin:0;padding:12px;color:#b42318;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-width:440px}`;
 
