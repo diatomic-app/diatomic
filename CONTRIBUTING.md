@@ -42,6 +42,8 @@ Diatomic is on `0.x`. Until 1.0, minor versions may break experimental APIs; eve
 
 Releases use [Changesets](https://github.com/changesets/changesets). All `@diatomic-app/*` packages share one version. On `main`, the Release workflow keeps a "Version packages" pull request open that applies the pending changesets (`pnpm version-packages`: versions and each package's `CHANGELOG.md`). Merge it, then publish by running the Release workflow by hand with "publish" ticked: it publishes from CI with npm trusted publishing, so no npm token is stored. `pnpm release` still publishes from a maintainer's machine. After a release, `node scripts/homebrew-formula.mjs` writes the Homebrew formula for the new version to `packaging/homebrew/diatomic.rb`; copy it to `Formula/diatomic.rb` in the `diatomic-app/homebrew-tap` repository.
 
+The Claude plugin in `plugins/diatomic` runs an exact version of the CLI, and Claude's directory picks up changes to it from `main`. After each npm release, run `pnpm build && node scripts/plugin.mjs sync` on the released commit and merge the result: it moves the plugin to the new version and rewrites its skills from `packages/cli/src/commands/setup.ts`. Don't edit those skills or versions by hand, and don't sync before the version is on npm. CI runs `node scripts/plugin.mjs check`.
+
 ## Extensions and third-party code
 
 Do not add dependencies that run network or shell access at install time. Extensions follow the [trust and sandboxing policy](docs/extensions.md): data before code, and code isolated with nothing granted by default.

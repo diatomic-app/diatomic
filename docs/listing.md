@@ -1,7 +1,38 @@
 # Directory listing materials
 
-Draft text and review material for listing Diatomic in Claude's connector directory (ALL-142)
-and in ChatGPT and Codex (ALL-143). Both need the hosted server (ALL-139) live first.
+Draft text and review material for listing Diatomic as a Claude plugin, in Claude's connector
+directory (ALL-142) and in ChatGPT and Codex (ALL-143). The plugin runs on the person's computer
+and needs no hosting. The other two need the hosted server (ALL-139) live first.
+
+## Claude plugin
+
+Submit at https://claude.ai/directory/manage: **Submit new**, then **Plugin bundle**. It needs a
+paid Claude plan and a connected GitHub account that can push to the repository. See Anthropic's
+[checklist](https://claude.com/docs/plugins/pre-submission-checklist) and
+[steps](https://claude.com/docs/plugins/submit).
+
+| Field | Value |
+|---|---|
+| Repository | `diatomic-app/diatomic` |
+| Plugin path | `plugins/diatomic` |
+| Branch or tag | leave empty (follows `main`) |
+
+The listing's name, description, icon and links come from `plugins/diatomic/.claude-plugin/plugin.json`,
+and its long description from the plugin's README.
+
+Suggested answers for **Data handling**, to confirm before submitting:
+
+- Reads or stores personal data: no. It reads the open project's source and stores its own files
+  in the project's `diatomic/` folder.
+- Sends data to other services: no. It downloads the CLI from npm, and fetches a public web page
+  only when asked to study brand guidelines there.
+- Keeps data: nothing leaves the computer, so Diatomic keeps none.
+- Intended for people under 18: no.
+
+Expect a **Policy hold**, not a rejection, for "Runs a pinned npx or uvx package": a reviewer
+always reads plugins that start a package from npm. The repository can be private for validation
+and review (the portal asks to upload its source to Anthropic), and must be public before the
+listing goes live.
 
 ## Pages
 

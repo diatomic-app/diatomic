@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "diatomic": {
+      "command": "npx",
+      "args": ["-y", "@diatomic-app/cli@0.12.1", "mcp"]
+    }
+  }
+}
