@@ -4,9 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-22
+
+### Changed
+
+- The preview's right side is a strip of icons that opens the selected component or the chat, one at a time and at full height.
+- A frame pulses while the agent updates it, and so does its name in the frames panel.
+- The agent in the preview's own chat no longer gets live components for its replies: the canvas shows them. Desktop coding agents still do.
+
 ### Fixed
 
-- The agent's replies in the preview chat are formatted: bold, lists, quotes, code, tables and links no longer show as raw Markdown. The chat is taller, opens at the newest message, and stays put when you scroll up to read.
+- The agent's replies in the preview chat are formatted: bold, lists, quotes, code, tables and links no longer show as raw Markdown. The chat opens at the newest message, and stays put when you scroll up to read.
+- A component created while the preview is open now opens on the canvas by itself, and frames say "Updated" when a stylesheet or component they use changes.
+- The agent no longer says a live preview is shown "above" when there isn't one.
 
 ## [0.13.0] - 2026-12-22
 

@@ -1,6 +1,6 @@
 {
   "name": "@diatomic-app/design",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "Diatomic design engine: renders a project's real components live in the browser, imports its tokens, checks accessibility and exports tokens.",
   "type": "module",
   "license": "MIT",
