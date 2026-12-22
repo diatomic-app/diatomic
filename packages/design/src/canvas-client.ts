@@ -409,7 +409,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (typing(e.target)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) { /* leave browser shortcuts alone */ }
     else if (e.key === "[") { setPanel("side", !panels.side); return; }
-    else if (e.key === "]") { setPanel("inspector", !panels.inspector); return; }
+    else if (e.key === "]") { toggleDock(); return; }
     else if (e.key === "ArrowLeft" && !e.shiftKey) { step(-1); return; }
     else if (e.key === "ArrowRight" && !e.shiftKey) { step(1); return; }
     if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setCommenting(!commenting); return; }
@@ -461,7 +461,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       for (const card of $$("#brand-page .bp-rule")) card.hidden = want !== "all" && card.dataset.source !== want;
       return;
     }
-    const t = e.target.closest("[data-action],[data-select],[data-arrange],[data-comment]");
+    const t = e.target.closest("[data-action],button[data-dock],[data-select],[data-arrange],[data-comment]");
     if (!t) return;
     if (t.dataset.action === "brand-study-toggle") {
       const panel = $("#brand-study-panel");
@@ -510,14 +510,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       showThread(t.dataset.comment);
       return;
     }
-    if (t.dataset.select) focusFrame(t.dataset.select);
+    if (t.dataset.dock) setDock(panels.dock === t.dataset.dock ? "" : t.dataset.dock, true);
+    else if (t.dataset.select) focusFrame(t.dataset.select);
     else if (t.dataset.arrange) {
       layout = { arrange: t.dataset.arrange, frames: {} };
       place(true); fit(frames(), 1, true); save(); syncArrange();
     } else {
       const a = t.dataset.action;
       if (a === "toggle-side") setPanel("side", !panels.side);
-      else if (a === "toggle-inspector") setPanel("inspector", !panels.inspector);
       else if (a === "more") {
         const g = t.closest(".group");
         g.classList.add("opening");
@@ -698,15 +698,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     return "<select data-k=\"" + name + "\">" + (inherit ? "<option value=\"\"" + (value ? "" : " selected") + ">theme (" + esc(inherit) + ")</option>" : "") + opts.join("") + (value && !known ? "<option selected value=\"" + esc(value) + "\">" + esc(value) + "</option>" : "") + "</select>";
   }
 
-  // ---- Audit panel ---------------------------------------------------------------------------
-  // The selected frame's checks, comments, a prompt for your agent and, folded away, the
-  // controls to tweak it by hand. With nothing selected: the library, all comments and layout.
+  // ---- Component panel -----------------------------------------------------------------------
+  // The selected frame's checks, comments and, folded away, the controls to tweak it by hand. With nothing selected: the library, all comments and layout.
   const WARN_ICON = "<svg aria-hidden=true width=16 height=16 viewBox='0 0 16 16'><circle cx=8 cy=8 r=7 fill='#ea580c'/><rect x=7.25 y=4 width=1.5 height=5 rx=.75 fill='#fff'/><circle cx=8 cy=11.3 r=.9 fill='#fff'/></svg>";
   const PASS_ICON = "<svg aria-hidden=true width=16 height=16 viewBox='0 0 16 16' fill=none stroke='#16a34a' stroke-width=1.6 stroke-linecap=round stroke-linejoin=round><path d='M3.5 8.5l3 3 6-6.5'/></svg>";
   const SEND_ICON = "<svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=none stroke=currentColor stroke-width=1.5 stroke-linecap=round stroke-linejoin=round><path d='M6 10V2M2.5 5.5L6 2l3.5 3.5'/></svg>";
   let fixes = [];
   let askDraft = "";
-  let askFor = "";
+  let unread = false;
   let agentState = data.agent || { connected: false };
   function askStatusMeta() {
     if (agentState.connected && agentState.busy) {
@@ -739,7 +738,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (!form) return;
     const m = askStatusMeta();
     const st = form.querySelector(".ask-status");
-    if (st) {
+    if (st && !!agentState.agent !== (st.tagName === "BUTTON")) st.outerHTML = askStatusHtml();
+    else if (st) {
       st.dataset.connected = agentState.connected ? "true" : "false";
       st.dataset.busy = agentState.connected && agentState.busy ? "true" : "false";
       st.title = m.title;
@@ -753,6 +753,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     const stop = form.querySelector(".stop");
     if (stop) stop.hidden = !agentState.canStop;
+    syncRail();
   }
 
   function ago(iso) {
@@ -841,16 +842,30 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (i >= 0) chatMessages[i] = msg;
     else chatMessages.push(msg);
     if (chatMessages.length > 100) chatMessages = chatMessages.slice(-100);
+    if (panels.dock !== "ask" && (msg.role === "assistant" || msg.role === "changes")) { unread = true; syncRail(); }
     syncChatFeed();
   }
-  function ask(name) {
-    if (askFor !== selected) { askDraft = ""; askFor = selected; promptHistIdx = -1; }
+  // The chat is drawn once, so a redraw of the component's panel never touches what's typed here.
+  function askStatusHtml() {
     const m = askStatusMeta();
-    return "<div class=grow></div><div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
-      "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
-      "<div class=ask-row>" + (agentState.agent ? "<button type=button class=ask-status data-action=agents aria-haspopup=dialog" : "<span class=ask-status") + " data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span>" + (agentState.agent ? CHEVRON + "</button>" : "</span>") +
+    return (agentState.agent ? "<button type=button class=ask-status data-action=agents aria-haspopup=dialog" : "<span class=ask-status") + " data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span>" + (agentState.agent ? CHEVRON + "</button>" : "</span>");
+  }
+  function drawAsk() {
+    const m = askStatusMeta();
+    $("#ask-panel").innerHTML = "<div class=ask-head><h2>Ask</h2><span id=ask-about></span></div>" +
+      "<div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
+      "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\"></textarea>" +
+      "<div class=ask-row>" + askStatusHtml() +
       "<button type=button class=\"send stop\" data-action=stop-turn aria-label=\"Stop the agent\" title=\"Stop the agent\"" + (agentState.canStop ? "" : " hidden") + "><svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=currentColor><rect x=2.5 y=2.5 width=7 height=7 rx=1.5 /></svg></button>" +
       "<button type=submit class=send aria-label=\"" + esc(m.actionLabel) + "\" title=\"" + esc(m.actionTitle) + "\">" + SEND_ICON + "</button></div></form>";
+  }
+  // What the next prompt is about: the selected frame.
+  function syncAskAbout() {
+    if (!$("#ask")) drawAsk();
+    const name = askContext().name;
+    $("#ask-about").textContent = name ? "about " + name : "";
+    $("#ask-about").title = name;
+    $("#ask textarea").placeholder = name ? "Ask your agent about " + name + "…" : "Ask your agent…";
   }
 
   // The agent menu: which agent answers, its model and how hard it thinks. An agent is asked what
@@ -970,11 +985,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function renderInspector() {
-    const keep = keepChatPlace();
-    drawInspector();
-    keep();
-  }
-  function drawInspector() {
+    syncAskAbout();
     const el = $("#inspector");
     if (!el) return;
     const spec = data.specs[selected];
@@ -992,7 +1003,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const props = info.props && Object.keys(info.props).length
         ? "<h4>Variants</h4>" + Object.keys(info.props).map((k) => field(k, "<span class=chips>" + info.props[k].map((v) => "<span class=chip>" + esc(v) + "</span>").join("") + "</span>")).join("") : "";
       const parts = info.parts && info.parts.length ? "<h4>Parts</h4><p class=note>" + info.parts.map(esc).join(", ") + "</p>" : "";
-      el.innerHTML = head(name, lede) + previewControls(selected) + checks(list.map((f) => ({ title: f })), pass, name, file) + commentList(selected) + ask(name) +
+      el.innerHTML = head(name, lede) + previewControls(selected) + checks(list.map((f) => ({ title: f })), pass, name, file) + commentList(selected) +
         tweak(props ? "variants, parts" : "source", props + parts + "<p class=note>Rendered from <code>" + esc(file) + "</code>" +
           (info.stories ? " using <code>" + esc(info.stories) + "</code>" : "") + ". Edit the source, or ask your agent to, and it updates here.</p>");
       el.dataset.target = selected;
@@ -1023,7 +1034,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     el.innerHTML = head(spec.name, (file ? "From <code>" + esc(file) + "</code>. " : "Designed in Diatomic. ") + "Ask your agent for changes, or tweak it by hand below.") +
       checks(found.map((f) => ({ title: label(f.instance), detail: f.message })),
         total - flagged > 0 ? (flagged ? (total - flagged) + " other variants pass" : "All " + total + " variants pass") : "", spec.name, file) +
-      commentList(selected) + ask(spec.name) +
+      commentList(selected) +
       tweak("radius, colour, motion",
         "<label class=switch><input type=checkbox data-k=expanded" + (expanded ? " checked" : "") + "> Show all states on the canvas</label>" +
         "<h4>Content</h4>" + content +
@@ -1063,6 +1074,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   function askPrompt() {
     const ctx = askContext();
+    if (!ctx.name) return askDraft.trim();
     return askDraft.trim() + "\n\nThis is about " + ctx.name + (ctx.file ? " (" + ctx.file + ")" : "") +
       ", open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
   }
@@ -1195,7 +1207,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   // ---- Frames panel and panels -------------------------------------------------------------
   // Long groups fold under "N more"; the search shows every match. "[" and "]" hide the frames
-  // and audit panels, kept for every project in this browser.
+  // panel and the right-hand one, kept for every project in this browser.
   function setGroup(g, on) {
     if (!g) return;
     g.classList.toggle("open", on);
@@ -1222,7 +1234,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       g.classList.toggle("none", !any);
     }
   }
-  let panels = Object.assign({ side: true, inspector: true }, JSON.parse(localStorage.getItem("dt-panels") || "{}"));
+  // On the right, a strip of icons opens one of two panels: the selected component, or the chat.
+  const DOCKS = { component: "#inspector", ask: "#ask-panel" };
+  let panels = JSON.parse(localStorage.getItem("dt-panels") || "{}");
+  panels = { side: panels.side !== false, dock: panels.dock !== undefined ? panels.dock : panels.inspector === false ? "" : "component", last: panels.last || "component" };
   let hintTimer = 0;
   function setPanel(which, on) {
     // The canvas takes its new size at once and the panel slides over it, so the frames stay
@@ -1237,17 +1252,41 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (autoFit) fit(frames(), 1, true);
     const hint = $("#panels-hint");
     if (hint) {
-      hint.hidden = panels.side || panels.inspector;
+      hint.hidden = panels.side || !!panels.dock;
       clearTimeout(hintTimer);
       if (!hint.hidden) hintTimer = setTimeout(() => { hint.hidden = true; }, 5000);
     }
   }
+  function setDock(name, focus) {
+    const swap = panels.dock && name;
+    if (name) panels.last = name;
+    closeAgents();
+    if (name === "ask") unread = false;
+    setPanel("dock", name);
+    if (swap && !calm()) $(DOCKS[name]).animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 120, easing: EASE });
+    if (focus && name === "ask") $("#ask textarea").focus();
+  }
+  function toggleDock() { setDock(panels.dock ? "" : panels.last); }
   function applyPanels() {
     document.documentElement.classList.toggle("no-side", !panels.side);
-    document.documentElement.classList.toggle("no-inspector", !panels.inspector);
-    const s = $("[data-action=toggle-side]"), i = $("[data-action=toggle-inspector]");
+    document.documentElement.dataset.dock = panels.dock;
+    const s = $("[data-action=toggle-side]");
     if (s) { s.setAttribute("aria-pressed", panels.side ? "true" : "false"); s.title = (panels.side ? "Hide" : "Show") + " frames ([)"; }
-    if (i) { i.setAttribute("aria-pressed", panels.inspector ? "true" : "false"); i.title = (panels.inspector ? "Hide" : "Show") + " audit (])"; }
+    syncRail();
+  }
+  // The chat's icon shows that the agent is working, or has replied, while its panel is closed.
+  function syncRail() {
+    for (const b of $$("#rail [data-dock]")) {
+      const on = panels.dock === b.dataset.dock;
+      const ask = b.dataset.dock === "ask";
+      const working = ask && !on && !!(agentState.connected && agentState.busy);
+      const name = ask ? "Ask your agent" : "Component";
+      b.setAttribute("aria-expanded", on ? "true" : "false");
+      b.dataset.busy = working ? "true" : "false";
+      b.dataset.unread = ask && !on && unread ? "true" : "false";
+      b.setAttribute("aria-label", name + (working ? ", working" : ask && !on && unread ? ", new reply" : ""));
+      b.title = (on ? "Hide " + (ask ? "chat" : "component") : name) + (on || (!panels.dock && panels.last === b.dataset.dock) ? " (])" : "");
+    }
   }
 
   // ---- Stepper -------------------------------------------------------------------------------
@@ -1497,11 +1536,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     // The frame has the keyboard after a click in it, so it passes the panel shortcuts on.
     if (msg.type === "diatomic:key") {
       if (msg.key === "[") setPanel("side", !panels.side);
-      else if (msg.key === "]") setPanel("inspector", !panels.inspector);
+      else if (msg.key === "]") toggleDock();
       return;
     }
     if (msg.type === "diatomic:focus") {
-      if (!panels.inspector) setPanel("inspector", true);
+      if (!panels.dock) setDock("component");
       focusFrame(iframe.closest(".frame").dataset.slug);
       return;
     }
@@ -1555,7 +1594,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       });
     }, 60);
   }
-  // Don't redraw the audit panel under someone typing or dragging a slider in it.
+  // Don't redraw the component panel under someone typing or dragging a slider in it.
   function busy() {
     const a = document.activeElement;
     return !!(a && a.closest && a.closest("#inspector") && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
@@ -1563,7 +1602,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   // ---- Per-frame viewport and theme ----------------------------------------------------------
   // Each app frame (page or component) has its own light/dark mode and desktop/tablet/mobile
-  // viewport, chosen in the right-hand audit panel and kept per project in this browser.
+  // viewport, chosen in the component panel and kept per project in this browser.
   // Diatomic's own interface has its own dark theme, kept for every project.
   const DEVICES = { desktop: { width: 1280, height: 800 }, tablet: { width: 768, height: 1024 }, mobile: { width: 390, height: 844 } };
   const DEVICE_KEY = "dt-devices:" + (data.project || "");
@@ -1731,6 +1770,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const t = f.querySelector(".frame-title");
       if (t) { if (e) t.dataset.editLabel = e.label; else delete t.dataset.editLabel; }
     }
+    for (const b of $$("#side [data-select]")) b.classList.toggle("editing", editing.has(b.dataset.select));
   }
   let agentTimer = 0;
   function onAgent(d) {
@@ -1844,7 +1884,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es.addEventListener("status", (e) => { agentState = JSON.parse(e.data) || { connected: false }; syncAskStatus(); syncChatFeed(); });
       es.addEventListener("chat-history", (e) => { chatMessages = JSON.parse(e.data) || []; syncChatFeed(); });
       es.addEventListener("chat", (e) => upsertChat(JSON.parse(e.data)));
-      es.addEventListener("changed", (e) => { const d = JSON.parse(e.data); openFrames(d.slugs); markEditing(d.slugs.concat(d.also || []), "Updated", 2200); });
+      es.addEventListener("changed", (e) => { const d = JSON.parse(e.data); openFrames(d.slugs); markEditing(d.slugs.concat(d.also || []), "Updated", 3600); });
       // EventSource fires its own "open" event, with no data, when it connects.
       es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
       es.onerror = () => { if (agentState.connected) { agentState = { connected: false }; syncAskStatus(); syncChatFeed(); } es.close(); setTimeout(connect, 1000); };
@@ -1862,7 +1902,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   canvas.addEventListener("dblclick", (e) => {
     const frame = e.target.closest(".frame");
     if (!frame) return;
-    if (!panels.inspector) setPanel("inspector", true);
+    if (!panels.dock) setDock("component");
     focusFrame(frame.dataset.slug);
   });
   $("#inspector").addEventListener("input", onInspectorInput);

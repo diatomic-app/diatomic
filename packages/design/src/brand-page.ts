@@ -282,10 +282,10 @@ export function renderBrandPage(
 
 /** Brand page CSS, kept modular and using the gallery's existing CSS custom properties. */
 export const BRAND_PAGE_CSS = `
-body[data-view=brand] .side,body[data-view=brand] .canvas,body[data-view=brand] .inspector{display:none}
+body[data-view=brand] .side,body[data-view=brand] .canvas,body[data-view=brand] :is(.dock,.rail){display:none}
 body[data-view=brand] .brand-page{display:block}
 body[data-view=brand] [data-canvas-only]{display:none}
-.brand-page{display:none;grid-column:1/4;overflow:auto;background:var(--canvas);padding:36px 28px 72px;min-height:0}
+.brand-page{display:none;grid-column:1/-1;overflow:auto;background:var(--canvas);padding:36px 28px 72px;min-height:0}
 .bp-wrap{max-width:1060px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
 .bp-hero{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;padding-bottom:22px;border-bottom:1px solid var(--line)}
 .bp-eyebrow{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--accent-ink);letter-spacing:.05em;text-transform:uppercase}

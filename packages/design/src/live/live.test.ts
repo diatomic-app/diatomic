@@ -530,7 +530,7 @@ describe("pages in their app layout", () => {
       expect(await text(`${origin}/__diatomic/frame/page-home`)).toContain(
         '<body class="dt-page-body dt-page-alone">',
       );
-      // Per-frame viewport and light/dark controls live in the audit panel, plus Diatomic's own dark interface toggle.
+      // Per-frame viewport and light/dark controls live in the component panel, plus Diatomic's own dark interface toggle.
       expect(after).toContain("data-device=mobile");
       expect(after).toContain("data-mode=dark");
       expect(after).toContain(".frame.app[data-mode=dark]");
