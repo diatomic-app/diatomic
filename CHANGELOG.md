@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Select a component inside a frame with the Select tool (V) or a right-click, then comment on it or ask your agent about it.
+- "Send to AI" on a comment starts a new chat with it. `comments_list` says which component or element a comment is about.
+
+### Fixed
+
+- Clicking the problem count on a frame opens the Component panel at its checks.
+
 ## [0.13.1] - 2026-12-22
 
 ### Changed

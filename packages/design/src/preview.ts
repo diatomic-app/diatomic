@@ -34,6 +34,8 @@ export interface AgentPrompt {
   file?: string;
   /** What the person typed, without the context the preview adds for the agent. */
   shown?: string;
+  /** Start a new conversation with this prompt, such as one for a comment. */
+  fresh?: boolean;
 }
 
 export interface AgentStatus {
@@ -96,6 +98,8 @@ export interface AgentChatMessage {
   files?: string[];
   /** changes: whether they can be put back, or have been. */
   undo?: "ready" | "done";
+  /** note: a new conversation starts here, and what's above it is an earlier one. */
+  fresh?: boolean;
   createdAt: string;
 }
 
@@ -255,11 +259,12 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           );
         }
         if (url.pathname === "/api/comments") {
-          const b = body as { slug?: unknown; x?: unknown; y?: unknown; text?: unknown };
+          const b = (body ?? {}) as Record<string, unknown>;
           const comment = await addComment(options.root, {
             slug: b.slug,
             x: b.x,
             y: b.y,
+            target: b.target,
             text: b.text,
           });
           return send(res, 200, "application/json", JSON.stringify(comment));
@@ -280,6 +285,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             name?: unknown;
             file?: unknown;
             shown?: unknown;
+            fresh?: unknown;
           };
           const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
           if (!prompt) throw new BadRequest("Prompt must be a non-empty string");
@@ -297,6 +303,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             ...(typeof b.name === "string" && b.name ? { name: b.name } : {}),
             ...(typeof b.file === "string" && b.file ? { file: b.file } : {}),
             ...(typeof b.shown === "string" && b.shown.trim() ? { shown: b.shown.trim() } : {}),
+            ...(b.fresh === true ? { fresh: true } : {}),
           };
           const wasBusy = Boolean(currentStatus().busy);
           Promise.resolve()

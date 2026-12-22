@@ -21,6 +21,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   if (!layout.expanded) layout.expanded = [];
   if (!layout.alone) layout.alone = [];
   let commenting = false;
+  // The Select tool is on, what it's over, and the component or element picked inside a frame.
+  let picking = false;
+  let hover = null;
+  let pick = null;
   let draft = null;
   let openThread = "";
   let view = JSON.parse(sessionStorage.getItem("dt-view") || "null");
@@ -37,6 +41,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     // Cap inverse scale at 3 so a 28px title (max 84px in world space) never overlaps the row above.
     world.style.setProperty("--inv", String(Math.min(3, 1 / view.z)));
     const step = 20 * view.z;
+    placePickBar();
     canvas.style.backgroundSize = step + "px " + step + "px";
     canvas.style.backgroundPosition = view.x + "px " + view.y + "px";
     const zoom = $("#zoom-level");
@@ -258,6 +263,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   function select(slug, focus) {
     const changed = selected !== (slug || "");
+    if (pick && pick.slug !== slug) clearPick();
     selected = slug || "";
     sessionStorage.setItem("dt-selected", selected);
     if (slug) openFrames([slug]);
@@ -295,12 +301,215 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       .catch(saveFailed);
   }
 
+  function sendDraft() {
+    const sent = submitDraft();
+    if (sent) sent.then(sendComment);
+  }
   function submitDraft() {
     const text = $("#composer textarea").value.trim();
     if (!draft || !text) return;
-    post("/api/comments", { slug: draft.slug, x: draft.x, y: draft.y, text: text })
-      .then(() => setCommenting(false))
+    return post("/api/comments", { slug: draft.slug, x: draft.x, y: draft.y, target: draft.target, text: text })
+      .then((c) => { setCommenting(false); return c; })
       .catch(saveFailed);
+  }
+
+  // ---- Selecting inside a frame --------------------------------------------------------------
+  // The Select tool, the Comment tool and a right-click find the component or element under the
+  // pointer. A live frame is asked what's there (live/picker.ts); a component designed in
+  // Diatomic is drawn in this page, so its variants are found here. Outlines are drawn here, so
+  // they keep their weight at any zoom.
+  function frameOf(slug) { return allFrames().find((f) => f.dataset.slug === slug); }
+  function liveWindow(frame) {
+    const iframe = frame && frame.querySelector("iframe.live-frame:not(.incoming)");
+    return iframe ? iframe.contentWindow : null;
+  }
+  function tellFrame(frame, msg) {
+    const w = liveWindow(frame);
+    if (w) w.postMessage(msg, "*");
+    return !!w;
+  }
+  let knownNames = null;
+  function startPicker(frame, iframe) {
+    if (!knownNames) {
+      knownNames = allFrames().filter((f) => f.classList.contains("app")).map((f) => f.dataset.name);
+      for (const k of Object.keys(data.app || {})) knownNames = knownNames.concat(data.app[k].parts || []);
+    }
+    const send = (msg) => iframe.contentWindow && iframe.contentWindow.postMessage(msg, "*");
+    send({ type: "diatomic:pick-start", name: frame.dataset.name, file: frame.dataset.file || "", known: knownNames });
+    // A new build of the frame: find what was picked in it again.
+    if (pick && pick.slug === frame.dataset.slug && pick.selector) send({ type: "diatomic:pick-find", selector: pick.selector, name: pick.rawName });
+  }
+  // What a frame says it found, with the file as the project knows it.
+  function readPick(slug, raw) {
+    if (!raw || !raw.rect) return null;
+    const path = String(raw.file || "").replace(/\\/g, "/");
+    const root = String(data.project || "").replace(/\\/g, "/");
+    const name = String(raw.name || "").slice(0, 100);
+    const apps = allFrames().filter((f) => f.classList.contains("app"));
+    const byFile = path && apps.find((f) => f.dataset.file && (path === f.dataset.file || path.endsWith("/" + f.dataset.file)));
+    const byName = !path && raw.kind === "component" && apps.find((f) => f.dataset.name === name);
+    const known = byFile || byName;
+    const n = (v) => (isFinite(v) ? Number(v) : 0);
+    return {
+      slug: slug,
+      kind: raw.kind === "component" ? "component" : raw.kind === "variant" ? "variant" : "element",
+      name: raw.kind === "component" && byFile ? byFile.dataset.name : name,
+      rawName: name,
+      file: known ? known.dataset.file : root && path.indexOf(root + "/") === 0 ? path.slice(root.length + 1) : path.slice(0, 300),
+      line: raw.line > 0 ? Math.floor(raw.line) : 0,
+      text: String(raw.text || "").slice(0, 100),
+      selector: String(raw.selector || "").slice(0, 2000),
+      rect: { x: n(raw.rect.x), y: n(raw.rect.y), w: n(raw.rect.width), h: n(raw.rect.height) },
+    };
+  }
+  function pickName(p) { return p.kind === "element" ? p.name + (p.text ? " “" + p.text + "”" : "") : p.name; }
+  function pickTarget(p) {
+    return p ? { kind: p.kind === "element" ? "element" : "component", name: p.name, file: p.file, line: p.line, text: p.kind === "element" ? p.text : "" } : undefined;
+  }
+  // Ask what's at a point of the screen. how: hover, select, comment.
+  function pickAt(frame, clientX, clientY, how, target) {
+    const r = frame.querySelector(".frame-body").getBoundingClientRect();
+    if (tellFrame(frame, { type: "diatomic:pick", how: how, x: (clientX - r.left) / view.z, y: (clientY - r.top) / view.z })) return;
+    picked(frame, how, variantAt(frame, target));
+  }
+  function variantAt(frame, target) {
+    const cell = target && target.closest && target.closest(".cell");
+    if (!cell) return null;
+    const el = (cell.firstElementChild || cell).getBoundingClientRect();
+    const r = frame.querySelector(".frame-body").getBoundingClientRect();
+    const parts = (cell.dataset.instance || "").split("/").filter((x) => x && x !== "default");
+    return { kind: "variant", name: [frame.dataset.name].concat(parts).join(" · "),
+      rect: { x: (el.left - r.left) / view.z, y: (el.top - r.top) / view.z, width: el.width / view.z, height: el.height / view.z } };
+  }
+  function picked(frame, how, raw, x, y) {
+    const slug = frame.dataset.slug;
+    if (how === "hover") {
+      hover = picking || commenting ? readPick(slug, raw) : null;
+      drawPicks();
+      return;
+    }
+    if (how === "move" || how === "gone") {
+      if (!pick || pick.slug !== slug) return;
+      const next = how === "move" ? readPick(slug, raw) : null;
+      // It has the same place but is something else now: keep nothing picked rather than that.
+      pick = next && next.rawName === pick.rawName ? next : null;
+      drawPicks();
+      syncAskAbout();
+      return;
+    }
+    const next = readPick(slug, raw);
+    hover = null;
+    if (pick && pick.slug !== slug) clearPick();
+    if (selected !== slug) select(slug);
+    pick = next;
+    if (how === "comment") { if (draft && draft.slug === slug) { draft.target = pickTarget(next); syncComposer(); } }
+    else if (how === "select") { if (next) setPicking(false); }
+    drawPicks();
+    syncAskAbout();
+    if (how === "menu") {
+      const r = frame.querySelector(".frame-body").getBoundingClientRect();
+      frameMenu(slug, r.left + x * view.z, r.top + y * view.z, { x: x, y: y });
+    }
+  }
+  function clearPick() {
+    if (!pick) return;
+    tellFrame(frameOf(pick.slug), { type: "diatomic:pick-clear" });
+    pick = null;
+    drawPicks();
+    syncAskAbout();
+  }
+  function setPicking(on) {
+    if (on && commenting) setCommenting(false);
+    picking = on;
+    if (!on) hover = null;
+    canvas.classList.toggle("picking", on);
+    const b = $("[data-action=pick]");
+    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+    drawPicks();
+  }
+  function drawPicks() {
+    for (const [id, p] of [["pick-hover", hover], ["pick-box", pick]]) {
+      let box = document.getElementById(id);
+      const frame = p && frameOf(p.slug);
+      if (!frame) { if (box) box.remove(); continue; }
+      if (!box) { box = document.createElement("div"); box.id = id; box.className = "pick"; box.setAttribute("aria-hidden", "true"); }
+      const body = frame.querySelector(".frame-body");
+      if (box.parentElement !== body) body.appendChild(box);
+      // What's scrolled out of a page's window isn't outlined past the frame's edge.
+      const x0 = Math.max(0, p.rect.x), y0 = Math.max(0, p.rect.y);
+      const x1 = Math.min(body.offsetWidth, p.rect.x + p.rect.w), y1 = Math.min(body.offsetHeight, p.rect.y + p.rect.h);
+      box.hidden = x1 <= x0 || y1 <= y0;
+      box.style.left = x0 + "px"; box.style.top = y0 + "px";
+      box.style.width = x1 - x0 + "px"; box.style.height = y1 - y0 + "px";
+      box.innerHTML = id === "pick-hover" ? "<span>" + esc(pickName(p)) + "</span>" : "";
+    }
+    const bar = $("#pick-bar");
+    bar.hidden = !pick || ["#composer", "#thread", "#menu"].some((id) => !$(id).hidden);
+    if (!bar.hidden) {
+      $("#pick-name").textContent = pickName(pick);
+      $("#pick-name").title = pickName(pick) + (pick.file ? "\n" + pick.file + (pick.line ? ":" + pick.line : "") : "");
+      $("[data-action=pick-parent]").hidden = !pick.selector;
+      placePickBar();
+    }
+  }
+  // Under what's picked, or over it when there's no room, and always on screen.
+  function placePickBar() {
+    const bar = $("#pick-bar");
+    if (!pick || bar.hidden) return;
+    const f = frameOf(pick.slug);
+    if (!f) return;
+    const p = pos(f), r = canvas.getBoundingClientRect();
+    const left = view.x + (p.x + pick.rect.x) * view.z;
+    const top = view.y + (p.y + pick.rect.y) * view.z, bottom = top + pick.rect.h * view.z;
+    const h = bar.offsetHeight, w = bar.offsetWidth;
+    const y = bottom + 8 + h <= r.height - 72 ? bottom + 8 : top - 8 - h;
+    bar.style.left = Math.max(8, Math.min(left, r.width - w - 8)) + "px";
+    bar.style.top = Math.max(8, Math.min(y, r.height - h - 72)) + "px";
+  }
+  let hoverAt = null;
+  canvas.addEventListener("pointermove", (e) => {
+    if (!(picking || (commenting && $("#composer").hidden)) || drag) return;
+    const waiting = !!hoverAt;
+    hoverAt = e;
+    if (waiting) return;
+    requestAnimationFrame(() => {
+      const at = hoverAt;
+      hoverAt = null;
+      const frame = at.target.closest && at.target.closest(".frame-body") && at.target.closest(".frame");
+      if (frame) pickAt(frame, at.clientX, at.clientY, "hover", at.target);
+      else if (hover) { hover = null; drawPicks(); }
+    });
+  });
+
+  // ---- Comments to the agent -----------------------------------------------------------------
+  function openComposer(slug, x, y, clientX, clientY, target) {
+    draft = { slug: slug, x: x, y: y, target: target };
+    showAt($("#composer"), clientX, clientY);
+    $("#composer textarea").value = "";
+    syncComposer();
+    drawPicks();
+    setTimeout(() => $("#composer textarea").focus(), 0);
+  }
+  function syncComposer() {
+    const t = draft && draft.target;
+    $("#composer-on").textContent = t ? "On " + pickName(t) : "";
+    $("#composer-on").hidden = !t;
+  }
+  // The comment starts a new chat, so the agent works from it alone.
+  function sendComment(c) {
+    if (!c) return;
+    const f = frameOf(c.slug);
+    const name = c.target ? pickName(c.target) : f ? f.dataset.name : c.slug;
+    const thread = (c.replies || []).map((m) => m.author + ": " + m.text).join("\n");
+    const prompt = c.text + (thread ? "\n\nReplies so far:\n" + thread : "") + "\n\n" + aboutText(c.slug, c.target) +
+      "\n\nThis is a comment left in the Diatomic preview (id " + c.id + "). Do what it asks, or answer it if it's a question. Then reply to it with comment_reply, and resolve it if it's done.";
+    if (!agentState.connected) { copy(prompt, "Comment copied. Paste it to your agent."); return; }
+    post("/api/prompt", { prompt: prompt, shown: c.text, slug: c.slug, name: name, file: (c.target && c.target.file) || (f && f.dataset.file) || "", fresh: true })
+      .then((res) => {
+        if (panels.dock !== "ask") setDock("ask");
+        toast(res.queued ? (agentState.whileBusy === "queue" ? "Your agent starts a new chat on this next." : "Sent to steer your agent.") : "Your agent started a new chat on this comment.", true);
+      })
+      .catch((e) => toast("Couldn't send the comment: " + e.message, false));
   }
 
   function typing(t) {
@@ -320,17 +529,20 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }, { passive: false });
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".pop, .menu, .stepper")) return;
+    if (e.target.closest(".pop, .menu, .stepper, .pick-bar")) return;
     const title = e.target.closest(".frame-title");
     const frame = e.target.closest(".frame");
-    if (e.target.closest(".cpin") || e.target.closest(".kebab")) return;
+    if (e.target.closest(".cpin, .kebab, .count")) return;
     if (commenting && frame && e.button === 0 && !spaceDown) {
       const body = frame.querySelector(".frame-body").getBoundingClientRect();
-      draft = { slug: frame.dataset.slug, x: (e.clientX - body.left) / view.z, y: (e.clientY - body.top) / view.z };
       select(frame.dataset.slug);
-      showAt($("#composer"), e.clientX, e.clientY);
-      $("#composer textarea").value = "";
-      setTimeout(() => $("#composer textarea").focus(), 0);
+      openComposer(frame.dataset.slug, (e.clientX - body.left) / view.z, (e.clientY - body.top) / view.z, e.clientX, e.clientY);
+      pickAt(frame, e.clientX, e.clientY, "comment", e.target);
+      e.preventDefault();
+      return;
+    }
+    if (picking && e.target.closest(".frame-body") && e.button === 0 && !spaceDown) {
+      pickAt(frame, e.clientX, e.clientY, "select", e.target);
       e.preventDefault();
       return;
     }
@@ -389,7 +601,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   canvas.addEventListener("pointercancel", endDrag);
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest && e.target.closest("#composer") && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitDraft(); return; }
+    if (e.target.closest && e.target.closest("#composer") && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (e.metaKey || e.ctrlKey) sendDraft(); else submitDraft();
+      return;
+    }
     if (e.target.closest && e.target.closest("#composer") && e.key === "Escape") { setCommenting(false); return; }
     if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
       e.preventDefault();
@@ -413,14 +629,22 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else if (e.key === "ArrowLeft" && !e.shiftKey) { step(-1); return; }
     else if (e.key === "ArrowRight" && !e.shiftKey) { step(1); return; }
     if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setCommenting(!commenting); return; }
+    if ((e.key === "v" || e.key === "V") && !e.metaKey && !e.ctrlKey && !e.altKey) { setPicking(!picking); return; }
     if (e.code === "Space") { spaceDown = true; canvas.classList.add("grab"); if (e.target === document.body) e.preventDefault(); }
     else if (e.shiftKey && e.key === "!") fit(frames(), 1, true);
     else if (e.shiftKey && e.key === "@") { const f = frames().find((x) => x.dataset.slug === selected); if (f) fit([f], 1, true); }
     else if (e.shiftKey && e.key === ")") zoomCenter(1 / view.z);
     else if (e.key === "=" || e.key === "+") zoomCenter(1.2);
     else if (e.key === "-") zoomCenter(1 / 1.2);
-    else if (e.key === "Escape") { if (commenting) setCommenting(false); else select(""); }
+    else if (e.key === "Escape") escape();
   });
+  // One step back at a time: the tool, what's picked, then the frame.
+  function escape() {
+    if (commenting) setCommenting(false);
+    else if (picking) setPicking(false);
+    else if (pick) clearPick();
+    else select("");
+  }
   document.addEventListener("keyup", (e) => {
     if (e.code === "Space") { spaceDown = false; canvas.classList.remove("grab"); }
   });
@@ -476,6 +700,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         .then(() => { toast("Brand guidelines generated from project.", true); reload(true); })
         .catch(saveFailed)
         .finally(() => { t.disabled = false; t.textContent = prev; });
+      return;
+    }
+    if (t.dataset.action === "show-problems") {
+      showProblems(t.closest(".frame").dataset.slug);
       return;
     }
     if (t.dataset.action === "frame-menu") {
@@ -538,10 +766,23 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       else if (a === "show-selected") { open = new Set(selected ? [selected] : (data.recent || []).slice(0, 1)); data.showAll = false; saveOpen(); applyOpen(); place(true); fit(frames(), 1, true); }
       else if (a === "zoom-100") zoomCenter(1 / view.z);
       else if (a === "reset") { layout.frames = {}; place(true); fit(frames(), 1, true); save(); }
+      else if (a === "pick") setPicking(!picking);
+      else if (a === "pick-parent") { if (pick) tellFrame(frameOf(pick.slug), { type: "diatomic:pick-parent" }); }
+      else if (a === "pick-clear") clearPick();
+      else if (a === "pick-ask") askAboutPick();
+      else if (a === "pick-comment") commentOnPick();
+      else if (a === "send-draft") sendDraft();
+      else if (a === "send-comment") {
+        // A reply that's typed but not posted goes along with it.
+        const c = comments.find((x) => x.id === openThread), more = $("#thread textarea").value.trim();
+        closeThread();
+        if (more) post("/api/comments/" + encodeURIComponent(c.id), { reply: more }).then(sendComment).catch(saveFailed);
+        else sendComment(c);
+      }
       else if (a === "comment") setCommenting(!commenting);
       else if (a === "cancel-comment") setCommenting(false);
       else if (a === "post-comment") submitDraft();
-      else if (a === "close-thread") { $("#thread").hidden = true; openThread = ""; for (const p of $$(".cpin")) p.classList.remove("active"); }
+      else if (a === "close-thread") closeThread();
       else if (a === "toggle-resolved" || a === "reply") {
         const c = comments.find((x) => x.id === openThread);
         if (!c) return;
@@ -549,7 +790,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         const body = a === "reply" ? { reply: text } : { resolved: !c.resolved };
         if (a === "reply" && !text) return;
         post("/api/comments/" + encodeURIComponent(c.id), body).then(() => {
-          if (a === "toggle-resolved") { $("#thread").hidden = true; openThread = ""; }
+          if (a === "toggle-resolved") closeThread();
         }).catch(saveFailed);
       }
     }
@@ -558,22 +799,37 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function showAt(el, clientX, clientY) {
     const r = canvas.getBoundingClientRect();
     el.hidden = false;
-    el.style.left = Math.min(clientX - r.left + 12, r.width - 292) + "px";
+    el.style.left = Math.min(clientX - r.left + 12, r.width - 352) + "px";
     el.style.top = Math.min(clientY - r.top, r.height - el.offsetHeight - 12) + "px";
   }
 
+  function askAboutPick() { setDock("ask", true); }
+  function commentOnPick(at) {
+    if (!pick) return;
+    const f = frameOf(pick.slug), r = f.querySelector(".frame-body").getBoundingClientRect();
+    const x = at ? at.x : pick.rect.x + 8, y = at ? at.y : pick.rect.y + 8;
+    openComposer(pick.slug, x, y, r.left + x * view.z, r.top + y * view.z, pickTarget(pick));
+  }
   function setCommenting(on) {
+    if (on && picking) setPicking(false);
     commenting = on;
     canvas.classList.toggle("commenting", on);
     const b = $("[data-action=comment]");
     if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
-    if (!on) { $("#composer").hidden = true; draft = null; }
+    if (!on) { $("#composer").hidden = true; draft = null; hover = null; }
+    drawPicks();
   }
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
   }
 
+  function closeThread() {
+    $("#thread").hidden = true;
+    openThread = "";
+    for (const p of $$(".cpin")) p.classList.remove("active");
+    drawPicks();
+  }
   function showThread(id) {
     const c = comments.find((x) => x.id === id);
     const pop = $("#thread");
@@ -582,15 +838,18 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     for (const p of $$(".cpin")) p.classList.toggle("active", p.dataset.comment === id);
     const msgs = [{ author: c.author, text: c.text }].concat(c.replies || [])
       .map((m) => "<p class=msg><b>" + esc(m.author) + "</b>" + esc(m.text) + "</p>").join("");
-    pop.innerHTML = msgs + "<textarea aria-label=Reply placeholder=Reply></textarea><div class=row>" +
+    const on = c.target ? "<p class=pop-on>On " + esc(pickName(c.target)) + "</p>" : "";
+    pop.innerHTML = on + msgs + "<textarea aria-label=Reply placeholder=Reply></textarea><div class=row>" +
       "<button class=btn data-action=close-thread>Close</button>" +
       "<button class=btn data-action=toggle-resolved>" + (c.resolved ? "Reopen" : "Resolve") + "</button>" +
+      (c.resolved ? "" : "<button class=btn data-action=send-comment title=\"Start a new chat with this comment\">Send to AI</button>") +
       "<button class='btn primary' data-action=reply>Reply</button></div>";
     const pin = $$(".cpin").find((p) => p.dataset.comment === id);
     const f = frames().find((x) => x.dataset.slug === c.slug);
     if (pin) { const r = pin.getBoundingClientRect(); showAt(pop, r.right, r.top); }
     else if (f) { const r = f.getBoundingClientRect(); showAt(pop, r.left, r.top); }
     else showAt(pop, 300, 80);
+    drawPicks();
   }
 
   function post(url, body) {
@@ -628,18 +887,28 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       : "<button role=menuitem data-menu-item=\"" + i + "\">" + esc(it.label) + "</button>").join("");
     menu._items = items;
     menu.hidden = false;
+    drawPicks();
     menu.style.left = Math.min(clientX, innerWidth - 200) + "px";
     menu.style.top = Math.min(clientY, innerHeight - menu.offsetHeight - 8) + "px";
     const first = menu.querySelector("button");
     if (first) first.focus();
   }
-  function closeMenu() { $("#menu").hidden = true; }
+  function closeMenu() { $("#menu").hidden = true; drawPicks(); }
+  // A click in a live frame never reaches this page, but it takes the focus from it.
+  window.addEventListener("blur", closeMenu);
 
   function frameMenu(slug, clientX, clientY, point) {
     const expanded = layout.expanded.indexOf(slug) >= 0;
     const frame = allFrames().find((f) => f.dataset.slug === slug);
     select(slug);
-    const items = [];
+    const on = pick && pick.slug === slug ? pick : null;
+    const what = on ? pickName(on) : "";
+    const short = what.length > 32 ? what.slice(0, 31) + "…" : what;
+    const items = on ? [
+      { label: "Comment on " + short, run: () => commentOnPick(point) },
+      { label: "Ask about " + short, run: askAboutPick },
+      ...(on.selector ? [{ label: "Select parent", run: () => tellFrame(frame, { type: "diatomic:pick-parent" }) }] : []),
+    ] : [];
     // A page with an app layout can show inside it; a spec component can show all its states.
     if (frame && frame.dataset.shell) {
       const inShell = layout.alone.indexOf(slug) < 0;
@@ -650,13 +919,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     openMenu(items.concat([
       { label: "Zoom to frame", run: () => select(slug, true) },
       ...(frame && frame.classList.contains("app") ? [{ label: "Hide frame", run: () => hideFrame(slug) }] : []),
-      { label: "Comment here", run: () => {
-        if (!point) return;
-        draft = { slug: slug, x: point.x, y: point.y };
-        showAt($("#composer"), clientX, clientY);
-        $("#composer textarea").value = "";
-        setTimeout(() => $("#composer textarea").focus(), 0);
-      } },
+      ...(on ? [] : [{ label: "Comment here", run: () => {
+        const at = point || { x: 16, y: 16 };
+        openComposer(slug, at.x, at.y, clientX, clientY);
+      } }]),
       { label: "Copy component CSS", run: () => {
         fetch("/export/components.css").then((r) => r.text()).then((css) => {
           const start = css.indexOf("/* " + (data.specs[slug] || {}).name + " (");
@@ -790,7 +1056,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let promptHistory = [];
   let promptHistIdx = -1;
   function chatFeedHtml() {
-    const items = chatMessages.slice(-40).map((m) => {
+    const shown = chatMessages.slice(-40);
+    const items = shown.map((m) => {
       if (m.role === "tool") {
         return "<div class=\"chat-msg tool\" data-status=\"" + esc(m.status || "done") + "\"><i></i><span>" +
           esc((m.tool || "tool") + (m.text ? " " + m.text : "")) + "</span></div>";
@@ -810,6 +1077,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const cls = m.role === "user" ? "user" : "assistant error";
       return "<div class=\"chat-msg " + cls + "\">" + esc(m.text || "") + "</div>";
     });
+    // A new chat starts clean, with the one before it folded above.
+    const start = shown.map((m) => !!m.fresh).lastIndexOf(true);
+    if (start > 0) items.unshift("<details class=earlier><summary>Earlier chat</summary><div>" + items.splice(0, start).join("") + "</div></details>");
     if (agentState.connected && agentState.busy) {
       const label = agentState.label || "Working…";
       items.push("<div class=chat-typing><span class=dots aria-hidden=true><i></i><i></i><i></i></span><span>" + esc(label) + "</span></div>");
@@ -852,7 +1122,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   function drawAsk() {
     const m = askStatusMeta();
-    $("#ask-panel").innerHTML = "<div class=ask-head><h2>Ask</h2><span id=ask-about></span></div>" +
+    $("#ask-panel").innerHTML = "<div class=ask-head><h2>Ask</h2><span id=ask-about></span><button type=button class=ghost-btn data-action=pick-clear id=ask-whole hidden>Whole frame</button></div>" +
       "<div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
       "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\"></textarea>" +
       "<div class=ask-row>" + askStatusHtml() +
@@ -863,6 +1133,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function syncAskAbout() {
     if (!$("#ask")) drawAsk();
     const name = askContext().name;
+    $("#ask-whole").hidden = !pick;
     $("#ask-about").textContent = name ? "about " + name : "";
     $("#ask-about").title = name;
     $("#ask textarea").placeholder = name ? "Ask your agent about " + name + "…" : "Ask your agent…";
@@ -1067,16 +1338,30 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function askContext() {
     const f = allFrames().find((x) => x.dataset.slug === selected);
     const spec = data.specs[selected];
+    if (pick && pick.slug === selected) return { name: pickName(pick), file: pick.file || (f && f.dataset.file) || "" };
     return {
       name: f ? f.dataset.name : spec ? spec.name : "",
       file: f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : "",
     };
   }
+  // What a prompt is about, in a line: the picked component or element, and the frame it's in.
+  function aboutText(slug, target) {
+    const f = frameOf(slug), spec = data.specs[slug];
+    const name = f ? f.dataset.name : spec ? spec.name : slug;
+    const file = f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : "";
+    const frame = name + (file ? " (" + file + ")" : "");
+    if (!target) return "This is about " + frame + ".";
+    const at = target.file ? target.file + (target.line ? ":" + target.line : "") : "";
+    const what = target.kind === "element" ? "the <" + target.name + "> element" + (target.text ? " “" + target.text + "”" : "") : target.name;
+    if (target.kind !== "element" && target.name === name) return "This is about " + frame + ".";
+    return "This is about " + what + (at ? " (" + at + ")" : "") + ", shown in " + frame + ".";
+  }
   function askPrompt() {
-    const ctx = askContext();
-    if (!ctx.name) return askDraft.trim();
-    return askDraft.trim() + "\n\nThis is about " + ctx.name + (ctx.file ? " (" + ctx.file + ")" : "") +
-      ", open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
+    if (!askContext().name) return askDraft.trim();
+    const about = askDraft.trim() + "\n\n" + aboutText(selected, pick ? pickTarget(pick) : undefined);
+    // A connected agent has Diatomic's own instructions; one it's pasted into may not.
+    return agentState.connected ? about
+      : about + " It's open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
   }
   document.addEventListener("submit", (e) => {
     if (e.target.id !== "ask") return;
@@ -1530,13 +1815,22 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   window.addEventListener("message", (e) => {
     const msg = e.data;
-    if (!msg || !/^diatomic:(frame|focus|key)$/.test(msg.type)) return;
+    if (!msg || !/^diatomic:(frame|focus|key|picked|pick-ready)$/.test(msg.type)) return;
     const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
     if (!iframe) return;
     // The frame has the keyboard after a click in it, so it passes the panel shortcuts on.
     if (msg.type === "diatomic:key") {
       if (msg.key === "[") setPanel("side", !panels.side);
       else if (msg.key === "]") toggleDock();
+      else if (msg.key === "v") setPicking(!picking);
+      else if (msg.key === "c") setCommenting(!commenting);
+      else if (msg.key === "Escape" && (picking || commenting || pick)) escape();
+      return;
+    }
+    if (msg.type === "diatomic:pick-ready") { startPicker(iframe.closest(".frame"), iframe); return; }
+    if (msg.type === "diatomic:picked") {
+      // A build that's still loading behind the one on screen has nothing to say yet.
+      if (!iframe.classList.contains("incoming") || msg.how === "move") picked(iframe.closest(".frame"), String(msg.how), msg.pick, Number(msg.x) || 0, Number(msg.y) || 0);
       return;
     }
     if (msg.type === "diatomic:focus") {
@@ -1718,7 +2012,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const ol = frame.querySelector("[data-live-findings]");
     if (ol) ol.innerHTML = list.map((f) => "<li class=error>" + esc(f) + "</li>").join("");
     const n = frame.querySelector("[data-live-count]");
-    if (n) { n.hidden = list.length === 0; n.textContent = String(list.length); }
+    if (n) { n.hidden = list.length === 0; n.textContent = String(list.length); n.setAttribute("aria-label", "Show " + list.length + (list.length === 1 ? " problem" : " problems")); }
     const row = $$("#side [data-select]").find((b) => b.dataset.select === frame.dataset.slug);
     const badge = row && row.querySelector(".badge");
     if (badge && frame.classList.contains("app") && badge.textContent !== "!") { badge.hidden = list.length === 0; badge.textContent = String(list.length); }
@@ -1745,7 +2039,20 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       f.querySelector(".frame-title .count:not([hidden])"));
     if (!withProblems.length) return;
     problemIndex = (problemIndex + 1) % withProblems.length;
-    select(withProblems[problemIndex].dataset.slug, true);
+    const slug = withProblems[problemIndex].dataset.slug;
+    showProblems(slug);
+    focusFrame(slug);
+  }
+  // Open the component panel at the frame's checks. They light up for a moment, so the click
+  // shows where to look when the panel was open already.
+  function showProblems(slug) {
+    if (selected !== slug) select(slug);
+    if (panels.dock !== "component") setDock("component");
+    const found = $$("#inspector .finding");
+    if (!found.length) return;
+    found[0].closest(".ins-sec").scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
+    if (calm()) return;
+    for (const f of found) f.animate([{ backgroundColor: "#ea580c40" }, {}], { duration: 900, easing: "ease-out" });
   }
   document.addEventListener("click", (e) => {
     if (e.target.closest && e.target.closest("[data-next-problem]")) nextProblem();
@@ -1868,7 +2175,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       layout = data.layout;
       comments = data.comments;
       if (data.agent) { agentState = data.agent; syncAskStatus(); }
+      knownNames = null;
       init(false);
+      drawPicks();
       if (!(active && active.closest && active.closest("#inspector"))) renderInspector();
       if (openThread) showThread(openThread);
       openArrived();
@@ -1897,6 +2206,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (!frame) return;
     e.preventDefault();
     const body = frame.querySelector(".frame-body").getBoundingClientRect();
+    if (e.target.closest(".cell")) {
+      picked(frame, "menu", variantAt(frame, e.target), (e.clientX - body.left) / view.z, (e.clientY - body.top) / view.z);
+      return;
+    }
     frameMenu(frame.dataset.slug, e.clientX, e.clientY, { x: (e.clientX - body.left) / view.z, y: (e.clientY - body.top) / view.z });
   });
   canvas.addEventListener("dblclick", (e) => {
@@ -1915,7 +2228,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // Escape closes what's open on top, and does nothing else then.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    closeMenu();
+    if (!$("#menu").hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(); return; }
     if (!$("#agents").hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeAgents(); }
   }, true);
   window.addEventListener("resize", closeAgents);

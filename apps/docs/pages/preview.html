@@ -61,7 +61,9 @@ diatomic preview</code></pre>
     <tr><td>Zoom</td><td><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll</td></tr>
     <tr><td>Move a frame</td><td>Drag it by its name. Positions save to <code>diatomic/layout.json</code>.</td></tr>
     <tr><td>Inspect</td><td>Select a frame to see its source file, variants and checks.</td></tr>
-    <tr><td>Comment</td><td>Press <kbd>C</kbd> or pick the Comment tool, then click a frame. Comments save to <code>diatomic/comments.json</code>.</td></tr>
+    <tr><td>Select inside a frame</td><td>Press <kbd>V</kbd> or pick the Select tool, then click a component. Click it again with the tool to go to the element inside, or choose <strong>Parent</strong> to go out. You can also right-click it (hold <kbd>Shift</kbd> for the browser's own menu).</td></tr>
+    <tr><td>Ask about it</td><td>Choose <strong>Ask</strong> on what you selected. Your next chat message is about it.</td></tr>
+    <tr><td>Comment</td><td>Press <kbd>C</kbd> or pick the Comment tool, then click what it's about. Comments save to <code>diatomic/comments.json</code>.</td></tr>
     <tr><td>Export</td><td><strong>Export</strong> in the header downloads design tokens (DTCG JSON), CSS variables and component CSS.</td></tr>
   </tbody>
 </table>
@@ -75,6 +77,7 @@ diatomic preview</code></pre>
 <ul>
   <li>While the agent changes a component, its frame lights up in the agent's colour and the header says what it's editing.</li>
   <li>A frame whose source changes for any other reason, such as your own edit, flashes "Updated".</li>
+  <li><strong>Send to AI</strong> (<kbd>⌘↵</kbd>) on a comment starts a new chat with it. The agent makes the change, then replies to the comment.</li>
   <li>The agent can read your comments with <code>comments_list</code>, act on them, then reply and resolve them with <code>comment_reply</code>.</li>
 </ul>
 <section class="demo-card" aria-label="Mocked preview comment workflow">

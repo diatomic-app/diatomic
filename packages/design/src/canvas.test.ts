@@ -242,9 +242,15 @@ describe("preview API", () => {
         x: 1,
         y: 2,
         text: "Hi",
+        target: { kind: "component", name: " Button ", file: "src/Button.tsx", line: 0, evil: 1 },
       });
       const comment = JSON.parse(made.text);
       expect(comment).toMatchObject({ slug: "card", text: "Hi", author: "you" });
+      expect(comment.target).toEqual({
+        kind: "component",
+        name: "Button",
+        file: "src/Button.tsx",
+      });
       const resolved = await post(server.url, `/api/comments/${comment.id}`, { resolved: true });
       expect(JSON.parse(resolved.text).resolved).toBe(true);
 

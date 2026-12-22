@@ -87,6 +87,11 @@ export function createAgentHub(options: HubOptions) {
   const say = (message: Omit<AgentChatMessage, "createdAt">) =>
     options.chat({ ...message, createdAt: new Date().toISOString() });
 
+  const sayPrompt = (input: AgentPrompt) =>
+    say({ id: nextId("u"), role: "user", text: input.shown ?? input.prompt, status: "done" });
+  /** Prompts that show in the chat once they run: a new conversation, and what follows it. */
+  const unsaid = new Set<AgentPrompt>();
+
   const turn = async (agent: HubAgent, input: AgentPrompt, signal: AbortSignal) => {
     const before = await snapshots.take();
     let messageId = "";
@@ -173,6 +178,18 @@ export function createAgentHub(options: HubOptions) {
       const agent = active;
       if (!agent) break;
       controller = new AbortController();
+      if (next.fresh) {
+        // A new conversation, with every agent: none of them carries on from the last one.
+        for (const s of sessions.values()) s.close();
+        sessions.clear();
+        say({
+          id: nextId("n"),
+          role: "note",
+          text: next.name ? `New chat about ${next.name}` : "New chat",
+          fresh: true,
+        });
+      }
+      if (unsaid.delete(next)) sayPrompt(next);
       try {
         await turn(agent, next, controller.signal);
       } finally {
@@ -217,13 +234,15 @@ export function createAgentHub(options: HubOptions) {
     /** Queue a prompt. It runs once the turns before it are done. */
     prompt(input: AgentPrompt): void {
       if (!active) return;
-      say({ id: nextId("u"), role: "user", text: input.shown ?? input.prompt, status: "done" });
+      if (input.fresh || unsaid.size) unsaid.add(input);
+      else sayPrompt(input);
       queue.push(input);
       void drain();
     },
     /** Stop the turn that's running, and drop the ones waiting behind it. */
     stop(): void {
       queue.length = 0;
+      unsaid.clear();
       controller?.abort();
     },
     async select(selection: AgentSelection): Promise<AgentChoices> {
