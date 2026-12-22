@@ -487,11 +487,15 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .c-body{display:flex;flex-direction:column;gap:2px;min-width:0}.c-text{line-height:19px;overflow-wrap:anywhere}.c-meta{font-size:12px;color:var(--mute2)}
 .empty{margin:0;color:var(--mute);font-size:13px}
 .grow{flex:1}
-.chat-feed{display:flex;flex-direction:column;gap:8px;max-height:240px;overflow:auto;padding:2px 2px 4px;font-size:12px;line-height:17px}
+.chat-feed{display:flex;flex-direction:column;gap:8px;flex:none;max-height:clamp(240px,50vh,560px);overflow:auto;padding:2px 2px 4px;font-size:12px;line-height:17px}
 .chat-feed:empty{display:none}
 .chat-msg{padding:8px 10px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-msg.user{background:var(--accent-tint);color:var(--ink);align-self:flex-end;max-width:92%}
 .chat-msg.assistant{background:var(--field);color:var(--ink);align-self:stretch}
+.md{white-space:normal}.md>*,.md li>*,.md blockquote>*{margin:0 0 8px}.md>:last-child,.md li>:last-child,.md blockquote>:last-child{margin-bottom:0}.md h4{font-size:13px;line-height:18px;font-weight:600}.md strong{font-weight:600}
+.md ul,.md ol{padding-left:18px}.md ul{list-style:disc}.md li{margin:0 0 4px}.md li>p{margin-bottom:4px}.md li::marker{color:var(--mute2)}.md blockquote{padding-left:10px;border-left:2px solid var(--faint);color:var(--ink2)}.md hr{border:0;border-top:1px solid var(--faint)}
+.md code{padding:1px 4px;border-radius:4px;background:#14141e12;font:11px/15px var(--mono)}html[data-ui=dark] .md code{background:#ffffff1a}.md pre{padding:8px 10px;border-radius:8px;background:var(--panel);overflow:auto;overflow-wrap:normal}.md pre code,html[data-ui=dark] .md pre code{padding:0;background:none;white-space:pre}
+.md a{color:var(--accent-ink);text-underline-offset:2px}.md-table{overflow:auto;overflow-wrap:normal}.md table{border-collapse:collapse;margin:0}.md th,.md td{padding:4px 12px 4px 0;border:0;border-bottom:1px solid var(--faint);border-radius:0;color:inherit;font-size:12px;text-align:left;vertical-align:top}.md th{font-weight:600}.md pre:focus-visible,.md-table:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
 .chat-msg.error{background:var(--warn-bg);color:var(--warn-ink)}
 .chat-msg.tool{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:7px;background:transparent;color:var(--mute);font:11px/15px var(--mono)}
 .chat-msg.tool i{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
