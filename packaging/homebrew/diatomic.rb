@@ -2,8 +2,8 @@
 class Diatomic < Formula
   desc "Design with an agent, with your real components previewed live"
   homepage "https://diatomic.app"
-  url "https://registry.npmjs.org/@diatomic-app/cli/-/cli-0.13.0.tgz"
-  sha256 "83598aa0ac69603c0a5b8914aaeb1f84658d9268927eebde100fe6c361b753c8"
+  url "https://registry.npmjs.org/@diatomic-app/cli/-/cli-0.13.1.tgz"
+  sha256 "e3700fe94aa1303455fd56aa4d4b7a184b56d6eb00d4f1d0f2b98acc7231b47c"
   license "MIT"
 
   depends_on "node"
