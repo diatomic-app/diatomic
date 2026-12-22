@@ -347,6 +347,8 @@ type Box = {
 const OVERLAY_MARGIN = 32;
 /** Room past the far edge of a menu or popover. */
 const ANCHORED_MARGIN = 8;
+/** An element this far above or left of the frame was put there to be out of sight. */
+const PARKED = 2000;
 
 /**
  * Whether an overlay sits where its trigger is (a menu, a popover, a tooltip), so its far edge
@@ -476,6 +478,8 @@ function overlaysIn(
     // it anyway.
     if (style.position === "absolute" && clipped(el)) continue;
     const rect = el.getBoundingClientRect();
+    // Parked far off screen to measure text or for screen readers (Recharts does this).
+    if (rect.bottom < -PARKED || rect.right < -PARKED) continue;
     // A full-viewport fixed wrapper (e.g. `fixed inset-0 flex items-center justify-center`) is
     // a modal backdrop; measure its visible inner dialog children so modals aren't clipped.
     if (style.position === "fixed" && isFullViewport(rect, viewport)) {
@@ -502,12 +506,27 @@ function overlaysIn(
   return found;
 }
 
+/**
+ * Examples are as wide as their content, but an element with container queries has no content
+ * width, so a card or form built with them would be squeezed to nothing. Give those a width.
+ */
+const CONTAINER_WIDTH = 360;
+function widenContainers(root: HTMLElement): void {
+  for (const slot of Array.from(root.querySelectorAll<HTMLElement>(".dt-slot"))) {
+    if (slot.style.width) continue;
+    const inside = Array.from(slot.getElementsByTagName("*")).slice(0, 500);
+    if (inside.some((el) => /size/.test(getComputedStyle(el).containerType)))
+      slot.style.width = `${CONTAINER_WIDTH}px`;
+  }
+}
+
 export function startReporting(root: HTMLElement, errors: string[], notes: string[] = []): void {
   const report = () => {
+    widenContainers(root);
     const findings: string[] = [...notes];
     for (const slot of Array.from(document.querySelectorAll<HTMLElement>(".dt-slot, .dt-page"))) {
       const box = slot.getBoundingClientRect();
-      if (slot.childElementCount === 0 || box.height < 2)
+      if (slot.childElementCount === 0 || box.height < 1)
         findings.push(
           "Renders nothing on its own. Add a story or an example to show it with content.",
         );

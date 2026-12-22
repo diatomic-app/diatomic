@@ -4,10 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Components made of parts (dialogs, popovers, menus, tabs, selects, tables and other shadcn/ui-style components) show a working example by default, put together from the parts they export. React only for now; stories and saved examples still come first.
+- The preview's zoom, panels, frame sizes, menus and theme ease between states, and changes are instant under reduced motion. `[` and `]` also work after a click inside a frame.
+
 ### Fixed
 
 - The preview canvas opens on the Diatomic mark and shows its frames once they're placed and rendered, instead of an empty frame with a heavy dark shadow in the corner. That was every frame in the project, piled up before the page arranged them.
 - Projects with many components open much faster: a component's iframe is only created once its frame is opened.
+- Cards and forms built with container queries get a sensible width in their frame, and charts no longer make their frame thousands of pixels tall.
 
 ## [0.12.1] - 2026-12-21
 
