@@ -140,6 +140,9 @@ describe("canvas page", () => {
     expect(html).toContain("function focusFrame(slug)");
     expect(html).not.toContain('if (panels.side) setPanel("side", false)');
     expect(html).toContain("if (!awaitingSize) fit([f], 1, true)");
+    // A frame opened far off screen still loads, and the view follows it when others push it.
+    expect(html).toContain('iframe.loading = "eager"');
+    expect(html).toContain("followFocus();");
     expect(html).toContain("layout.frames[lastDragged] = pos(drag.frame)");
     expect(html).toContain("x0 < b.x + b.w + 24");
     expect(html).toContain(
