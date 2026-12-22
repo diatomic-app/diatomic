@@ -1,6 +1,6 @@
 {
   "name": "@diatomic-app/agent",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "Diatomic agent loop, model providers and tools.",
   "type": "module",
   "license": "MIT",
