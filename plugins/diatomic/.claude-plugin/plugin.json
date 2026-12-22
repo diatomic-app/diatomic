@@ -1,7 +1,7 @@
 {
   "name": "diatomic",
   "displayName": "Diatomic",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "description": "Design with your own components: a live preview of your project's real UI, accessibility checks, spacing and type scales, brand guidelines and token export.",
   "author": {
     "name": "Diatomic",
