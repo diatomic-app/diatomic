@@ -5,6 +5,7 @@ function focusOf(cwd: string, root: string, focus: string): string {
   return /[\\/.]/.test(focus) ? relative(dirname(root), resolve(cwd, focus)) : focus;
 }
 
+import { createDesignTools } from "@diatomic-app/agent";
 import { type ImportResult, importProject, setupWorkspace } from "@diatomic-app/design";
 import { builtinSession } from "../agents/builtin.js";
 import { createAgentHub, type HubAgent, hubAgents } from "../agents/hub.js";
@@ -46,7 +47,15 @@ export async function preview(options: CliOptions, cwd: string, root: string): P
   const config = await loadConfig();
   const auth = resolveAuth(config, options);
   let server: PreviewManager | undefined;
-  const ctx = { cwd, mcp: mcpCommand(cwd), yolo: options.yolo };
+  const ctx = {
+    cwd,
+    mcp: mcpCommand(cwd),
+    yolo: options.yolo,
+    // Answering a comment changes nothing in the design.
+    writeTools: createDesignTools({ workspace: root, projectRoot: cwd })
+      .filter((t) => !t.annotations.readOnlyHint && t.name !== "comment_reply")
+      .map((t) => t.name),
+  };
   const agents: HubAgent[] = hubAgents(await installedAgents(), ctx);
   if (auth.source !== "none")
     agents.push({

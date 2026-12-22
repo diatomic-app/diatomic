@@ -72,6 +72,7 @@ export {
   type AgentChatMessage,
   type AgentChoice,
   type AgentChoices,
+  type AgentMode,
   type AgentPicker,
   type AgentPrompt,
   type AgentSelection,

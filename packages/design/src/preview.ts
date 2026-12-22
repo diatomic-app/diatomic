@@ -38,6 +38,9 @@ export interface AgentPrompt {
   fresh?: boolean;
 }
 
+/** Auto: the agent makes changes itself. Ask: the person says yes to each change first. */
+export type AgentMode = "auto" | "ask";
+
 export interface AgentStatus {
   connected: boolean;
   busy?: boolean;
@@ -48,6 +51,10 @@ export interface AgentStatus {
   whileBusy?: "steer" | "queue";
   /** The turn in progress can be stopped from the preview. */
   canStop?: boolean;
+  /** Whether the agent changes files itself or asks first. Absent: there's no such choice. */
+  mode?: AgentMode;
+  /** The agent is waiting for the person to answer a question. */
+  waiting?: boolean;
 }
 
 /** A named choice in the preview's agent menu. */
@@ -85,12 +92,18 @@ export interface AgentSelection {
 export interface AgentPicker {
   describe(agent?: string): Promise<AgentChoices>;
   select(selection: AgentSelection): Promise<AgentChoices>;
+  setMode?(mode: AgentMode): Promise<void>;
+  /** Answer an "ask" message. "all" also says yes to the turn's other edits. */
+  answer?(id: string, reply: "yes" | "all" | "no"): void;
 }
 
 export interface AgentChatMessage {
   id: string;
-  /** "note" is a line about the conversation; "changes" lists the files a turn changed. */
-  role: "user" | "assistant" | "tool" | "note" | "changes";
+  /**
+   * "note" is a line about the conversation; "changes" lists the files a turn changed; "ask" is
+   * something the agent wants to do, with the file, command or tool as its text.
+   */
+  role: "user" | "assistant" | "tool" | "note" | "changes" | "ask";
   text: string;
   status?: "streaming" | "done" | "error";
   tool?: string;
@@ -98,6 +111,12 @@ export interface AgentChatMessage {
   files?: string[];
   /** changes: whether they can be put back, or have been. */
   undo?: "ready" | "done";
+  /** ask: what kind of thing it is. "edit" changes the design or a file in the project. */
+  ask?: "edit" | "command" | "tool";
+  /** ask: the lines that would change, each starting with "+", "-" or a space. */
+  diff?: string;
+  /** ask: what the person said. */
+  answer?: "waiting" | "yes" | "no";
   /** note: a new conversation starts here, and what's above it is an earlier one. */
   fresh?: boolean;
   createdAt: string;
@@ -320,6 +339,21 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             ...(typeof b.effort === "string" ? { effort: b.effort } : {}),
           });
           return send(res, 200, "application/json", JSON.stringify(chosen));
+        }
+        if (url.pathname === "/api/agents/mode" && options.agents?.setMode) {
+          const mode = (body as { mode?: unknown } | undefined)?.mode;
+          if (mode !== "auto" && mode !== "ask") throw new BadRequest("The mode is auto or ask");
+          await options.agents.setMode(mode);
+          return send(res, 200, "application/json", JSON.stringify({ mode }));
+        }
+        if (url.pathname === "/api/agents/answer" && options.agents?.answer) {
+          const b = (body ?? {}) as { id?: unknown; answer?: unknown };
+          const { id, answer } = b;
+          if (typeof id !== "string") throw new BadRequest("Name a question to answer");
+          if (answer !== "yes" && answer !== "all" && answer !== "no")
+            throw new BadRequest("The answer is yes, all or no");
+          options.agents.answer(id, answer);
+          return send(res, 200, "application/json", JSON.stringify({ ok: true }));
         }
         if (url.pathname === "/api/prompt/stop" && options.onStop) {
           options.onStop();

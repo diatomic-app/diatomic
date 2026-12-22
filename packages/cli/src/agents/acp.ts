@@ -1,7 +1,6 @@
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { isAbsolute, relative, resolve } from "node:path";
-import { createInterface } from "node:readline";
-import { lastLine, parseLine, start, stop } from "./process.js";
+import { designQuestion, inProject, lineDiff, type Mode, type Question } from "./ask.js";
+import { stop } from "./process.js";
+import { Connection } from "./rpc.js";
 import {
   type AgentOptions,
   type AgentSession,
@@ -20,103 +19,6 @@ const PROTOCOL_VERSION = 1;
 /** Starting an agent includes starting its MCP servers, which can download on the first run. */
 const START_TIMEOUT_MS = 60_000;
 
-/** JSON-RPC over an agent's stdin and stdout, one message per line. */
-class Connection {
-  private nextId = 1;
-  private waiting = new Map<
-    number,
-    { done: (value: Json) => void; fail: (error: Error) => void }
-  >();
-  private closed: Error | undefined;
-  readonly child: ChildProcessWithoutNullStreams;
-
-  constructor(
-    command: string,
-    args: string[],
-    cwd: string,
-    private label: string,
-    private onRequest: (method: string, params: Json) => unknown,
-    private onNotification: (method: string, params: Json) => void,
-  ) {
-    const { child, stderr } = start(command, args, cwd);
-    this.child = child;
-    child.once("error", (error) => this.end(error));
-    child.once("close", (code) =>
-      this.end(new Error(lastLine(stderr()) || `${label} quit (exit code ${code}).`)),
-    );
-    createInterface({ input: child.stdout }).on("line", (line) => {
-      const message = parseLine(line);
-      if (message) this.receive(message);
-    });
-  }
-
-  get ended(): boolean {
-    return this.closed !== undefined;
-  }
-
-  request(method: string, params: Json, timeout?: number): Promise<Json> {
-    if (this.closed) return Promise.reject(this.closed);
-    const id = this.nextId++;
-    return new Promise<Json>((done, fail) => {
-      const timer = timeout
-        ? setTimeout(() => {
-            this.waiting.delete(id);
-            fail(new Error(`${this.label} didn't answer.`));
-          }, timeout)
-        : undefined;
-      this.waiting.set(id, {
-        done: (value) => {
-          clearTimeout(timer);
-          done(value);
-        },
-        fail: (error) => {
-          clearTimeout(timer);
-          fail(error);
-        },
-      });
-      this.send({ id, method, params });
-    });
-  }
-
-  notify(method: string, params: Json): void {
-    this.send({ method, params });
-  }
-
-  private send(message: Json): void {
-    if (!this.closed) this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-  }
-
-  private receive(message: Json): void {
-    const params = (message.params ?? {}) as Json;
-    if (typeof message.method === "string") {
-      if (message.id === undefined) {
-        this.onNotification(message.method, params);
-        return;
-      }
-      const result = this.onRequest(message.method, params);
-      this.send(
-        result === undefined
-          ? { id: message.id, error: { code: -32601, message: "Method not found" } }
-          : { id: message.id, result },
-      );
-      return;
-    }
-    const pending = this.waiting.get(message.id as number);
-    if (!pending) return;
-    this.waiting.delete(message.id as number);
-    const error = message.error as { message?: string; data?: unknown } | undefined;
-    if (error) pending.fail(new Error(error.message || `${this.label} reported an error.`));
-    else pending.done((message.result ?? {}) as Json);
-  }
-
-  private end(error: Error): void {
-    if (this.closed) return;
-    this.closed = error;
-    for (const { fail } of this.waiting.values()) fail(error);
-    this.waiting.clear();
-  }
-}
-
 /** The files a tool call works on. */
 function pathsOf(call: Json): string[] {
   const from = (list: unknown) =>
@@ -129,9 +31,11 @@ function pathsOf(call: Json): string[] {
 /** Kinds of call that only look, so they never need a yes. */
 const READS = new Set(["read", "search", "think"]);
 
+const DIATOMIC_TOOL = /^(?:mcp__)?diatomic(?:__|_|[-/.: ])/;
+
 /**
- * Whether to allow a call the agent asks about. Reading, and changing files in the project, go
- * ahead. Commands, deletes and anything outside the project don't, since nobody is there to ask.
+ * Whether to allow a call the agent asks about in auto mode. Reading, and changing files in the project, go
+ * ahead. Commands, deletes and anything outside the project don't.
  */
 export function allows(call: Json, cwd: string, yolo: boolean): boolean {
   if (yolo) return true;
@@ -139,24 +43,64 @@ export function allows(call: Json, cwd: string, yolo: boolean): boolean {
   const title = String(call.title ?? "");
   // An MCP tool's name starts with its server's. A command's title is the command, so it doesn't
   // count there.
-  if (kind === "other" && /^(?:mcp__)?diatomic(?:__|_|[-/.: ])/.test(title)) return true;
+  if (kind === "other" && DIATOMIC_TOOL.test(title)) return true;
   const paths = pathsOf(call);
-  const inside = paths.every((p) => {
-    const rel = relative(cwd, resolve(cwd, p));
-    return !rel.startsWith("..") && !isAbsolute(rel);
-  });
+  const inside = paths.every((p) => inProject(cwd, p));
   if (READS.has(kind)) return inside;
   return kind === "edit" && paths.length > 0 && inside;
 }
 
-function permission(params: Json, call: Json, ctx: SessionContext): Json {
+/** Kinds of call that change files. */
+const CHANGES = new Set(["edit", "delete", "move"]);
+
+/**
+ * What to ask the person about a call in ask mode: a question, or a straight yes or no. Looking
+ * around the project is a yes, and anything outside it is a no.
+ */
+export function questionFor(call: Json, ctx: SessionContext): Question | boolean {
+  const kind = String(call.kind ?? "other");
+  const title = String(call.title ?? "");
+  const paths = pathsOf(call);
+  if (!ctx.yolo && !paths.every((p) => inProject(ctx.cwd, p))) return false;
+  if (READS.has(kind)) return true;
+  if (kind === "other" && DIATOMIC_TOOL.test(title)) {
+    // Some agents add to the name, such as the server's title.
+    const name = title.replace(DIATOMIC_TOOL, "");
+    const tool = ctx.writeTools.find((w) => name.startsWith(w)) ?? name;
+    return designQuestion(tool, call.rawInput as Json | undefined, ctx.writeTools);
+  }
+  if (CHANGES.has(kind)) {
+    // Without a path there's no telling whether it's in the project.
+    if (!paths.length && !ctx.yolo) return false;
+    const diffs = ((Array.isArray(call.content) ? call.content : []) as Json[])
+      .filter((c) => c.type === "diff")
+      .map((c) => lineDiff(String(c.oldText ?? ""), String(c.newText ?? "")));
+    return {
+      kind: "edit",
+      detail: `${kind === "edit" ? "" : `${kind} `}${paths.join(", ") || title}`,
+      ...(diffs.length ? { diff: diffs.join("\n") } : {}),
+    };
+  }
+  return { kind: kind === "execute" ? "command" : "tool", detail: title };
+}
+
+async function permission(
+  params: Json,
+  call: Json,
+  ctx: SessionContext,
+  mode: Mode,
+  ask: TurnEvents["ask"] | undefined,
+): Promise<Json> {
   const options = (params.options ?? []) as Json[];
   const pick = (kinds: string[]) =>
     kinds.map((k) => options.find((o) => o.kind === k)).find((o) => o !== undefined);
+  let yes = mode === "auto" && allows(call, ctx.cwd, ctx.yolo);
+  if (mode === "ask") {
+    const question = questionFor(call, ctx);
+    yes = typeof question === "boolean" ? question : ((await ask?.(question)) ?? false);
+  }
   // Only ever for this one call, so a yes never outlives it in the agent's own settings.
-  const option = allows(call, ctx.cwd, ctx.yolo)
-    ? pick(["allow_once"])
-    : pick(["reject_once", "reject_always"]);
+  const option = pick(yes ? ["allow_once"] : ["reject_once", "reject_always"]);
   return option
     ? { outcome: { outcome: "selected", optionId: option.optionId } }
     : { outcome: { outcome: "cancelled" } };
@@ -183,12 +127,21 @@ function selects(list: unknown): Select[] {
     }));
 }
 
+/** How to make an agent ask, where it doesn't by itself. */
+export interface AcpAsking {
+  /** Environment for the agent in ask mode. Changing mode restarts it, and loads the session. */
+  env?: (ctx: SessionContext) => Record<string, string>;
+  /** The session mode, of those the agent offers, in which it asks. */
+  sessionMode?: string;
+}
+
 /** An agent that speaks the Agent Client Protocol: one process, one session, many turns. */
 export function acpSession(
   command: string,
   args: string[],
   label: string,
   ctx: SessionContext,
+  asking: AcpAsking = {},
 ): AgentSession {
   let connection: Connection | undefined;
   let opening: Promise<{ connection: Connection; id: string }> | undefined;
@@ -199,6 +152,15 @@ export function acpSession(
   const defaults = new Map<string, string>();
   let events: TurnEvents | undefined;
   const calls = new Map<string, Json>();
+  let mode: Mode = "auto";
+  /** The mode the running process was started for. */
+  let startedFor: Mode = "auto";
+  /** The conversation, to load again after a restart. */
+  let last: string | undefined;
+  let sessionModes: { own: string; current: string; ids: string[] } | undefined;
+  /** Calls the person or the rules have answered, in this turn. */
+  const answered = new Set<string>();
+  let unasked = "";
 
   const setConfig = (list: unknown) => {
     if (!Array.isArray(list)) return;
@@ -224,6 +186,16 @@ export function acpSession(
       events.endText();
       const call = mergeCall(update);
       const path = pathsOf(call)[0];
+      if (
+        mode === "ask" &&
+        call.status === "completed" &&
+        CHANGES.has(String(call.kind)) &&
+        !answered.has(String(call.toolCallId)) &&
+        !unasked
+      ) {
+        unasked = path ?? String(call.title ?? "a file");
+        if (connection && last) connection.notify("session/cancel", { sessionId: last });
+      }
       const status: ToolCall["status"] =
         call.status === "completed" ? "done" : call.status === "failed" ? "error" : "running";
       events.tool({
@@ -238,24 +210,32 @@ export function acpSession(
 
   const open = () => {
     if (connection?.ended) opening = undefined;
+    if (opening && asking.env && startedFor !== mode) {
+      if (connection) stop(connection.child);
+      opening = undefined;
+    }
     opening ??= (async () => {
       defaults.clear();
+      startedFor = mode;
       const c = new Connection(
         command,
         args,
         ctx.cwd,
         label,
-        (method, params) =>
-          method === "session/request_permission"
-            ? permission(params, mergeCall((params.toolCall ?? {}) as Json), ctx)
-            : undefined,
+        mode === "ask" ? (asking.env?.(ctx) ?? {}) : {},
+        (method, params) => {
+          if (method !== "session/request_permission") return undefined;
+          const call = mergeCall((params.toolCall ?? {}) as Json);
+          answered.add(String(call.toolCallId));
+          return permission(params, call, ctx, mode, events?.ask);
+        },
         (method, params) => {
           if (method === "session/update") onUpdate((params.update ?? {}) as Json);
         },
       );
       connection = c;
       try {
-        await c.request(
+        const about = await c.request(
           "initialize",
           {
             protocolVersion: PROTOCOL_VERSION,
@@ -268,14 +248,29 @@ export function acpSession(
           START_TIMEOUT_MS,
         );
         const [mcpCommand, ...mcpArgs] = ctx.mcp;
-        const session = await c.request(
-          "session/new",
-          {
-            cwd: ctx.cwd,
-            mcpServers: [{ name: "diatomic", command: mcpCommand, args: mcpArgs, env: [] }],
-          },
-          START_TIMEOUT_MS,
-        );
+        const setup = {
+          cwd: ctx.cwd,
+          mcpServers: [{ name: "diatomic", command: mcpCommand, args: mcpArgs, env: [] }],
+        };
+        const canLoad = (about.agentCapabilities as Json | undefined)?.loadSession === true;
+        // A conversation that can't be loaded again starts over, rather than stopping the chat.
+        const loaded =
+          last && canLoad
+            ? await c
+                .request("session/load", { sessionId: last, ...setup }, START_TIMEOUT_MS)
+                .catch(() => undefined)
+            : undefined;
+        const session = loaded ?? (await c.request("session/new", setup, START_TIMEOUT_MS));
+        if (!loaded) last = String(session.sessionId);
+        const modes = session.modes as Json | undefined;
+        const current = String(modes?.currentModeId ?? "");
+        sessionModes = modes
+          ? {
+              own: current,
+              current,
+              ids: ((modes.availableModes ?? []) as Json[]).map((m) => String(m.id)),
+            }
+          : undefined;
         setConfig(session.configOptions);
         const models = session.models as Json | undefined;
         oldModels = models
@@ -287,7 +282,7 @@ export function acpSession(
               })),
             }
           : undefined;
-        return { connection: c, id: String(session.sessionId) };
+        return { connection: c, id: last as string };
       } catch (error) {
         stop(c.child);
         opening = undefined;
@@ -322,6 +317,16 @@ export function acpSession(
         oldModels.current = wanted;
       }
     }
+    const wanted = mode === "ask" ? asking.sessionMode : sessionModes?.own;
+    if (
+      sessionModes &&
+      wanted &&
+      wanted !== sessionModes.current &&
+      sessionModes.ids.includes(wanted)
+    ) {
+      await c.request("session/set_mode", { sessionId, modeId: wanted }, START_TIMEOUT_MS);
+      sessionModes.current = wanted;
+    }
   };
 
   return {
@@ -338,6 +343,7 @@ export function acpSession(
       };
     },
     async run(prompt, choice, turn, signal) {
+      mode = choice.mode ?? "auto";
       const { connection: c, id: sessionId } = await open();
       if (signal.aborted) return;
       await apply(c, sessionId, choice);
@@ -357,6 +363,10 @@ export function acpSession(
       signal.addEventListener("abort", cancel, { once: true });
       try {
         const result = await finished;
+        if (unasked)
+          throw new Error(
+            `${label} changed ${unasked} without asking, so it was stopped. Its own settings may allow that. You can undo the change below.`,
+          );
         if (result.stopReason === "refusal") throw new Error(`${label} declined this request.`);
       } catch (error) {
         if (!signal.aborted) throw error;
@@ -364,6 +374,8 @@ export function acpSession(
         signal.removeEventListener("abort", cancel);
         events = undefined;
         calls.clear();
+        answered.clear();
+        unasked = "";
       }
     },
     close() {

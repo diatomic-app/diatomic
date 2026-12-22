@@ -5,21 +5,31 @@ import type {
   AgentSelection,
   AgentStatus,
 } from "@diatomic-app/design";
+import { ASK_NOTE, type Mode, type Question } from "./ask.js";
 import type { InstalledAgent } from "./registry.js";
 import { Snapshots, type TurnChanges } from "./snapshot.js";
-import { type AgentOptions, type AgentSession, type Choice, EFFORT_NAMES } from "./types.js";
+import {
+  type AgentOptions,
+  type AgentSession,
+  type Choice,
+  EFFORT_NAMES,
+  type SessionContext,
+} from "./types.js";
 
 /** One agent the preview's chat can use. */
 export interface HubAgent {
   id: string;
   label: string;
   version?: string;
+  /** False for an agent that has no way to ask before it changes files. */
+  asks?: boolean;
   open(): AgentSession;
 }
 
 /** The last agent used, with the model and effort chosen for each. */
 export interface SavedChoice {
   agent?: string;
+  mode?: Mode;
   choices?: Record<string, Choice>;
 }
 
@@ -52,6 +62,14 @@ export function createAgentHub(options: HubOptions) {
   let label = "";
   let sequence = 0;
   let undoing = false;
+  let mode: Mode = options.saved?.mode === "ask" ? "ask" : "auto";
+  /** Edits in this turn go ahead without asking again. */
+  let allowEdits = false;
+  /** A message typed in place of an answer runs next, so the turn it stops isn't "Stopped". */
+  let redirected = false;
+  /** The status from before the agent asked. */
+  let resumeLabel = "";
+  const questions = new Map<string, { question: Question; answer: (yes: boolean) => void }>();
 
   const nextId = (kind: string) => `${kind}-${Date.now()}-${++sequence}`;
   const session = (agent: HubAgent) => {
@@ -77,6 +95,8 @@ export function createAgentHub(options: HubOptions) {
     busy: Boolean(controller),
     label: controller ? label : active ? using(active) : "",
     ...(active ? { agent: active.id } : {}),
+    mode,
+    ...(questions.size ? { waiting: true } : {}),
     whileBusy: "queue",
     canStop: Boolean(controller),
   });
@@ -87,12 +107,64 @@ export function createAgentHub(options: HubOptions) {
   const say = (message: Omit<AgentChatMessage, "createdAt">) =>
     options.chat({ ...message, createdAt: new Date().toISOString() });
 
+  const save = () => options.save?.({ ...(active ? { agent: active.id } : {}), mode, choices });
+
+  const ask = (
+    question: Question,
+    signal: AbortSignal,
+    withdrawn?: AbortSignal,
+  ): Promise<boolean> => {
+    // Only edits: a yes to those says nothing about running a command.
+    if (question.kind === "edit" && (allowEdits || mode === "auto")) return Promise.resolve(true);
+    if (signal.aborted || withdrawn?.aborted) return Promise.resolve(false);
+    return new Promise((done) => {
+      const id = nextId("q");
+      if (!questions.size) resumeLabel = label;
+      const show = (answer: "waiting" | "yes" | "no") =>
+        say({
+          id,
+          role: "ask",
+          text: shorten(question.detail, options.cwd, 2000),
+          ask: question.kind,
+          answer,
+          ...(question.diff ? { diff: question.diff } : {}),
+        });
+      const answer = (yes: boolean) => {
+        if (!questions.delete(id)) return;
+        signal.removeEventListener("abort", no);
+        withdrawn?.removeEventListener("abort", no);
+        show(yes ? "yes" : "no");
+        report(questions.size ? label : resumeLabel);
+        done(yes);
+      };
+      const no = () => answer(false);
+      questions.set(id, { question, answer });
+      signal.addEventListener("abort", no, { once: true });
+      withdrawn?.addEventListener("abort", no, { once: true });
+      show("waiting");
+      report("Waiting for you");
+    });
+  };
+  const allowWaitingEdits = () => {
+    for (const q of [...questions.values()]) if (q.question.kind === "edit") q.answer(true);
+  };
   const sayPrompt = (input: AgentPrompt) =>
     say({ id: nextId("u"), role: "user", text: input.shown ?? input.prompt, status: "done" });
   /** Prompts that show in the chat once they run: a new conversation, and what follows it. */
   const unsaid = new Set<AgentPrompt>();
 
   const turn = async (agent: HubAgent, input: AgentPrompt, signal: AbortSignal) => {
+    if (mode === "ask" && agent.asks === false) {
+      say({
+        id: nextId("e"),
+        role: "assistant",
+        text: `${agent.label} has no way to ask before it changes files. Switch to Auto, or pick another agent.`,
+        status: "error",
+      });
+      return;
+    }
+    allowEdits = false;
+    redirected = false;
     const before = await snapshots.take();
     let messageId = "";
     let text = "";
@@ -109,9 +181,10 @@ export function createAgentHub(options: HubOptions) {
     try {
       report(`${agent.label} is thinking…`);
       await session(agent).run(
-        input.prompt,
-        choices[agent.id] ?? {},
+        mode === "ask" ? `${input.prompt}\n\n${ASK_NOTE}` : input.prompt,
+        { ...choices[agent.id], mode },
         {
+          ask: (question, withdrawn) => ask(question, signal, withdrawn),
           text(delta) {
             // Text that starts with blank lines isn't a message yet.
             if (!messageId && !delta.trim()) return;
@@ -162,7 +235,8 @@ export function createAgentHub(options: HubOptions) {
       if (call.path) options.activity({ tool: call.tool, args: { path: call.path }, done: true });
     }
     if (failure) say({ id: nextId("e"), role: "assistant", text: failure, status: "error" });
-    else if (signal.aborted) say({ id: nextId("s"), role: "note", text: "Stopped." });
+    else if (signal.aborted && !redirected)
+      say({ id: nextId("s"), role: "note", text: "Stopped." });
     const changed = await snapshots.changes(before);
     if (changed) {
       const id = nextId("c");
@@ -234,6 +308,14 @@ export function createAgentHub(options: HubOptions) {
     /** Queue a prompt. It runs once the turns before it are done. */
     prompt(input: AgentPrompt): void {
       if (!active) return;
+      // Typed in place of an answer: that's a no, with what to do instead.
+      if (questions.size && !input.fresh) {
+        sayPrompt(input);
+        queue.unshift(input);
+        redirected = true;
+        controller?.abort();
+        return;
+      }
       if (input.fresh || unsaid.size) unsaid.add(input);
       else sayPrompt(input);
       queue.push(input);
@@ -258,11 +340,26 @@ export function createAgentHub(options: HubOptions) {
       }
       choices[agent.id] = choice;
       active = agent;
-      await options.save?.({ agent: agent.id, choices });
+      await save();
       const described = await describe(agent.id);
       // While a turn runs, the status is about that turn.
       if (!controller) report("");
       return described;
+    },
+    /** Auto or ask. A turn that already runs in ask mode stops asking about edits in auto. */
+    async setMode(next: Mode): Promise<void> {
+      mode = next;
+      if (mode === "auto") allowWaitingEdits();
+      report();
+      await save();
+    },
+    /** Answer a waiting question. "all" also says yes to the other edits in this turn. */
+    answer(id: string, reply: "yes" | "all" | "no"): void {
+      const waiting = questions.get(id);
+      if (!waiting) throw new Error("That question isn't waiting any more.");
+      if (reply === "all") allowEdits = true;
+      waiting.answer(reply !== "no");
+      if (reply === "all") allowWaitingEdits();
     },
     /** Put back the files a turn changed. */
     async undo(id: string): Promise<{ restored: string[]; skipped: string[] }> {
@@ -300,20 +397,18 @@ export function createAgentHub(options: HubOptions) {
 export type AgentHub = ReturnType<typeof createAgentHub>;
 
 /** Installed agents, ready for the hub. */
-export function hubAgents(
-  installed: InstalledAgent[],
-  ctx: { cwd: string; mcp: string[]; yolo: boolean },
-): HubAgent[] {
+export function hubAgents(installed: InstalledAgent[], ctx: SessionContext): HubAgent[] {
   return installed.map(({ agent, path, version }) => ({
     id: agent.id,
     label: agent.label,
     ...(version ? { version } : {}),
+    asks: agent.asks,
     open: () => agent.open(path, ctx),
   }));
 }
 
 /** A file or command in one short line, with project files relative to the project. */
-function shorten(detail: string, cwd: string): string {
+function shorten(detail: string, cwd: string, max = 120): string {
   const flat = detail.split(`${cwd}/`).join("").replace(/\s+/g, " ").trim();
-  return flat.length > 120 ? `${flat.slice(0, 119)}…` : flat;
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
