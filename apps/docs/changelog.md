@@ -10,6 +10,16 @@
   words.
 -->
 
+## 0.13.0 · 2026-12-22
+
+Your project's own components now show up right in the chat, and the preview can work with the coding agent you already use.
+
+- **Components in the chat:** ask your agent to show a component and it runs live in chat apps that support MCP Apps. Other clients, including terminals, get a picture.
+- **Chat with your own agent:** the preview finds Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi and Grok Build on your computer. Pick the agent, model and effort, stop a turn, or undo the files it changed.
+- **Working examples:** dialogs, menus, tabs, selects and other components made of parts show a real example by default. This works for React only for now.
+- **A calmer preview:** the canvas opens on the Diatomic mark, then zoom, panels and frames move smoothly. Large projects open much faster.
+- `diatomic setup antigravity` connects Antigravity.
+
 ## 0.12.1 · 2026-12-21
 
 Gemini tool-call `thought_signature` replay, first-click frame centering after async compilation, and mocked harness demos on the site and docs.

@@ -1,5 +1,19 @@
 # @diatomic-app/design
 
+## 0.13.0
+
+### Minor Changes
+
+- 6405739: Components made of parts now show a working example by default. Dialogs, popovers, menus, tabs, selects, tables and other shadcn/ui-style components used to show an empty frame or just their name; the preview now puts their exported parts together, so you can open and use them in the frame. Cards and forms built with container queries get a sensible width instead of being squeezed, and a component that fails because its data is missing says how to add an example. React only for now; stories and saved examples still come first.
+- 4d83f07: The preview's chat works with the coding agents you already have. `diatomic preview` finds Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi (with `pi-acp`) and Grok Build on your computer and sends prompts to the one you pick, using that agent's own sign-in, with Diatomic's tools connected. A menu in the side panel chooses the agent, model and effort. You can stop a turn, and undo the files it changed in a git project. With no agent installed, the chat uses your saved API key. From the preview an agent can read and change files in the project; other commands follow the agent's own rules, and what it would have asked about is refused unless you start with `--yolo`. `diatomic status` lists the agents it found.
+- 616e278: Show your project's own components in the chat: the new `component_show` MCP tool runs a component or page live in clients with MCP Apps, and gives other clients a picture. `diatomic setup antigravity` connects Antigravity. `diatomic mcp -C` now finds Tailwind classes in the project's folder.
+- 427e083: The preview moves smoothly: zooming, fitting, focusing, arranging, resizing and showing panels all ease into place, and menus, comments and messages fade in and out. When a component's variants change, the new version crossfades in instead of flashing an empty frame. The `[` and `]` panel shortcuts now work after a click inside a frame, and zooming to 100% stays centred. Turning on reduced motion in your system settings turns all of it off.
+
+### Patch Changes
+
+- 1e5b865: Show an opening screen on the preview canvas until its first frames are ready, and open large projects much faster.
+- e28ffee: An open dialog or menu no longer gets the "Renders nothing on its own" finding.
+
 ## 0.12.1
 
 ### Patch Changes

@@ -4,8 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-22
+
 ### Added
 
+- `component_show`: a new MCP tool that shows your project's own components and pages in the chat. They run live in clients with MCP Apps, and other clients get a picture.
+- `diatomic setup antigravity` connects Antigravity, and `diatomic mcp -C` finds Tailwind classes in the project's folder.
 - The preview's chat works with the coding agents installed on your computer: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi and Grok Build, each with its own sign-in, or your saved API key. Choose the agent, model and effort in the side panel, stop a turn, and undo the files it changed. `diatomic status` lists the agents it found.
 - Components made of parts (dialogs, popovers, menus, tabs, selects, tables and other shadcn/ui-style components) show a working example by default, put together from the parts they export. React only for now; stories and saved examples still come first.
 - The preview's zoom, panels, frame sizes, menus and theme ease between states, and changes are instant under reduced motion. `[` and `]` also work after a click inside a frame.
@@ -15,6 +19,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The preview canvas opens on the Diatomic mark and shows its frames once they're placed and rendered, instead of an empty frame with a heavy dark shadow in the corner. That was every frame in the project, piled up before the page arranged them.
 - Projects with many components open much faster: a component's iframe is only created once its frame is opened.
 - Cards and forms built with container queries get a sensible width in their frame, and charts no longer make their frame thousands of pixels tall.
+- An open dialog or menu is no longer reported as "Renders nothing on its own".
 
 ## [0.12.1] - 2026-12-21
 
