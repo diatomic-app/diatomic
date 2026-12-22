@@ -4,6 +4,8 @@
  * frame's size, findings and errors. Every framework's mount code calls startReporting.
  */
 
+import { startPicking } from "./picker.js";
+
 /**
  * Report now and whenever the frame's content changes size. `errors` and `notes` (findings that
  * aren't about the component, such as a layout that fell back) may grow later.
@@ -723,8 +725,9 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   // Overlays open in a portal on the body, outside the content the ResizeObserver watches.
   new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
   document.addEventListener("animationend", later);
-  // The canvas's panel shortcuts also work after a click in the frame, unless the component
-  // uses the key itself or the person is typing.
+  startPicking();
+  // The canvas's shortcuts also work after a click in the frame, unless the component uses the
+  // key itself or the person is typing.
   window.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.altKey) return;
     if (e.metaKey || e.ctrlKey) {
@@ -734,7 +737,7 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
       parent.postMessage({ type: "diatomic:key", key: e.key }, "*");
       return;
     }
-    if (e.key !== "[" && e.key !== "]") return;
+    if (!["[", "]", "v", "c", "Escape"].includes(e.key)) return;
     const el = e.target as HTMLElement | null;
     if (el?.isContentEditable || isTextField(el) || el?.tagName === "SELECT") return;
     parent.postMessage({ type: "diatomic:key", key: e.key }, "*");

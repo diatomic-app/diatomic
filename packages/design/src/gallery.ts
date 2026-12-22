@@ -76,7 +76,7 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
             );
             if (!inst) return "<td></td>";
             const fs = byInstance.get(inst.id) ?? [];
-            return `<td class="${fs.some((f) => f.severity === "error") ? "bad" : ""}"><div class="cell">${renderInstance(spec, inst, t)}${pinsFor(fs)}</div></td>`;
+            return `<td class="${fs.some((f) => f.severity === "error") ? "bad" : ""}"><div class="cell" data-instance="${inst.id}">${renderInstance(spec, inst, t)}${pinsFor(fs)}</div></td>`;
           })
           .join("");
         const rowLabel = [
@@ -103,7 +103,7 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
             );
             if (!inst) return "<td></td>";
             const fs = comp.findings.filter((f) => f.instance.startsWith(`${intent}/${size}/`));
-            return `<td class="live${fs.some((f) => f.severity === "error") ? " bad" : ""}"><div class="cell">${renderInstance(spec, inst, t, { live: true })}${pinsFor(fs)}</div></td>`;
+            return `<td class="live${fs.some((f) => f.severity === "error") ? " bad" : ""}"><div class="cell" data-instance="${inst.id}">${renderInstance(spec, inst, t, { live: true })}${pinsFor(fs)}</div></td>`;
           })
           .join("");
         const label = spec.variants.intent.length > 1 ? intent : spec.kind;
@@ -127,7 +127,7 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
   const source = spec.source
     ? `<p class="src">From <code>${escapeHtml(spec.source.file)}</code>${sourceProps(spec)}</p>`
     : "";
-  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"><div class="frame-title"><span class="fname">${escapeHtml(spec.name)}</span>${spec.source ? `<code class="path">${escapeHtml(spec.source.file)}</code>` : ""}${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<b class="count">${errorsOf(comp)}</b>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
+  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"><div class="frame-title"><span class="fname">${escapeHtml(spec.name)}</span>${spec.source ? `<code class="path">${escapeHtml(spec.source.file)}</code>` : ""}${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<button type="button" class="count" data-action="show-problems" title="Show the problems" aria-label="Show ${errorsOf(comp)} problems">${errorsOf(comp)}</button>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
 }
 
 /**
@@ -159,7 +159,7 @@ function liveFrame(
     : `<template data-live><iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe></template><ol class="findings" data-live-findings></ol>`;
   // Hidden until the canvas script opens it: a project can have a thousand of these, and before
   // the script places them they would all pile up in the canvas's corner.
-  return `<div class="frame app" hidden data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
+  return `<div class="frame app" hidden data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${shell ? '<span class="tag">In layout</span>' : ""}<button type="button" class="count" data-action="show-problems" title="Show the problems" data-live-count hidden></button><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
 /** Compact summary in the default right sidemenu; full colour, font and brand controls live on the Brand page. */
@@ -184,7 +184,7 @@ function commentsPanel(ws: Workspace, names: Map<string, string>): string {
 }
 
 /** The arrangement controls and shortcuts, shown when no frame is selected. */
-const LAYOUT = `<div class="row-ctl"><div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><button class="icon-btn" data-action="reset" title="Reset positions" aria-label="Reset positions">↺</button></div><details class="sub"><summary>Shortcuts</summary><dl class="keys"><dt>Find a frame</dt><dd><kbd>⌘K</kbd></dd><dt>Previous, next frame</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd><dt>Hide frames, audit</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd><dt>Move a frame</dt><dd>Drag its name</dd><dt>Pan</dt><dd>Scroll, or <kbd>Space</kbd> + drag</dd><dt>Zoom</dt><dd>⌘/Ctrl + scroll</dd><dt>Fit all</dt><dd><kbd>⇧1</kbd></dd><dt>Zoom to selection</dt><dd><kbd>⇧2</kbd></dd><dt>100%</dt><dd><kbd>⇧0</kbd></dd><dt>Comment</dt><dd><kbd>C</kbd></dd></dl></details>`;
+const LAYOUT = `<div class="row-ctl"><div class="seg" role="group" aria-label="Arrange frames"><button data-arrange="grid">Grid</button><button data-arrange="row">Row</button><button data-arrange="column">Column</button></div><button class="icon-btn" data-action="reset" title="Reset positions" aria-label="Reset positions">↺</button></div><details class="sub"><summary>Shortcuts</summary><dl class="keys"><dt>Find a frame</dt><dd><kbd>⌘K</kbd></dd><dt>Previous, next frame</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd><dt>Hide frames, audit</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd><dt>Move a frame</dt><dd>Drag its name</dd><dt>Pan</dt><dd>Scroll, or <kbd>Space</kbd> + drag</dd><dt>Zoom</dt><dd>⌘/Ctrl + scroll</dd><dt>Fit all</dt><dd><kbd>⇧1</kbd></dd><dt>Zoom to selection</dt><dd><kbd>⇧2</kbd></dd><dt>100%</dt><dd><kbd>⇧0</kbd></dd><dt>Select inside a frame</dt><dd><kbd>V</kbd>, or right-click</dd><dt>Comment</dt><dd><kbd>C</kbd></dd><dt>Send a comment to AI</dt><dd><kbd>⌘↵</kbd></dd></dl></details>`;
 
 const ICON_LEFT_PANEL =
   '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M7 3.5v11"/></svg>';
@@ -422,7 +422,7 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 .frow:hover{background:var(--hover)}.frow[aria-current=true]{background:var(--accent-tint);color:var(--accent-ink);font-weight:500}
 .frow .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mono{font-family:var(--mono)}
 .slot{width:22px;display:flex;justify-content:flex-end;flex:none}
-.badge,.count{display:inline-block;min-width:18px;padding:1px 6px;border-radius:999px;background:var(--warn-tint);color:var(--warn-ink);font:500 11px/14px var(--sans);text-align:center}.badge[hidden],.count[hidden]{display:none}
+.badge,.count{display:inline-block;min-width:18px;padding:1px 6px;border-radius:999px;background:var(--warn-tint);color:var(--warn-ink);font:500 11px/14px var(--sans);text-align:center}.badge[hidden],.count[hidden]{display:none}.count{flex:none;border:0;cursor:pointer;transition:background-color var(--m-small) var(--ease),color var(--m-small) var(--ease)}.count:hover{background:var(--warn);color:#fff}
 .group:not(.open) li.extra:not(.current){display:none}.side.searching li{display:block!important}.side.searching li[hidden]{display:none!important}.side.searching .more{display:none}.side.searching .group.none{display:none}
 .more{all:unset;box-sizing:border-box;display:block;width:100%;padding:6px 10px;line-height:16px;border-radius:7px;color:var(--mute2);cursor:pointer}.more:hover{background:var(--hover);color:var(--ink)}
 .side-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 10px 0;border-top:1px solid var(--line);font-size:12px;color:var(--mute2);flex:none;white-space:nowrap}
@@ -432,8 +432,8 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 
 .canvas{position:relative;overflow:hidden;overflow:clip;background-color:var(--canvas);background-image:radial-gradient(var(--dot) 1px,transparent 1px);touch-action:none;cursor:default}
 .canvas.grab{cursor:grab}.canvas.panning{cursor:grabbing}.canvas.commenting .frame-body{cursor:crosshair}
-/* While commenting, a cover over each live frame takes the click, which the frame would keep. */
-.canvas.commenting .frame.app .frame-body::after{content:"";position:absolute;inset:0;z-index:1}
+/* While commenting or selecting, a cover over each live frame takes the click, which the frame would keep. */
+.canvas.picking .frame-body{cursor:default}:is(.canvas.commenting,.canvas.picking) .frame.app .frame-body::after{content:"";position:absolute;inset:0;z-index:1}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 /* The opening screen: the mark, until the first frames are placed and rendered. It waits a moment
    before showing, so a canvas that's ready at once doesn't flash it. */
@@ -461,6 +461,15 @@ td.bad{border:1.5px dashed var(--warn)}.cell{position:relative;display:inline-bl
 .frame .findings,.frame .ok{display:none}
 .cpin{position:absolute;transform:translate(-4px,-100%) scale(var(--inv,1));transform-origin:0 100%;min-width:24px;height:24px;padding:0 6px;border:0;border-radius:12px 12px 12px 2px;background:#ffc700;color:#16161d;font:600 11px/24px var(--sans);cursor:pointer;box-shadow:0 1px 3px #0003}
 .cpin.active{background:var(--accent);color:#fff}
+/* What's picked inside a frame, and what the Select tool is over. */
+.pick{position:absolute;z-index:2;pointer-events:none;border-radius:3px;box-shadow:0 0 0 calc(2px*var(--inv,1)) var(--accent)}#pick-hover{background:#9b6bff1f;box-shadow:0 0 0 calc(1px*var(--inv,1)) var(--accent)}.pick[hidden]{display:none}
+.pick span{position:absolute;left:0;bottom:100%;transform:scale(var(--inv,1));transform-origin:0 100%;margin-bottom:4px;padding:2px 7px;border-radius:5px;background:#6b3fd9;color:#fff;font:500 11px/16px var(--sans);white-space:nowrap}
+.frame:has(.pick){z-index:1}
+.pick-bar{position:absolute;z-index:3;display:flex;align-items:center;gap:2px;max-width:min(440px,calc(100% - 16px));padding:4px;border-radius:10px;background:var(--panel);box-shadow:0 1px 2px #14141e0f,0 6px 20px #14141e24;font-size:12px;white-space:nowrap}.pick-bar[hidden]{display:none}.canvas.gliding .pick-bar{transition:left var(--m-view) var(--ease),top var(--m-view) var(--ease)}
+#pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 8px;font-weight:500;color:var(--accent-ink)}.pick-bar button{all:unset;box-sizing:border-box;flex:none;padding:5px 9px;border-radius:7px;font-weight:500;color:var(--ink2);cursor:pointer;transition:background-color var(--m-small) var(--ease),color var(--m-small) var(--ease)}.pick-bar button:hover{background:var(--hover);color:var(--ink)}.pick-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}.pick-bar button[hidden]{display:none}.pick-bar i{width:1px;height:16px;background:var(--line);flex:none}
+.pop-on{margin:0 0 8px;font-size:12px;color:var(--accent-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ask-whole{margin-left:auto;flex:none}#ask-whole[hidden]{display:none}
+.earlier>summary{cursor:pointer;padding:4px 8px;border-radius:6px;color:var(--mute);font-size:12px}.earlier>summary:hover{background:var(--hover)}.earlier>div{display:flex;flex-direction:column;gap:8px;padding:8px 0}
 .dt-input::placeholder{color:var(--ph)}
 .kebab{all:unset;cursor:pointer;padding:0 4px;border-radius:4px;color:var(--mute2);line-height:16px;opacity:0}.frame:hover .kebab,.frame.selected .kebab,.kebab:focus-visible{opacity:1}.kebab:hover{background:var(--hover);color:var(--ink)}
 .tag{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--accent-tint);color:var(--accent-ink)}
@@ -564,9 +573,9 @@ details.sub summary{cursor:pointer;color:var(--mute);font-size:12px;padding:2px 
 .keys{display:grid;grid-template-columns:1fr auto;gap:6px 8px;margin:8px 0 0;font-size:12px}.keys dt{color:var(--mute)}.keys dd{margin:0;text-align:right}
 .btn{all:unset;box-sizing:border-box;padding:6px 12px;border-radius:7px;background:var(--field);font-weight:500;cursor:pointer}.btn:hover{background:var(--hover)}
 .primary,.btn.primary{background:var(--btn);color:var(--btn-ink)}.btn.primary:hover{background:var(--btn-hover)}
-.pop{position:absolute;z-index:4;width:280px;background:var(--panel);border-radius:12px;box-shadow:0 4px 24px #0003,0 0 0 1px #0000000f;padding:12px;font-size:13px}
+.pop{position:absolute;z-index:4;width:340px;background:var(--panel);border-radius:12px;box-shadow:0 4px 24px #0003,0 0 0 1px #0000000f;padding:12px;font-size:13px}
 .pop[hidden]{display:none}.pop textarea{width:100%;min-height:64px;font:inherit;border:0;border-radius:8px;padding:8px;background:var(--field);color:inherit;resize:vertical}
-.pop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}.pop .msg{margin:0 0 8px}.pop .msg b{font-size:12px;font-weight:500;color:var(--mute2);display:block}
+.pop .btn{white-space:nowrap}.pop .row{display:flex;gap:6px;justify-content:flex-end;margin-top:8px}.pop .msg{margin:0 0 8px}.pop .msg b{font-size:12px;font-weight:500;color:var(--mute2);display:block}
 .menu{position:fixed;z-index:5;min-width:190px;background:#1e1e24;color:#fff;border-radius:10px;padding:4px;box-shadow:0 6px 24px #0005}.menu[hidden]{display:none}
 .menu button{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 10px;border-radius:6px;cursor:pointer;font-size:13px}.menu button:hover,.menu button:focus-visible{background:#ffffff1f;outline:0}
 #toast{position:fixed;z-index:6;left:50%;bottom:84px;transform:translateX(-50%);background:#b42318;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:0 6px 24px #0004}#toast.ok{background:#16161d}#toast[hidden]{display:none}
@@ -582,13 +591,14 @@ ${BRAND_PAGE_CSS}
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}" data-view="${initialView}">
 <header class="bar"><button class="icon-btn" data-canvas-only data-action="toggle-side" aria-pressed="true" aria-label="Frames panel" title="Frames panel ([)">${ICON_LEFT_PANEL}</button><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</span>${projectLabel}<div class="seg" role="group" aria-label="Workspace view"><button type="button" data-view="canvas" aria-pressed="${initialView === "canvas" ? "true" : "false"}">Canvas</button><button type="button" data-view="brand" aria-pressed="${initialView === "brand" ? "true" : "false"}">Brand</button></div><span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span class="sep"></span>
-<div class="actions"><div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button></div></header>
+<div class="actions"><div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="pick" aria-pressed="false" title="Select a component inside a frame (V)">Select</button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button></div></header>
 <aside class="side" id="side" aria-label="Frames">${side}</aside>
 <main class="canvas opening" id="canvas" aria-label="Canvas"><div class="opening-screen" id="opening" role="status"><span class="opening-mark" aria-hidden="true"><i></i><i></i></span><span>${options.projectName ? `Opening ${escapeHtml(options.projectName)}` : "Opening the canvas"}</span></div><div class="world" id="world" inert>${appFrames}${frames}</div>
 <div class="hint-pill" id="panels-hint" role="status" hidden>Panels hidden · <kbd>[</kbd> frames · <kbd>]</kbd> component or chat</div>
 <div class="stepper" id="stepper"><button data-action="prev" aria-label="Previous frame" title="Previous frame (←)">${ICON_PREV}</button><span id="step-pos" aria-live="polite"></span><button data-action="next" aria-label="Next frame" title="Next frame (→)">${ICON_NEXT}</button><i aria-hidden="true"></i><button id="open-toggle" data-action="show-all">All frames</button></div>
-<div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
+<div class="pop" id="composer" hidden><p class="pop-on" id="composer-on" hidden></p><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn" data-action="send-draft" title="Save it and start a new chat with it (⌘↵)">Send to AI</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
 <div class="pop" id="thread" hidden></div>
+<div class="pick-bar" id="pick-bar" role="toolbar" aria-label="Selected component" hidden><span id="pick-name"></span><button type="button" data-action="pick-parent" title="Select what this is inside">Parent</button><i aria-hidden="true"></i><button type="button" data-action="pick-comment">Comment</button><button type="button" data-action="pick-ask">Ask</button><button type="button" data-action="pick-clear" aria-label="Clear selection" title="Clear selection (Esc)">✕</button></div>
 <div class="menu" id="menu" role="menu" hidden></div></main>
 <div class="agents" id="agents" role="dialog" aria-label="Agent, model and effort" hidden></div>
 <main class="brand-page" id="brand-page" aria-label="Brand &amp; Design System">${brandPage}</main>

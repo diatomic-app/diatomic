@@ -272,18 +272,22 @@ describe("the hub", () => {
   const setup = (run: AgentSession["run"], saved?: SavedChoice) => {
     const chat = new Map<string, AgentChatMessage>();
     const kept: SavedChoice[] = [];
+    const opened: string[] = [];
     const agent = (id: string): HubAgent => ({
       id,
       label: id.toUpperCase(),
-      open: () => ({
-        options: async () => ({
-          models: [{ id: "m1", name: "One" }],
-          efforts: [],
-          customModel: true,
-        }),
-        run,
-        close() {},
-      }),
+      open: () => {
+        opened.push(id);
+        return {
+          options: async () => ({
+            models: [{ id: "m1", name: "One" }],
+            efforts: [],
+            customModel: true,
+          }),
+          run,
+          close: () => void opened.push(`${id} closed`),
+        };
+      },
     });
     const hub = createAgentHub({
       cwd: dir,
@@ -300,7 +304,7 @@ describe("the hub", () => {
       do await new Promise((r) => setTimeout(r, 20));
       while (hub.status().busy);
     };
-    return { hub, idle, kept, log: () => [...chat.values()] };
+    return { hub, idle, kept, opened, log: () => [...chat.values()] };
   };
 
   it("runs prompts in order and offers to undo what they changed", async () => {
@@ -321,6 +325,29 @@ describe("the hub", () => {
     await hub.undo(changes[0]?.id ?? "");
     expect(readFileSync(file("a.txt"), "utf8")).toBe("one");
     await expect(hub.undo(changes[0]?.id ?? "")).rejects.toThrow("any more");
+    await hub.close();
+  });
+
+  it("starts a new conversation for a comment, after the turns before it", async () => {
+    const { hub, idle, opened, log } = setup(async (prompt, _choice, events) => {
+      events.text(`did ${prompt}`);
+    });
+    hub.prompt({ prompt: "one" });
+    hub.prompt({ prompt: "two", shown: "Make it red", name: "Button", fresh: true });
+    hub.prompt({ prompt: "three" });
+    await idle();
+    expect(opened).toEqual(["a", "a closed", "a"]);
+    // The new chat shows once it starts, not in the middle of the one before it.
+    expect(log().map((m) => m.text)).toEqual([
+      "one",
+      "did one",
+      "New chat about Button",
+      "Make it red",
+      "did two",
+      "three",
+      "did three",
+    ]);
+    expect(log()[2]).toMatchObject({ role: "note", fresh: true });
     await hub.close();
   });
 
