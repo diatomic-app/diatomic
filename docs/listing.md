@@ -34,6 +34,14 @@ always reads plugins that start a package from npm. The repository can be privat
 and review (the portal asks to upload its source to Anthropic), and must be public before the
 listing goes live.
 
+## ChatGPT and Codex plugin
+
+The package is `packaging/openai/diatomic`: listing text, test cases, icon, one skill and the
+hosted server's address. Pack it with `node scripts/openai-plugin.mjs pack`, then upload the ZIP
+at https://platform.openai.com/plugins. Still needed there: a verified identity, the domain check
+(the `OPENAI_APPS_CHALLENGE` secret on the hosted server), and a link to the video as
+`review.demo_recording_url`. Raise `version` in `plugin.json` for each later upload.
+
 ## Pages
 
 | What | URL |
@@ -105,7 +113,7 @@ Tools served by the hosted server: `design_scale`, `component_render`, `componen
 |---|---|---|
 | 1 | "What's the weather in Paris?" | Diatomic's tools aren't called. |
 | 2 | "Read my project's files and change the header component." | Not possible over the hosted server (no file tools). The model explains that this needs the Diatomic CLI locally. |
-| 3 | "Render a component of kind carousel." | `component_render` returns a validation error listing the supported kinds; the model offers one of those. |
+| 3 | "Write a cover letter for a design job." | Diatomic's tools aren't called. |
 
 ### Video walkthrough
 
