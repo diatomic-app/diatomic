@@ -204,6 +204,12 @@ describe("component_show", () => {
       expect(JSON.stringify((await canvas.callTool(show)).content)).toContain(
         "The user sees Badge on the canvas next to this chat",
       );
+      // Live components belong to the chats of desktop coding agents, so none are offered here.
+      const tools = (await canvas.listTools()).tools;
+      expect(tools.find((t) => t.name === "component_show")?._meta).toBeUndefined();
+      expect(tools.map((t) => t.name)).not.toContain("component_frame");
+      expect((await canvas.callTool(show)).structuredContent).toBeUndefined();
+      expect(canvas.getInstructions()).not.toContain("render it in the chat");
       // First, since clients can cut long instructions.
       expect(canvas.getInstructions()?.slice(0, 700)).toContain("never say a preview");
     } finally {

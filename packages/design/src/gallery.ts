@@ -188,8 +188,10 @@ const LAYOUT = `<div class="row-ctl"><div class="seg" role="group" aria-label="A
 
 const ICON_LEFT_PANEL =
   '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M7 3.5v11"/></svg>';
-const ICON_RIGHT_PANEL =
-  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M11 3.5v11"/></svg>';
+const ICON_COMPONENT =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M9 2.2l2.6 2.6L9 7.4 6.4 4.8zM9 10.6l2.6 2.6L9 15.8l-2.6-2.6zM4.8 6.4L7.4 9l-2.6 2.6L2.2 9zM13.2 6.4L15.8 9l-2.6 2.6L10.6 9z"/></svg>';
+const ICON_ASK =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-3.5 2.8V13h-1a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM6 6.8h6M6 9.4h3.8"/></svg>';
 const ICON_SEARCH =
   '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="4.3"/><path d="M9.2 9.2l3.3 3.3"/></svg>';
 const ICON_PREV =
@@ -360,17 +362,20 @@ export function renderGallery(
     ? `<span class="slash" aria-hidden="true">/</span><span class="proj"><span class="proj-name">${escapeHtml(options.projectName)}</span>${options.branch ? `<span class="proj-branch">${escapeHtml(options.branch)}</span>` : ""}</span>`
     : "";
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><script>try{if(localStorage.getItem("dt-ui")==="dark")document.documentElement.dataset.ui="dark";var p=JSON.parse(localStorage.getItem("dt-panels")||"{}");document.documentElement.classList.toggle("no-side",p.side===false);document.documentElement.classList.toggle("no-inspector",p.inspector===false)}catch{}</script><style>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><script>try{if(localStorage.getItem("dt-ui")==="dark")document.documentElement.dataset.ui="dark";var p=JSON.parse(localStorage.getItem("dt-panels")||"{}");document.documentElement.classList.toggle("no-side",p.side===false);document.documentElement.dataset.dock=p.dock!==undefined?p.dock:p.inspector===false?"":"component"}catch{}</script><style>
 /* Motion: small changes, frames and panels, the view. canvas-client.ts repeats the last two. */
 :root{--m-small:120ms;--m-frame:200ms;--m-view:240ms;--ease:cubic-bezier(0.2,0,0,1);--ink:#16161d;--ink2:#3f3e48;--mute:#6e6d78;--mute2:#8a8994;--faint:#a9a8b2;--line:#ececef;--field:#f5f5f7;--hover:#f1f1f4;--panel:#fff;--accent:#9b6bff;--accent-ink:#6b3fd9;--accent-tint:#f3f0ff;--warn:#ea580c;--warn-ink:#c2410c;--warn-tint:#fff1e8;--warn-bg:#fff6f0;--ok:#16a34a;--canvas:#f7f7f8;--dot:#dcdbe0;--btn:#16161d;--btn-ink:#fff;--btn-hover:#2c2c36;--shadow:0 1px 2px #14141e0d,0 12px 32px #14141e0f;--sans:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
 html[data-ui=dark]{--ink:#ececef;--ink2:#c9c8cf;--mute:#a3a2ac;--mute2:#8a8994;--faint:#6e6d78;--line:#2a2a31;--field:#24242b;--hover:#2a2a32;--panel:#18181d;--accent-ink:#c3a8ff;--accent-tint:#9b6bff29;--warn-ink:#fdba74;--warn-tint:#ea580c2e;--warn-bg:#ea580c17;--canvas:#111114;--dot:#2c2c34;--btn:#ececef;--btn-ink:#16161d;--btn-hover:#fff;--shadow:0 1px 2px #0006,0 12px 32px #0008;color-scheme:dark}
 *{box-sizing:border-box}html,body{height:100%}
-body{margin:0;display:grid;grid-template-rows:52px minmax(0,1fr);grid-template-columns:256px minmax(0,1fr) 320px;font:13px/1.45 var(--sans);color:var(--ink);background:var(--panel);overflow:hidden;-webkit-font-smoothing:antialiased}
-html.no-side body{grid-template-columns:0 minmax(0,1fr) 320px}html.no-inspector body{grid-template-columns:256px minmax(0,1fr) 0}html.no-side.no-inspector body{grid-template-columns:0 minmax(0,1fr) 0}
+html{--dock:0px}body{margin:0;display:grid;grid-template-rows:52px minmax(0,1fr);grid-template-columns:256px minmax(0,1fr) var(--dock) 48px;font:13px/1.45 var(--sans);color:var(--ink);background:var(--panel);overflow:hidden;-webkit-font-smoothing:antialiased}
+html.no-side body{grid-template-columns:0 minmax(0,1fr) var(--dock) 48px}html[data-dock=component]{--dock:320px}html[data-dock=ask]{--dock:380px}
 /* A hidden panel keeps its width and slides out over the canvas, which already has its new size. */
-.side,.inspector{z-index:2;transition:transform var(--m-frame) var(--ease),visibility 0s}.side{width:256px}.inspector{width:320px;justify-self:end}
-html.no-side .side,html.no-inspector .inspector{visibility:hidden;pointer-events:none;transition-delay:0s,var(--m-frame)}html.no-side .side{transform:translateX(-100%)}html.no-inspector .inspector{transform:translateX(100%)}
-@media (max-width:960px){body,html.no-side body{grid-template-columns:minmax(0,1fr) 320px}html.no-inspector body,html.no-side.no-inspector body{grid-template-columns:minmax(0,1fr) 0}.side{position:fixed;left:0;top:52px;bottom:0;width:256px;z-index:4;box-shadow:var(--shadow)}html:not(.no-side) .stepper{left:calc(50% + 128px);max-width:calc(100% - 272px)}}
+.side,.dock{z-index:2;grid-row:2;transition:transform var(--m-frame) var(--ease),visibility 0s}.side{width:256px;grid-column:1}.canvas{grid-row:2;grid-column:2}.dock{grid-column:3;justify-self:end;max-width:calc(100vw - 48px)}.inspector{width:320px}.ask-panel{width:380px}
+html.no-side .side,html[data-dock=""] .dock{visibility:hidden;pointer-events:none;transition-delay:0s,var(--m-frame)}html.no-side .side{transform:translateX(-100%)}html[data-dock=""] .dock{transform:translateX(100%)}
+/* Going from one right-hand panel to the other swaps them in place. */
+html[data-dock=ask] .inspector,html[data-dock=component] .ask-panel{visibility:hidden;pointer-events:none;transition:none}
+@media (max-width:960px){body,html.no-side body{grid-template-columns:0 minmax(0,1fr) var(--dock) 48px}.side{position:fixed;left:0;top:52px;bottom:0;width:256px;z-index:4;box-shadow:var(--shadow)}html:not(.no-side) .stepper{left:calc(50% + 128px);max-width:calc(100% - 272px)}}
+@media (max-width:720px){body,html.no-side body{grid-template-columns:0 minmax(0,1fr) 0 48px}.dock{box-shadow:var(--shadow)}}
 button{font:inherit;color:inherit}ul{list-style:none;margin:0;padding:0}
 kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border-radius:4px;padding:1px 5px}
 :is(.icon-btn,.text-btn,.dark-btn,.zoom button,.frow,.more,.seg button,.stepper button,.chip-btn,.ghost-btn,.send,.citem,.comment,.problems,.kebab,.menu button,.link,.btn,.agents button,button.ask-status){transition:background-color var(--m-small) var(--ease),color var(--m-small) var(--ease),opacity var(--m-small) var(--ease),transform var(--m-small) var(--ease)}
@@ -388,13 +393,15 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 @media (prefers-reduced-motion:reduce){:root{--m-small:0s;--m-frame:0s;--m-view:0s}}
 :is(button,input,textarea,select,summary,a):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
-.bar{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 12px 0 16px;border-bottom:1px solid var(--line);background:var(--panel);z-index:3;min-width:0}
+.bar{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 12px 0 16px;border-bottom:1px solid var(--line);background:var(--panel);z-index:3;min-width:0}
 .brand{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}.logo{display:inline-flex;gap:3px}.logo i{width:9px;height:9px;border-radius:2px;background:#2bd67b}.logo i+i{background:#9b6bff}
 .slash{color:#c9c8cf;font-size:15px}.proj{display:flex;align-items:baseline;gap:8px;min-width:0}.proj-name{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.proj-branch{font:12px var(--mono);color:var(--mute2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
 .bar .sep{flex:1}.actions{display:flex;align-items:center;gap:6px}
 .icon-btn{all:unset;box-sizing:border-box;width:30px;height:30px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:var(--mute);cursor:pointer;flex:none;font-size:15px}
 .icon-btn:hover,.text-btn:hover,.zoom button:hover{background:var(--hover);color:var(--ink)}
-.icon-btn[data-action=toggle-inspector][aria-pressed=true]{background:var(--accent-tint);color:var(--accent-ink)}
+.rail{grid-row:2;grid-column:4;z-index:3;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0;border-left:1px solid var(--line);background:var(--panel)}
+.rail .icon-btn{position:relative;width:34px;height:34px;border-radius:8px}.rail .icon-btn[aria-expanded=true]{background:var(--accent-tint);color:var(--accent-ink)}
+.rail .icon-btn i{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--panel)}.rail .icon-btn:not([data-busy=true],[data-unread=true]) i{display:none}.rail .icon-btn[data-busy=true] i{animation:dt-pulse 1s ease-in-out infinite}
 .text-btn{all:unset;box-sizing:border-box;padding:7px 12px;border-radius:8px;font-weight:500;cursor:pointer;white-space:nowrap}
 .text-btn[aria-pressed=true]{background:var(--accent-tint);color:var(--accent-ink)}
 .dark-btn{all:unset;box-sizing:border-box;padding:7px 14px;border-radius:8px;background:var(--btn);color:var(--btn-ink);font-weight:500;cursor:pointer;white-space:nowrap}.dark-btn:hover{background:var(--btn-hover)}
@@ -459,8 +466,11 @@ td.bad{border:1.5px dashed var(--warn)}.cell{position:relative;display:inline-bl
 .tag{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--accent-tint);color:var(--accent-ink)}
 table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:1.5px dashed var(--warn)}
 .frame.editing .frame-body{box-shadow:0 0 0 2px var(--accent),0 0 0 calc(8px * var(--inv,1)) #9b6bff2e,var(--shadow)}
+/* A ring spreads from the frame while it's being updated, the same size on screen at any zoom. */
+.frame.editing .frame-body::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;animation:dt-ring 1.2s ease-out infinite}@keyframes dt-ring{from{box-shadow:0 0 0 0 #9b6bff99}to{box-shadow:0 0 0 calc(24px * var(--inv,1)) #9b6bff00}}
+.frow.editing .name::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--accent);animation:dt-pulse 1s ease-in-out infinite}
 .frame.editing .frame-title{color:var(--accent-ink)}.frame.editing .frame-title::after{content:attr(data-edit-label);padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:500}
-@media (prefers-reduced-motion:reduce){.agent-pill i,.ask-status i{animation:none}}
+@media (prefers-reduced-motion:reduce){.agent-pill i,.ask-status i,.rail i,.chat-typing i,.chat-msg.tool i,.frow.editing .name::after,.frame.editing .frame-body::before{animation:none!important}}
 .frame.app .frame-body{padding:0;min-width:240px}.live-frame{display:block;border:0;border-radius:10px;width:320px;height:120px;background:transparent}
 /* A new build loads behind the one on screen, then the old one fades away over it. */
 .live-frame.incoming{position:absolute;left:0;top:0;visibility:hidden}.outgoing{position:absolute;left:0;top:0;border:0;border-radius:10px;z-index:1;pointer-events:none}
@@ -486,9 +496,10 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .avatar{width:22px;height:22px;border-radius:50%;background:#e7f9ef;color:#15803d;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
 .c-body{display:flex;flex-direction:column;gap:2px;min-width:0}.c-text{line-height:19px;overflow-wrap:anywhere}.c-meta{font-size:12px;color:var(--mute2)}
 .empty{margin:0;color:var(--mute);font-size:13px}
-.grow{flex:1}
-.chat-feed{display:flex;flex-direction:column;gap:8px;flex:none;max-height:clamp(240px,50vh,560px);overflow:auto;padding:2px 2px 4px;font-size:12px;line-height:17px}
-.chat-feed:empty{display:none}
+.ask-panel{display:flex;flex-direction:column;gap:14px;padding:18px 16px 16px;border-left:1px solid var(--line);background:var(--panel);min-height:0}
+.ask-head{display:flex;align-items:baseline;gap:10px;flex:none}.ask-head h2{margin:0;font-size:18px;line-height:22px;font-weight:600;letter-spacing:-.015em}.ask-head span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+.chat-feed{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow:auto;padding:2px 2px 4px;font-size:13px;line-height:19px}.chat-feed>*{flex:none}
+.chat-feed:empty::before{content:"Ask for a change and watch it appear on the canvas.";color:var(--mute)}
 .chat-msg{padding:8px 10px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-msg.user{background:var(--accent-tint);color:var(--ink);align-self:flex-end;max-width:92%}
 .chat-msg.assistant{background:var(--field);color:var(--ink);align-self:stretch}
@@ -571,17 +582,19 @@ ${BRAND_PAGE_CSS}
 ${componentCss}
 </style></head><body data-live="${options.live ? "true" : "false"}" data-view="${initialView}">
 <header class="bar"><button class="icon-btn" data-canvas-only data-action="toggle-side" aria-pressed="true" aria-label="Frames panel" title="Frames panel ([)">${ICON_LEFT_PANEL}</button><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</span>${projectLabel}<div class="seg" role="group" aria-label="Workspace view"><button type="button" data-view="canvas" aria-pressed="${initialView === "canvas" ? "true" : "false"}">Canvas</button><button type="button" data-view="brand" aria-pressed="${initialView === "brand" ? "true" : "false"}">Brand</button></div><span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span class="sep"></span>
-<div class="actions"><div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button><button class="icon-btn" data-canvas-only data-action="toggle-inspector" aria-pressed="true" aria-label="Audit panel" title="Audit panel (])">${ICON_RIGHT_PANEL}</button></div></header>
+<div class="actions"><div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button></div></header>
 <aside class="side" id="side" aria-label="Frames">${side}</aside>
 <main class="canvas opening" id="canvas" aria-label="Canvas"><div class="opening-screen" id="opening" role="status"><span class="opening-mark" aria-hidden="true"><i></i><i></i></span><span>${options.projectName ? `Opening ${escapeHtml(options.projectName)}` : "Opening the canvas"}</span></div><div class="world" id="world" inert>${appFrames}${frames}</div>
-<div class="hint-pill" id="panels-hint" role="status" hidden>Panels hidden · <kbd>[</kbd> frames · <kbd>]</kbd> audit · double-click a frame to audit it</div>
+<div class="hint-pill" id="panels-hint" role="status" hidden>Panels hidden · <kbd>[</kbd> frames · <kbd>]</kbd> component or chat</div>
 <div class="stepper" id="stepper"><button data-action="prev" aria-label="Previous frame" title="Previous frame (←)">${ICON_PREV}</button><span id="step-pos" aria-live="polite"></span><button data-action="next" aria-label="Next frame" title="Next frame (→)">${ICON_NEXT}</button><i aria-hidden="true"></i><button id="open-toggle" data-action="show-all">All frames</button></div>
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
 <div class="pop" id="thread" hidden></div>
 <div class="menu" id="menu" role="menu" hidden></div></main>
 <div class="agents" id="agents" role="dialog" aria-label="Agent, model and effort" hidden></div>
 <main class="brand-page" id="brand-page" aria-label="Brand &amp; Design System">${brandPage}</main>
-<aside class="inspector" id="inspector" aria-label="Audit"></aside>
+<aside class="dock inspector" id="inspector" aria-label="Component"></aside>
+<aside class="dock ask-panel" id="ask-panel" aria-label="Ask your agent"></aside>
+<nav class="rail" id="rail" aria-label="Side panels"><button type="button" class="icon-btn" data-dock="component" aria-controls="inspector" aria-expanded="false" aria-label="Component" title="Component">${ICON_COMPONENT}</button><button type="button" class="icon-btn" data-dock="ask" aria-controls="ask-panel" aria-expanded="false" aria-label="Ask your agent" title="Ask your agent">${ICON_ASK}<i aria-hidden="true"></i></button></nav>
 <template id="overview">${overview}</template>
 <script type="application/json" id="layout-data">${data}</script>
 <script>${CANVAS_SCRIPT}</script>

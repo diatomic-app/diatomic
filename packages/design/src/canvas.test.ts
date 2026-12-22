@@ -51,7 +51,7 @@ function post(
 }
 
 describe("canvas page", () => {
-  it("has the frames panel, the audit panel and a frame per component", async () => {
+  it("has the frames panel, the component panel and a frame per component", async () => {
     const root = await workspace();
     await addComment(root, { slug: "button", x: 10, y: 20, text: "Too <b>bold</b>" });
     const html = renderGallery(await loadWorkspace(root), { live: true });
@@ -60,8 +60,11 @@ describe("canvas page", () => {
     expect(html).toContain('data-select="icon-button"');
     expect(html).toContain('<span id="status" data-spec-errors="0" data-total="5">5 frames</span>');
     expect(html).toContain('id="inspector"');
+    // One icon per right-hand panel: the component and the chat.
+    expect(html).toMatch(/data-dock="component" aria-controls="inspector"/);
+    expect(html).toMatch(/data-dock="ask" aria-controls="ask-panel"/);
     expect(html).toContain('id="stepper"');
-    // With nothing selected, the audit panel shows a link to Brand, comments and layout (colour/font controls live on the Brand page).
+    // With nothing selected, the component panel shows a link to Brand, comments and layout (colour/font controls live on the Brand page).
     const overview = html.slice(html.indexOf('<template id="overview">'));
     for (const part of ["<h3>Brand</h3>", "<h3>Comments", "<h3>Layout</h3>", "data-arrange"])
       expect(overview).toContain(part);
@@ -140,7 +143,7 @@ describe("canvas page", () => {
     expect(html).toContain("layout.frames[lastDragged] = pos(drag.frame)");
     expect(html).toContain("x0 < b.x + b.w + 24");
     expect(html).toContain(
-      "html.no-side .side,html.no-inspector .inspector{visibility:hidden;pointer-events:none;",
+      'html.no-side .side,html[data-dock=""] .dock{visibility:hidden;pointer-events:none;',
     );
     expect(html).toContain("@media (max-width:960px)");
     expect(html).toContain("overflow:hidden;overflow:clip");

@@ -87,84 +87,95 @@ export function createShowTools(options: ShowOptions): AgentTool[] {
   };
   let count = 0;
 
-  return [
-    {
-      name: "component_show",
-      label: "Show component",
-      description:
-        "Show one of the project's own components or pages, rendered from its source with the project's styles: to the user, live in the chat, where the app supports it, else as a picture for you. The result says what the user sees. Renders every variant, its stories or saved examples, or the usage you pass. Use it whenever the user asks to see a component, and after you change one. No browser preview needed. Call it again after an edit to show the new version.",
-      annotations: READ_ONLY,
-      uiResource: LIVE_VIEW_URI,
-      parameters: PARAMETERS,
-      async execute(_id, args: ShowArgs): Promise<McpToolResult> {
-        const { bundle, html } = await build(args);
-        const id = `${bundle.slug}-${++count}`;
-        kept.set(id, html);
-        for (const old of [...kept.keys()].slice(0, -KEPT)) kept.delete(old);
+  const show = {
+    name: "component_show",
+    label: "Show component",
+    description: options.canvas
+      ? "Look at one of the project's own components or pages yourself, as a picture rendered from its source with the project's styles. Nothing appears in the chat: the user sees the component on the canvas, which updates by itself when its files change. Use it to check your work after a change. Renders every variant, its stories or saved examples, or the usage you pass."
+      : "Show one of the project's own components or pages, rendered from its source with the project's styles: to the user, live in the chat, where the app supports it, else as a picture for you. The result says what the user sees. Renders every variant, its stories or saved examples, or the usage you pass. Use it whenever the user asks to see a component, and after you change one. No browser preview needed. Call it again after an edit to show the new version.",
+    annotations: READ_ONLY,
+    // Live views are for coding agents' own chats: beside the canvas they'd repeat it.
+    ...(options.canvas ? {} : { uiResource: LIVE_VIEW_URI }),
+    parameters: PARAMETERS,
+    async execute(_id: string, args: ShowArgs): Promise<McpToolResult> {
+      const { bundle, html } = await build(args);
+      const id = `${bundle.slug}-${++count}`;
+      kept.set(id, html);
+      for (const old of [...kept.keys()].slice(0, -KEPT)) kept.delete(old);
 
-        const variants = Object.entries(bundle.props).map(([k, v]) => `${k}: ${v.join(", ")}`);
-        const url = options.previewUrl?.();
-        const about = [
-          `${bundle.name} (${bundle.file})`,
-          ...(variants.length ? [`Variants: ${variants.join("; ")}`] : []),
-          ...(url ? [`Browser preview: ${url}#${bundle.slug}`] : []),
-        ].join("\n");
-        const picture = async (): Promise<McpToolResult["content"]> => {
-          const chrome = findChrome();
-          if (!chrome)
-            return [
-              {
-                type: "text",
-                text: "No picture: that needs Chrome, Edge, Brave or Chromium on this computer (or DIATOMIC_CHROME set to one).",
-              },
-            ];
-          try {
-            const shot = await screenshot(chrome, html, {
-              ...(args.mode ? { mode: args.mode } : {}),
-              page: bundle.route !== undefined,
-            });
-            const problems = [...shot.errors, ...shot.findings];
-            return [
-              { type: "image", data: shot.data, mimeType: shot.mimeType },
-              ...(problems.length
-                ? [
-                    {
-                      type: "text" as const,
-                      text: `Found while rendering:\n${problems.join("\n")}`,
-                    },
-                  ]
-                : []),
-            ];
-          } catch (error) {
-            return [{ type: "text", text: `No picture: ${(error as Error).message}` }];
-          }
-        };
-        return {
-          content: [{ type: "text", text: about }],
-          details: {
-            id,
-            component: bundle.name,
-            file: bundle.file,
-            ...(bundle.route ? { route: bundle.route } : {}),
-            ...(variants.length ? { variants } : {}),
+      const variants = Object.entries(bundle.props).map(([k, v]) => `${k}: ${v.join(", ")}`);
+      const url = options.previewUrl?.();
+      const about = [
+        `${bundle.name} (${bundle.file})`,
+        ...(variants.length ? [`Variants: ${variants.join("; ")}`] : []),
+        ...(url ? [`Browser preview: ${url}#${bundle.slug}`] : []),
+      ].join("\n");
+      const picture = async (): Promise<McpToolResult["content"]> => {
+        const chrome = findChrome();
+        if (!chrome)
+          return [
+            {
+              type: "text",
+              text: "No picture: that needs Chrome, Edge, Brave or Chromium on this computer (or DIATOMIC_CHROME set to one).",
+            },
+          ];
+        try {
+          const shot = await screenshot(chrome, html, {
             ...(args.mode ? { mode: args.mode } : {}),
-            ...(url ? { preview: `${url}#${bundle.slug}` } : {}),
-            request: { ...args, id },
-          },
-          view: {
-            said: "It's shown to the user in the chat, live. If it fails to render there, the view reports why. If it shows nothing or needs a provider, call this again with usage that composes it.",
-            ...(JSON.stringify(html).length <= MAX_META
-              ? { meta: { [FRAME_META]: { html } } }
-              : {}),
-          },
-          noView: options.canvas
-            ? `Only you see this picture. The user sees ${bundle.name} on the canvas next to this chat, live from its source, without anything from usage. Don't say it's shown above or in the chat.`
-            : "This app shows no live view, and the user may not see this picture. Say what it looks like, and don't say it's shown above.",
+            page: bundle.route !== undefined,
+          });
+          const problems = [...shot.errors, ...shot.findings];
+          return [
+            { type: "image", data: shot.data, mimeType: shot.mimeType },
+            ...(problems.length
+              ? [
+                  {
+                    type: "text" as const,
+                    text: `Found while rendering:\n${problems.join("\n")}`,
+                  },
+                ]
+              : []),
+          ];
+        } catch (error) {
+          return [{ type: "text", text: `No picture: ${(error as Error).message}` }];
+        }
+      };
+      const text = { type: "text" as const, text: about };
+      // No structured data here: some clients give their model that in place of the picture.
+      if (options.canvas)
+        return {
+          content: [text],
+          details: undefined,
+          noView: `Only you see this picture. The user sees ${bundle.name} on the canvas next to this chat, live from its source, without anything from usage. Don't say it's shown above or in the chat.`,
           picture,
-          ...(args.image ? { alwaysPicture: true } : {}),
+          alwaysPicture: true,
         };
-      },
-    } as AgentTool<never>,
+      return {
+        content: [text],
+        details: {
+          id,
+          component: bundle.name,
+          file: bundle.file,
+          ...(bundle.route ? { route: bundle.route } : {}),
+          ...(variants.length ? { variants } : {}),
+          ...(args.mode ? { mode: args.mode } : {}),
+          ...(url ? { preview: `${url}#${bundle.slug}` } : {}),
+          request: { ...args, id },
+        },
+        view: {
+          said: "It's shown to the user in the chat, live. If it fails to render there, the view reports why. If it shows nothing or needs a provider, call this again with usage that composes it.",
+          ...(JSON.stringify(html).length <= MAX_META ? { meta: { [FRAME_META]: { html } } } : {}),
+        },
+        noView:
+          "This app shows no live view, and the user may not see this picture. Say what it looks like, and don't say it's shown above.",
+        picture,
+        ...(args.image ? { alwaysPicture: true } : {}),
+      };
+    },
+  };
+  if (options.canvas) return [show] as unknown as AgentTool[];
+  return [
+    show,
     {
       name: FRAME_TOOL,
       label: "Load component",
