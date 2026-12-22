@@ -79,22 +79,36 @@ pi mcp list</code></pre>
 
 <h2>Previews in the chat</h2>
 <p>
-  Ask your agent to show a component, such as "show me the Button", and it calls
-  <code>component_show</code>. It renders the component from your project's source, with your
-  styles, inside the chat: no browser preview needed. What you see depends on the client:
+  Ask your agent to "show me the Button" and it calls <code>component_show</code>, which renders
+  the component from your project's source, with your styles. What you see depends on the client:
 </p>
 <table>
   <thead><tr><th>Client</th><th>What you see</th></tr></thead>
   <tbody>
-    <tr><td>Antigravity app (2.34 or newer), the Claude desktop app, and other clients with MCP Apps</td><td>The live component. Click it, open its dialogs, switch light and dark, and see pages at desktop, tablet and mobile size.</td></tr>
-    <tr><td>Clients without MCP Apps, such as Claude Code in a terminal, the Antigravity CLI and the Antigravity IDE</td><td>The agent gets a picture and can describe it. Whether you see the picture too is up to the client: a terminal shows text. Taking it needs Chrome, Edge, Brave or Chromium on your computer (set <code>DIATOMIC_CHROME</code> to use another path).</td></tr>
+    <tr><td>Claude desktop app</td><td>The live component, in the chat</td></tr>
+    <tr><td>Antigravity app (2.34+)</td><td>The live component, in the chat</td></tr>
+    <tr><td>Claude Code in a terminal</td><td>The agent's description</td></tr>
+    <tr><td>Antigravity CLI and IDE</td><td>The agent's description, sometimes a picture</td></tr>
   </tbody>
 </table>
 <p>
-  Dialogs, selects, tabs and other parts that need composing show nothing on their own, so the
-  agent passes a small usage example with them. The component runs in a sandbox with no network
-  access: remote images and fonts, and files served from <code>public/</code>, don't load there.
-  The <a href="/preview">live preview</a> shows those.
+  <strong>Live components</strong> work like the real thing: click them, open their dialogs, switch
+  light and dark, and see pages at desktop, tablet and mobile size. Any other client with
+  <a href="https://modelcontextprotocol.io/docs/extensions/apps">MCP Apps</a> shows them too. In
+  those clients, <code>component_render</code> also draws every variant and state of a component
+  spec, with the accessibility findings.
+</p>
+<p>
+  <strong>Every other client</strong> gives the agent a picture to look at. That needs Chrome,
+  Edge, Brave or Chromium on your computer. If yours is somewhere unusual, set
+  <code>DIATOMIC_CHROME</code> to its path.
+</p>
+<h3>What doesn't load</h3>
+<p>
+  Previews run in a sandbox with no network access, so remote images and fonts, and files served
+  from <code>public/</code>, are missing. The <a href="/preview">live preview</a> shows those.
+  Dialogs, selects and tabs show nothing on their own, so the agent passes a small usage example
+  with them.
 </p>
 <h3>If nothing shows in the Claude desktop app</h3>
 <p>
@@ -110,12 +124,6 @@ pi mcp list</code></pre>
     }
   }
 }</code></pre>
-<p>
-  In clients that support <a href="https://modelcontextprotocol.io/docs/extensions/apps">MCP Apps</a>,
-  such as Claude and ChatGPT, <code>component_render</code> shows the component in the chat: every
-  variant and state, a size switch and the accessibility findings. The view loads nothing from the
-  network. Every other client, including terminal agents, gets the same result as text.
-</p>
 
 <h2>Over HTTP</h2>
 <p>For remote clients, serve the stateless design tools over MCP's Streamable HTTP transport:</p>
