@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -57,6 +57,16 @@ export class Snapshots {
     return stdout;
   }
 
+  /**
+   * Copy the index with its time kept. Git rereads files as new as their index, because a change
+   * in the same second can leave a file's size and time as they were. A newer copy would hide it.
+   */
+  private async copyIndex(from: string, to: string): Promise<void> {
+    const { atime, mtime } = await stat(from);
+    await copyFile(from, to);
+    await utimes(to, atime, mtime);
+  }
+
   /** The project's files as they are now: a tree id, or undefined when git can't say. */
   async take(): Promise<string | undefined> {
     let dir: string | undefined;
@@ -64,7 +74,7 @@ export class Snapshots {
       dir = await mkdtemp(join(tmpdir(), "diatomic-undo-"));
       const index = join(dir, "index");
       // Starting from the real index saves reading files that haven't changed.
-      await copyFile(await this.path("index"), index).catch(() => {});
+      await this.copyIndex(await this.path("index"), index).catch(() => {});
       await this.git(["add", "--all", "--", "."], index);
       return (await this.git(["write-tree"], index)).trim();
     } catch {
