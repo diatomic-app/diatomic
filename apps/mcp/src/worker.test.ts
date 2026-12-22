@@ -53,10 +53,10 @@ describe("hosted MCP worker", () => {
       },
     });
     const { result } = (await res.json()) as {
-      result: { isError: boolean; structuredContent: { passes: boolean } };
+      result: { isError: boolean; content: [{ text: string }] };
     };
     expect(result.isError).toBe(false);
-    expect(typeof result.structuredContent.passes).toBe("boolean");
+    expect(typeof JSON.parse(result.content[0].text).passes).toBe("boolean");
   });
 
   it("serves the view component_render names, with nothing loaded from the network", async () => {
@@ -89,9 +89,9 @@ describe("hosted MCP worker", () => {
       },
     });
     const { result } = (await res.json()) as {
-      result: { content: [{ text: string }]; structuredContent: { instances: unknown[] } };
+      result: { content: [{ text: string }]; _meta: { "diatomic/view": { instances: unknown[] } } };
     };
-    expect(result.structuredContent.instances).toHaveLength(60);
+    expect(result._meta["diatomic/view"].instances).toHaveLength(60);
     // About 4 characters a token: well under 25,000 tokens.
     expect(result.content[0].text.length).toBeLessThan(25_000);
     expect(JSON.parse(result.content[0].text)).toMatchObject({ component: "save", findings: [] });

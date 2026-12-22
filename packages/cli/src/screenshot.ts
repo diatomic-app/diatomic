@@ -100,6 +100,15 @@ class Pipe {
 
 const WIDTH = 760;
 const MAX_HEIGHT = 1500;
+/**
+ * The most pixels in a picture. Claude reads an image as 28 px squares, a token each, so this is
+ * about 1,500 tokens: https://platform.claude.com/docs/en/build-with-claude/vision
+ */
+const MAX_PIXELS = 1_150_000;
+
+/** As sharp as MAX_PIXELS allows: 2 for a small component, 1 for a page or a tall one. */
+export const scaleFor = (width: number, height: number): number =>
+  Math.max(1, Math.min(2, Math.floor(Math.sqrt(MAX_PIXELS / (width * height)) * 100) / 100));
 const LISTEN =
   '<script>addEventListener("message",(e)=>{if(e.data?.type==="diatomic:frame")window.__report={...e.data,at:performance.now()}})</script>';
 
@@ -186,8 +195,7 @@ export async function screenshot(
     const height = options.page
       ? 800
       : Math.min(MAX_HEIGHT, Math.max(48, Math.ceil(report?.height ?? 800)));
-    // Sharp on a high-density screen, without a picture larger than models read.
-    await size(width, height, height > 800 || options.page ? 1 : 2);
+    await size(width, height, scaleFor(width, height));
     const { data } = await cdp.send<{ data: string }>(
       "Page.captureScreenshot",
       { format: "png" },

@@ -25,6 +25,8 @@ import { LIVE_VIEW_HTML } from "./live-view.js";
 /** The view that runs one of the project's own components in the chat (component_show). */
 export const LIVE_VIEW_URI = "ui://diatomic/live-component.html";
 const MCP_APPS = "io.modelcontextprotocol/ui";
+/** Where a result holds the data only its view needs (ToolResult.viewData). See component-view.ts. */
+const VIEW_DATA = "diatomic/view";
 
 type McpContent =
   { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -80,12 +82,12 @@ const VIEW_META = { ui: { prefersBorder: true, availableDisplayModes: ["inline"]
  * agent loop uses before the tool runs.
  */
 const TOOLS_GUIDE =
-  "Before building UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. Use brand_study to interpret an existing brand guideline document (PDF, Markdown, HTML, URL), brand_infer to derive guidelines from the project's current designs, and brand_write to save diatomic/brand.md and diatomic/brand.json. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
+  "For a small change to an existing component, go straight to its source file. Before building new UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. Use brand_study to interpret an existing brand guideline document (PDF, Markdown, HTML, URL), brand_infer to derive guidelines from the project's current designs, and brand_write to save diatomic/brand.md and diatomic/brand.json. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
 
 const LOCAL_INSTRUCTIONS = `Diatomic's design tools and live preview. To show the user a component or page of theirs, call component_show: apps with live views render it in the chat, without opening a browser, and its result says what the user sees. ${TOOLS_GUIDE}`;
 
 /** For the agent answering in the browser preview's own chat, which shows only its text. */
-export const PREVIEW_INSTRUCTIONS = `This conversation is the chat in Diatomic's browser preview. The user sees your text there, and next to it a canvas that runs the project's real components and pages from source. Edited and new components open and update on the canvas by themselves within a second or two. Nothing you render or look at appears in the chat, so never say a preview or picture is above or below: name the component on the canvas instead. To let the user see a new state or example there, save it with component_examples_save. To check your own work, call component_show: only you see its picture. ${TOOLS_GUIDE}`;
+export const PREVIEW_INSTRUCTIONS = `This conversation is the chat in Diatomic's browser preview. The user sees your text there, and next to it a canvas that runs the project's real components and pages from source. Edited and new components open and update on the canvas by themselves within a second or two. Nothing you render or look at appears in the chat, so never say a preview or picture is above or below: name the component on the canvas instead. To let the user see a new state or example there, save it with component_examples_save. To check a change that affects how something looks, call component_show once, after the edit: only you see its picture. ${TOOLS_GUIDE}`;
 
 export function createDiatomicMcpServer({
   tools,
@@ -168,14 +170,27 @@ export function createDiatomicMcpServer({
       else if (result.noView) content.push({ type: "text", text: result.noView });
       if (result.picture && (!views || result.alwaysPicture))
         content.push(...(await result.picture()));
-      // A view's data can be far more than its text (component_render's 60 instances), and some
-      // clients give their model the structured data in place of the text and pictures. So a
-      // client that says it shows no views doesn't get it.
-      const structured = isRecord(result.details) && !(tool.uiResource && views === false);
+      // Claude Code gives its model the structured data in place of the text, which is often
+      // shorter and says more. So only views get it, and what the model doesn't need goes in
+      // _meta, which no model reads.
+      const forView = (tool.uiResource || tool.viewOnly) && views !== false;
+      const structured = forView && isRecord(result.details);
+      const meta = {
+        ...(forView && result.viewData ? { [VIEW_DATA]: result.viewData } : {}),
+        ...(views ? result.view?.meta : {}),
+      };
       return {
         content,
-        ...(structured ? { structuredContent: result.details as Record<string, unknown> } : {}),
-        ...(views && result.view?.meta ? { _meta: result.view.meta } : {}),
+        ...(structured
+          ? {
+              structuredContent: {
+                ...(result.details as Record<string, unknown>),
+                // The model may get this in place of the text, so it has to say it too.
+                ...(views && result.view ? { note: result.view.said } : {}),
+              },
+            }
+          : {}),
+        ...(Object.keys(meta).length ? { _meta: meta } : {}),
         isError: result.isError === true,
       };
     } catch (error) {

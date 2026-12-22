@@ -142,7 +142,7 @@ interface StreamChunk {
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
-    prompt_tokens_details?: { cached_tokens?: number };
+    prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
   };
   error?: { message?: string };
 }
@@ -191,6 +191,10 @@ export class OpenAICompatibleProvider implements ModelProvider {
       stream: true,
       stream_options: { include_usage: true },
     };
+    // OpenAI and Gemini cache a repeated prefix by themselves. Claude only does when asked, and
+    // OpenRouter passes this on to it: https://openrouter.ai/docs/guides/best-practices/prompt-caching
+    if (this.baseUrl.includes("openrouter.ai") && /^~?anthropic\//.test(this.model))
+      body.cache_control = { type: "ephemeral" };
     if (this.maxTokens !== undefined) body.max_tokens = this.maxTokens;
     if (request.tools.length > 0) body.tools = request.tools.map(toOpenAITool);
 
@@ -479,11 +483,17 @@ function parseToolArguments(raw: string): Record<string, unknown> {
 }
 
 function applyUsage(target: Usage, source: NonNullable<StreamChunk["usage"]>): void {
-  if (typeof source.prompt_tokens === "number") target.inputTokens = source.prompt_tokens;
+  const cached = source.prompt_tokens_details;
+  if (typeof cached?.cached_tokens === "number") target.cacheReadTokens = cached.cached_tokens;
+  if (typeof cached?.cache_write_tokens === "number")
+    target.cacheWriteTokens = cached.cache_write_tokens;
+  // prompt_tokens counts the cached ones too. Usage keeps them apart, as Anthropic's API does.
+  if (typeof source.prompt_tokens === "number")
+    target.inputTokens = Math.max(
+      0,
+      source.prompt_tokens - target.cacheReadTokens - target.cacheWriteTokens,
+    );
   if (typeof source.completion_tokens === "number") target.outputTokens = source.completion_tokens;
-  if (typeof source.prompt_tokens_details?.cached_tokens === "number") {
-    target.cacheReadTokens = source.prompt_tokens_details.cached_tokens;
-  }
 }
 
 function mapFinishReason(reason: string | null, hasToolCalls: boolean): StopReason {

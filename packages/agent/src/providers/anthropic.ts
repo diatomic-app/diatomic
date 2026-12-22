@@ -100,7 +100,19 @@ export class AnthropicProvider implements ModelProvider {
       {
         model: this.model,
         max_tokens: this.maxTokens,
-        system: request.systemPrompt,
+        // Two cache breakpoints: here, so a new conversation still reads the tools and system
+        // prompt from the last one, and the top-level one, which moves along with the transcript.
+        ...(request.systemPrompt
+          ? {
+              system: [
+                {
+                  type: "text" as const,
+                  text: request.systemPrompt,
+                  cache_control: { type: "ephemeral" as const },
+                },
+              ],
+            }
+          : {}),
         messages: toAnthropicMessages(request.messages),
         tools: request.tools.map(toAnthropicTool),
         thinking: { type: "adaptive", display: "summarized" },

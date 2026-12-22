@@ -75,7 +75,7 @@ const SCRIPT = String.raw`(() => {
       const text = (params.content ?? []).map((c) => c.text ?? "").join("\n");
       return note(text || "The component couldn't be rendered.");
     }
-    const d = params?.structuredContent;
+    const d = params?._meta?.["diatomic/view"] ?? params?.structuredContent;
     if (!Array.isArray(d?.instances)) return note("There is no component to show.");
     data = {
       ...d,
