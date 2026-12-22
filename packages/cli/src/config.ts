@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { PROVIDER_IDS, PROVIDER_PRESETS, type ProviderId } from "@diatomic-app/agent";
+import type { SavedChoice } from "./agents/hub.js";
 
 export interface DiatomicConfig {
   /** Active default provider saved by `diatomic login`. */
@@ -15,6 +16,8 @@ export interface DiatomicConfig {
   anthropicApiKey?: string;
   /** Saved API keys keyed by provider id. */
   apiKeys?: Partial<Record<ProviderId, string>>;
+  /** The agent, model and effort chosen in the preview's chat. */
+  previewChat?: SavedChoice;
 }
 
 export interface ResolvedAuth {

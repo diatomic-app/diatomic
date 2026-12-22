@@ -94,6 +94,33 @@ diatomic preview</code></pre>
   </div>
 </section>
 
+<h2 id="agents">Prompting from the preview</h2>
+<p>
+  With <code>diatomic preview</code>, the box in the side panel sends your prompt to a coding agent
+  on your computer, along with the frame you're looking at. Click the agent's name to choose the
+  agent, its model and how hard it thinks. Your choice is kept for next time.
+</p>
+<table>
+  <thead><tr><th>Agent</th><th>Needs on your PATH</th></tr></thead>
+  <tbody>
+    <tr><td>Claude Code</td><td><code>claude</code></td></tr>
+    <tr><td>Antigravity</td><td><code>agy</code></td></tr>
+    <tr><td>Codex</td><td><code>codex</code></td></tr>
+    <tr><td>OpenCode</td><td><code>opencode</code></td></tr>
+    <tr><td>Gemini CLI</td><td><code>gemini</code></td></tr>
+    <tr><td>Pi</td><td><code>pi-acp</code></td></tr>
+    <tr><td>Grok Build</td><td><code>grok</code></td></tr>
+    <tr><td>Diatomic</td><td>A key saved with <code>diatomic login</code></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Diatomic runs the agent you installed and signed in to. It never sees that sign-in, and your usage counts against that agent's plan.</li>
+  <li>The agent can read and change files in the project and use Diatomic's tools. Anything else follows the agent's own settings. Where it would stop to ask you, the answer is no, unless you start with <code>--yolo</code>.</li>
+  <li><strong>Stop</strong> ends the turn. A prompt you send while the agent works runs next.</li>
+  <li><strong>Undo</strong> puts back the files a turn changed, except ones that changed again since. It needs a git project, never touches your commits or staged changes, and doesn't cover files git ignores.</li>
+  <li>The box only works on your own computer: with <code>--host</code> on another address, it copies the prompt instead.</li>
+  <li>On Windows, agents installed as a <code>.cmd</code> file aren't found yet.</li>
+</ul>
 <h2>Accessibility checks</h2>
 <p>
   Frames run in a sandbox with your app's background, and each one checks its text contrast against

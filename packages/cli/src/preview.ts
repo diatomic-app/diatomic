@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   type AgentChatMessage,
+  type AgentPicker,
   type AgentPrompt,
   type AgentStatus,
   type PreviewServer,
@@ -37,6 +38,9 @@ export function createPreviewManager(options: {
   focus?: string;
   onPrompt?: (input: AgentPrompt) => void | Promise<void>;
   agentStatus?: () => AgentStatus;
+  agents?: AgentPicker;
+  onStop?: () => void;
+  onUndo?: (id: string) => Promise<{ restored: string[]; skipped: string[] }>;
   log: (line: string) => void;
 }): PreviewManager {
   let server: PreviewServer | undefined;
@@ -54,6 +58,9 @@ export function createPreviewManager(options: {
             port: options.port,
             host: options.host,
             ...(options.onPrompt ? { onPrompt: options.onPrompt } : {}),
+            ...(options.agents ? { agents: options.agents } : {}),
+            ...(options.onStop ? { onStop: options.onStop } : {}),
+            ...(options.onUndo ? { onUndo: options.onUndo } : {}),
             ...(options.agentStatus
               ? { agentStatus: options.agentStatus }
               : latestStatus

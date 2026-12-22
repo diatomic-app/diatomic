@@ -410,6 +410,20 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#menu")) closeMenu();
+    const choice = e.target.closest("#agents button");
+    if (choice) {
+      const d = choice.dataset;
+      if (d.agent !== undefined) chooseAgent({ agent: d.agent });
+      else if (d.model !== undefined) {
+        // An effort level belongs to a model, so one the new model doesn't have is dropped.
+        const next = agentMenu.models.find((x) => x.id === d.model);
+        const levels = next && next.efforts && next.efforts.length ? next.efforts : agentMenu.efforts;
+        modelFind = "";
+        chooseAgent(Object.assign({ model: d.model }, agentMenu.effort && !levels.some((l) => l.id === agentMenu.effort) ? { effort: "" } : {}));
+      } else if (d.effort !== undefined) chooseAgent({ effort: d.effort });
+      return;
+    }
+    if (!e.target.closest("#agents,[data-action=agents]")) closeAgents();
     const item = e.target.closest("[data-menu-item],[data-menu-href]");
     if (item) {
       closeMenu();
@@ -496,6 +510,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       else if (a === "prev") step(-1);
       else if (a === "next") step(1);
       else if (a === "copy-fix") copy(fixes[Number(t.dataset.i)] || "", "Fix prompt copied. Paste it to your agent.");
+      else if (a === "agents") openAgents();
+      else if (a === "stop-turn") sendTurn("/api/prompt/stop", {}, "Couldn't stop the agent");
+      else if (a === "undo-turn") { t.disabled = true; sendTurn("/api/prompt/undo", { id: t.dataset.id }, "Couldn't undo").then(() => { t.disabled = false; }); }
       else if (a === "show-me") { const f = frames().find((x) => x.dataset.slug === selected); if (f) { autoFit = false; fit([f], 1, true); } }
       else if (a === "zoom-in") zoomCenter(1.2);
       else if (a === "zoom-out") zoomCenter(1 / 1.2);
@@ -678,15 +695,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (agentState.connected && agentState.busy) {
       return {
         text: agentState.label || "Agent working…",
-        title: "Agent is running — submitting steers it before its next step",
-        actionLabel: "Steer agent",
-        actionTitle: "Send to steer agent (↵ or ⌘↵)",
+        title: agentState.whileBusy === "queue"
+          ? "Your agent is working. What you send now runs next."
+          : "Agent is running — submitting steers it before its next step",
+        actionLabel: agentState.whileBusy === "queue" ? "Send next" : "Steer agent",
+        actionTitle: agentState.whileBusy === "queue" ? "Send when the agent is done (↵ or ⌘↵)" : "Send to steer agent (↵ or ⌘↵)",
       };
     }
     if (agentState.connected) {
       return {
         text: agentState.label || "Agent connected",
-        title: "Connected to your Diatomic agent — prompts run directly",
+        title: agentState.agent ? "Choose the agent, model and effort" : "Connected to your Diatomic agent — prompts run directly",
         actionLabel: "Send prompt",
         actionTitle: "Send to your agent (↵ or ⌘↵)",
       };
@@ -710,11 +729,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const span = st.querySelector("span");
       if (span) span.textContent = m.text;
     }
-    const btn = form.querySelector(".send");
+    const btn = form.querySelector(".send:not(.stop)");
     if (btn) {
       btn.setAttribute("aria-label", m.actionLabel);
       btn.title = m.actionTitle;
     }
+    const stop = form.querySelector(".stop");
+    if (stop) stop.hidden = !agentState.canStop;
   }
 
   function ago(iso) {
@@ -756,6 +777,15 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         return "<div class=\"chat-msg tool\" data-status=\"" + esc(m.status || "done") + "\"><i></i><span>" +
           esc((m.tool || "tool") + (m.text ? " " + m.text : "")) + "</span></div>";
       }
+      if (m.role === "note") return "<div class=\"chat-msg note-line\">" + esc(m.text) + "</div>";
+      if (m.role === "changes") {
+        const files = m.files || [];
+        const undone = m.undo === "done";
+        return "<div class=\"chat-msg changes\"><details><summary>" + (undone ? "Put back " : "Changed ") + files.length +
+          (files.length === 1 ? " file" : " files") + "</summary><ul>" + files.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></details>" +
+          (undone ? "" : "<button type=button class=ghost-btn data-action=undo-turn data-id=\"" + esc(m.id) + "\">Undo</button>") +
+          (m.text ? "<p>" + esc(m.text) + "</p>" : "") + "</div>";
+      }
       const cls = m.role === "user" ? "user" : (m.status === "error" ? "assistant error" : "assistant");
       return "<div class=\"chat-msg " + cls + "\">" + esc(m.text || "") + "</div>";
     });
@@ -768,7 +798,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function syncChatFeed() {
     const feed = $("#chat-feed");
     if (!feed) return;
+    const unfolded = $$("#chat-feed details").map((d) => d.open);
     feed.innerHTML = chatFeedHtml();
+    $$("#chat-feed details").forEach((d, i) => { if (unfolded[i]) d.open = true; });
     feed.scrollTop = feed.scrollHeight;
   }
   function upsertChat(msg) {
@@ -784,8 +816,93 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const m = askStatusMeta();
     return "<div class=grow></div><div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
       "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
-      "<div class=ask-row><span class=ask-status data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span></span>" +
+      "<div class=ask-row>" + (agentState.agent ? "<button type=button class=ask-status data-action=agents aria-haspopup=dialog" : "<span class=ask-status") + " data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span>" + (agentState.agent ? CHEVRON + "</button>" : "</span>") +
+      "<button type=button class=\"send stop\" data-action=stop-turn aria-label=\"Stop the agent\" title=\"Stop the agent\"" + (agentState.canStop ? "" : " hidden") + "><svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=currentColor><rect x=2.5 y=2.5 width=7 height=7 rx=1.5 /></svg></button>" +
       "<button type=submit class=send aria-label=\"" + esc(m.actionLabel) + "\" title=\"" + esc(m.actionTitle) + "\">" + SEND_ICON + "</button></div></form>";
+  }
+
+  // The agent menu: which agent answers, its model and how hard it thinks. An agent is asked what
+  // it offers when it's opened here, which can take a moment, so that part fills in after.
+  const CHEVRON = "<svg class=chev aria-hidden=true width=10 height=10 viewBox='0 0 10 10' fill=none stroke=currentColor stroke-width=1.4 stroke-linecap=round stroke-linejoin=round><path d='M2.5 4L5 6.5 7.5 4'/></svg>";
+  let agentMenu = null;
+  let modelFind = "";
+  let agentAsk = 0;
+  function openAgents() {
+    const pop = $("#agents");
+    if (!pop.hidden) return closeAgents();
+    modelFind = "";
+    const r = $("#ask").getBoundingClientRect();
+    pop.style.width = r.width + "px";
+    pop.style.left = r.left + "px";
+    pop.style.bottom = innerHeight - r.top + 8 + "px";
+    pop.style.maxHeight = r.top - 72 + "px";
+    pop.innerHTML = "<p class=empty role=status>Looking for agents…</p>";
+    pop.hidden = false;
+    loadAgents("");
+  }
+  function closeAgents() {
+    const pop = $("#agents");
+    if (pop.hidden) return;
+    const inside = pop.contains(document.activeElement);
+    pop.hidden = true;
+    agentAsk++;
+    const b = $("[data-action=agents]");
+    if (inside && b) b.focus();
+  }
+  function showAgents(res) {
+    const mine = ++agentAsk;
+    return res.then((r) => r.ok ? r.json() : r.text().then((m) => { throw new Error(m); })).then((next) => {
+      if (mine !== agentAsk) return;
+      agentMenu = next;
+      renderAgents();
+    }).catch((e) => { if (mine === agentAsk) { toast("Couldn't change the agent: " + e.message, false); if (agentMenu) renderAgents(); } });
+  }
+  function loadAgents(id) { return showAgents(fetch("/api/agents" + (id ? "?agent=" + encodeURIComponent(id) : ""))); }
+  function chooseAgent(change) {
+    const next = Object.assign({ agent: agentMenu.shown }, change);
+    if (change.agent && change.agent !== agentMenu.shown) {
+      modelFind = "";
+      agentMenu = Object.assign({}, agentMenu, { active: change.agent, shown: change.agent, models: [], efforts: [], error: "", model: "", effort: "", loading: true });
+      renderAgents();
+    }
+    return showAgents(fetch("/api/agents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(next) }));
+  }
+  function modelRows() {
+    const m = agentMenu, q = modelFind.trim().toLowerCase();
+    const row = (id, name, on) => "<button type=button class=opt data-model=\"" + esc(id) + "\" aria-pressed=" + (on ? "true" : "false") + " title=\"" + esc(name) + "\"><span>" + esc(name) + "</span>" + (on ? PASS_ICON : "") + "</button>";
+    const hits = m.models.filter((x) => !q || (x.name + " " + x.id).toLowerCase().indexOf(q) >= 0);
+    const rows = [];
+    if (!q) rows.push(row("", "Default", !m.model));
+    // A typed model that isn't in the list still shows as the one in use.
+    if (!q && m.model && !m.models.some((x) => x.id === m.model)) rows.push(row(m.model, m.model, true));
+    for (const x of hits.slice(0, 200)) rows.push(row(x.id, x.name, x.id === m.model));
+    if (q && m.customModel && !m.models.some((x) => x.id.toLowerCase() === q)) rows.push(row(modelFind.trim(), "Use “" + modelFind.trim() + "”", false));
+    return rows.join("") || "<p class=empty>No model matches.</p>";
+  }
+  function renderAgents() {
+    const pop = $("#agents"), m = agentMenu;
+    if (pop.hidden) return;
+    // Rendering again keeps the keyboard where it was.
+    const at = document.activeElement && pop.contains(document.activeElement) ? document.activeElement : null;
+    const key = at && ["agent", "model", "effort"].map((k) => at.dataset[k] !== undefined ? "[data-" + k + "=" + JSON.stringify(at.dataset[k]) + "]" : "").join("");
+    const picked = m.models.find((x) => x.id === m.model);
+    const levels = (picked && picked.efforts && picked.efforts.length ? picked : m).efforts;
+    pop.innerHTML =
+      "<div class=agent-tabs role=group aria-label=Agent>" + m.agents.map((a) =>
+        "<button type=button data-agent=\"" + esc(a.id) + "\" aria-pressed=" + (a.id === m.shown ? "true" : "false") + (a.version ? " title=\"" + esc(a.name + " " + a.version) + "\"" : "") + ">" + esc(a.name) + "</button>").join("") + "</div>" +
+      (m.loading ? "<p class=empty role=status>Asking what it offers…</p>" : "") +
+      (m.error ? "<p class=agent-error role=status>" + esc(m.error) + " Check that it works in your terminal, then choose it again.</p>" : "") +
+      (m.models.length ? "<input id=model-find type=search autocomplete=off spellcheck=false aria-label=\"Find a model\" placeholder=\"" + (m.customModel ? "Find a model, or type its id" : "Find a model") + "\" value=\"" + esc(modelFind) + "\"><div class=opts role=group aria-label=Model>" + modelRows() + "</div>" : "") +
+      (levels.length ? "<h4>Effort</h4><div class=efforts role=group aria-label=Effort>" + [{ id: "", name: "Default" }].concat(levels).map((l) =>
+        "<button type=button data-effort=\"" + esc(l.id) + "\" aria-pressed=" + (l.id === (m.effort || "") ? "true" : "false") + ">" + esc(l.name) + "</button>").join("") + "</div>" : "");
+    const next = (at && at.id === "model-find" && $("#model-find")) || (key && pop.querySelector(key)) || pop.querySelector("[data-agent][aria-pressed=true]");
+    if (next) { next.focus(); if (next.id === "model-find") next.setSelectionRange(next.value.length, next.value.length); }
+    const on = pop.querySelector(".opt[aria-pressed=true]");
+    if (on && !modelFind) on.parentElement.scrollTop = on.offsetTop - 60;
+  }
+  function sendTurn(path, body, failed) {
+    return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) =>
+      r.ok ? r.json() : r.text().then((m) => { throw new Error(m); })).catch((e) => { toast(failed + ": " + e.message, false); });
   }
   function tweak(hint, body) {
     const open = sessionStorage.getItem("dt-tweak") === "1";
@@ -922,13 +1039,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       copy(text, "Prompt copied. Paste it to your agent.");
       return;
     }
-    const btn = e.target.querySelector(".send");
+    const btn = e.target.querySelector(".send:not(.stop)");
     const ctx = askContext();
     if (btn) btn.disabled = true;
     fetch("/api/prompt", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt: text, slug: selected, name: ctx.name, file: ctx.file }),
+      body: JSON.stringify({ prompt: text, shown: askDraft.trim(), slug: selected, name: ctx.name, file: ctx.file }),
     }).then((r) => {
       if (r.ok) return r.json().then((res) => ({ ok: true, res: res }));
       return r.text().then((msg) => ({ ok: false, status: r.status, msg: msg }));
@@ -940,7 +1057,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         promptHistIdx = -1;
         askDraft = "";
         if (ta) ta.value = "";
-        toast(out.res && out.res.queued ? "Sent to steer your agent." : "Sent to your agent.", true);
+        toast(out.res && out.res.queued ? (agentState.whileBusy === "queue" ? "Your agent does this next." : "Sent to steer your agent.") : "Sent to your agent.", true);
       } else if (out.status === 503) {
         agentState = { connected: false };
         syncAskStatus();
@@ -960,6 +1077,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   document.addEventListener("input", (e) => {
     if (e.target.closest && e.target.closest("#ask")) { askDraft = e.target.value; promptHistIdx = -1; }
     if (e.target.id === "find") filterFrames();
+    if (e.target.id === "model-find") { modelFind = e.target.value; const list = $("#agents .opts"); list.innerHTML = modelRows(); list.scrollTop = 0; }
   });
   document.addEventListener("keydown", (e) => {
     const askForm = e.target.closest && e.target.closest("#ask");
@@ -1716,7 +1834,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     bp.addEventListener("input", onBrandInput);
     bp.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") onBrandInput(e); });
   }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  // Escape closes what's open on top, and does nothing else then.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    closeMenu();
+    if (!$("#agents").hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeAgents(); }
+  }, true);
+  window.addEventListener("resize", closeAgents);
 
   window.addEventListener("resize", apply);
   init(true);

@@ -32,20 +32,70 @@ export interface AgentPrompt {
   slug?: string;
   name?: string;
   file?: string;
+  /** What the person typed, without the context the preview adds for the agent. */
+  shown?: string;
 }
 
 export interface AgentStatus {
   connected: boolean;
   busy?: boolean;
   label?: string;
+  /** The agent that's active, when there's a choice of them. */
+  agent?: string;
+  /** What happens to a prompt sent while the agent works. Default: steer. */
+  whileBusy?: "steer" | "queue";
+  /** The turn in progress can be stopped from the preview. */
+  canStop?: boolean;
+}
+
+/** A named choice in the preview's agent menu. */
+export interface AgentChoice {
+  id: string;
+  name: string;
+}
+
+/** What the preview's agent menu offers, and what's chosen. */
+export interface AgentChoices {
+  agents: Array<AgentChoice & { version?: string }>;
+  /** The agent prompts go to. */
+  active?: string;
+  /** The agent the models and effort levels below belong to. */
+  shown?: string;
+  /** The chosen model and effort. Absent: the agent's own default. */
+  model?: string;
+  effort?: string;
+  models: Array<AgentChoice & { efforts?: AgentChoice[] }>;
+  efforts: AgentChoice[];
+  /** A model id that isn't listed can be typed in. */
+  customModel: boolean;
+  /** Why the agent couldn't say what it offers, such as not being signed in. */
+  error?: string;
+}
+
+/** A choice made in the agent menu. An empty model or effort goes back to the default. */
+export interface AgentSelection {
+  agent: string;
+  model?: string;
+  effort?: string;
+}
+
+/** The agents the preview's chat can switch between. */
+export interface AgentPicker {
+  describe(agent?: string): Promise<AgentChoices>;
+  select(selection: AgentSelection): Promise<AgentChoices>;
 }
 
 export interface AgentChatMessage {
   id: string;
-  role: "user" | "assistant" | "tool";
+  /** "note" is a line about the conversation; "changes" lists the files a turn changed. */
+  role: "user" | "assistant" | "tool" | "note" | "changes";
   text: string;
   status?: "streaming" | "done" | "error";
   tool?: string;
+  /** changes: the files, relative to the project. */
+  files?: string[];
+  /** changes: whether they can be put back, or have been. */
+  undo?: "ready" | "done";
   createdAt: string;
 }
 
@@ -65,6 +115,12 @@ export interface PreviewOptions {
   onPrompt?: (input: AgentPrompt) => void | Promise<void>;
   /** Initial or current agent connection state; defaults to `{ connected: Boolean(onPrompt) }`. */
   agentStatus?: () => AgentStatus;
+  /** Lets the person choose the agent, model and effort in the preview. */
+  agents?: AgentPicker;
+  /** Called when the person stops the turn in progress. */
+  onStop?: () => void;
+  /** Called to put back the files a turn changed, with the id of its "changes" message. */
+  onUndo?: (id: string) => Promise<{ restored: string[]; skipped: string[] }>;
 }
 
 export interface PreviewServer {
@@ -217,6 +273,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             slug?: unknown;
             name?: unknown;
             file?: unknown;
+            shown?: unknown;
           };
           const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
           if (!prompt) throw new BadRequest("Prompt must be a non-empty string");
@@ -233,12 +290,32 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             ...(typeof b.slug === "string" && b.slug ? { slug: b.slug } : {}),
             ...(typeof b.name === "string" && b.name ? { name: b.name } : {}),
             ...(typeof b.file === "string" && b.file ? { file: b.file } : {}),
+            ...(typeof b.shown === "string" && b.shown.trim() ? { shown: b.shown.trim() } : {}),
           };
           const wasBusy = Boolean(currentStatus().busy);
           Promise.resolve()
             .then(() => options.onPrompt?.(input))
             .catch(() => {});
           return send(res, 202, "application/json", JSON.stringify({ ok: true, queued: wasBusy }));
+        }
+        if (url.pathname === "/api/agents" && options.agents) {
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (typeof b.agent !== "string") throw new BadRequest("Name an agent");
+          const chosen = await options.agents.select({
+            agent: b.agent,
+            ...(typeof b.model === "string" ? { model: b.model.trim() } : {}),
+            ...(typeof b.effort === "string" ? { effort: b.effort } : {}),
+          });
+          return send(res, 200, "application/json", JSON.stringify(chosen));
+        }
+        if (url.pathname === "/api/prompt/stop" && options.onStop) {
+          options.onStop();
+          return send(res, 200, "application/json", JSON.stringify({ ok: true }));
+        }
+        if (url.pathname === "/api/prompt/undo" && options.onUndo) {
+          const id = (body as { id?: unknown } | undefined)?.id;
+          if (typeof id !== "string") throw new BadRequest("Name a change to undo");
+          return send(res, 200, "application/json", JSON.stringify(await options.onUndo(id)));
         }
         return send(res, 404, "text/plain", "Not found");
       }
@@ -273,6 +350,18 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           clients.add(res);
           req.on("close", () => clients.delete(res));
           return;
+        case "/api/agents": {
+          // Listing an agent's models starts it, so another site mustn't be able to ask.
+          if (!sameOrigin(req, host)) return send(res, 403, "text/plain", "Forbidden");
+          if (!options.agents) return send(res, 404, "text/plain", "Not found");
+          const about = url.searchParams.get("agent") ?? undefined;
+          return send(
+            res,
+            200,
+            "application/json",
+            JSON.stringify(await options.agents.describe(about)),
+          );
+        }
         case "/api/chat":
           return send(res, 200, "application/json", JSON.stringify(chatHistory));
         case "/api/workspace": {

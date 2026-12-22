@@ -70,7 +70,11 @@ export { frameDocument } from "./live/frame-document.js";
 export { projectViteExtras } from "./live/project-config.js";
 export {
   type AgentChatMessage,
+  type AgentChoice,
+  type AgentChoices,
+  type AgentPicker,
   type AgentPrompt,
+  type AgentSelection,
   type AgentStatus,
   type PreviewOptions,
   type PreviewServer,
