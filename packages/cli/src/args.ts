@@ -20,6 +20,8 @@ export interface CliOptions {
   host: string;
   /** Start the browser preview (chat and mcp). */
   preview: boolean;
+  /** Set by `diatomic preview` for its chat's agent: the canvas is next to the conversation. */
+  inPreview: boolean;
   previewPort: number;
   /** Open the preview in the browser when it starts. */
   open: boolean;
@@ -126,6 +128,7 @@ export function parseArgs(
     port: Number(env.PORT) || 3333,
     host: "127.0.0.1",
     preview: true,
+    inPreview: false,
     previewPort: 4800,
     open: true,
     ...(envProvider ? { provider: envProvider } : {}),
@@ -205,6 +208,10 @@ export function parseArgs(
         options.port = port;
         break;
       }
+      case "--in-preview":
+        options.inPreview = true;
+        options.preview = false;
+        break;
       case "--no-preview":
         options.preview = false;
         break;

@@ -129,10 +129,23 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (f.dataset.kind === "page" || frameDevice(f.dataset.slug) !== "desktop") sendDevice(f, iframe);
     });
   }
+  // Frames asked for before the page has them: a component that was just created.
+  let arriving = [];
+  function openArrived() {
+    const here = arriving.filter((slug) => allFrames().some((f) => f.dataset.slug === slug));
+    if (!here.length) return;
+    arriving = arriving.filter((slug) => here.indexOf(slug) < 0);
+    openFrames(here);
+    markEditing(here, "New", 3000);
+    // Bring them into view next to what was open.
+    autoFit = true;
+    fit(frames(), 1, true);
+  }
   function openFrames(slugs) {
     let changed = false;
     for (const slug of slugs || []) {
       const f = allFrames().find((x) => x.dataset.slug === slug);
+      if (!f && arriving.indexOf(slug) < 0) arriving.push(slug);
       if (f && f.classList.contains("app") && !open.has(slug)) { open.add(slug); changed = true; }
     }
     if (!changed) return;
@@ -1818,6 +1831,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       init(false);
       if (!(active && active.closest && active.closest("#inspector"))) renderInspector();
       if (openThread) showThread(openThread);
+      openArrived();
     });
   }
 
@@ -1830,7 +1844,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es.addEventListener("status", (e) => { agentState = JSON.parse(e.data) || { connected: false }; syncAskStatus(); syncChatFeed(); });
       es.addEventListener("chat-history", (e) => { chatMessages = JSON.parse(e.data) || []; syncChatFeed(); });
       es.addEventListener("chat", (e) => upsertChat(JSON.parse(e.data)));
-      es.addEventListener("changed", (e) => { const slugs = JSON.parse(e.data).slugs; openFrames(slugs); markEditing(slugs, "Updated", 2200); });
+      es.addEventListener("changed", (e) => { const d = JSON.parse(e.data); openFrames(d.slugs); markEditing(d.slugs.concat(d.also || []), "Updated", 2200); });
       // EventSource fires its own "open" event, with no data, when it connects.
       es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
       es.onerror = () => { if (agentState.connected) { agentState = { connected: false }; syncAskStatus(); syncChatFeed(); } es.close(); setTimeout(connect, 1000); };

@@ -190,6 +190,28 @@ describe("component_show", () => {
     }
   }, 20_000);
 
+  it("tells the agent what the user sees where the chat shows no live view", async () => {
+    const env = { DIATOMIC_CHROME: "/nowhere" };
+    const cwd = await preactProject();
+    const terminal = await connect(["-C", cwd, "--no-preview"], { env });
+    // As the browser preview's own chat starts it, next to the canvas.
+    const canvas = await connect(["-C", cwd, "--in-preview"], { env });
+    try {
+      expect(JSON.stringify((await terminal.callTool(show)).content)).toContain(
+        "the user may not see this picture",
+      );
+      expect(terminal.getInstructions()).not.toContain("on the canvas");
+      expect(JSON.stringify((await canvas.callTool(show)).content)).toContain(
+        "The user sees Badge on the canvas next to this chat",
+      );
+      // First, since clients can cut long instructions.
+      expect(canvas.getInstructions()?.slice(0, 700)).toContain("never say a preview");
+    } finally {
+      await terminal.close();
+      await canvas.close();
+    }
+  }, 20_000);
+
   it.skipIf(!findChrome())(
     "says a component renders nothing, except when it's in a portal",
     async () => {

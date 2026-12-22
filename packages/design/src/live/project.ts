@@ -4,7 +4,8 @@
  * only changes when components, their variants, stories or the global CSS change.
  */
 
-import { relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
+import { normalizePath } from "vite";
 import { scanContext } from "../context.js";
 import type { ExampleSet } from "../examples.js";
 import { scanProject } from "../infer.js";
@@ -17,6 +18,8 @@ export interface LiveProject {
   rebuild(): Promise<LiveBuild>;
   /** Where the frames are served, e.g. "http://127.0.0.1:53211". */
   origin(): Promise<string>;
+  /** Slugs of the frames opened so far that use any of these files, directly or not. */
+  dependents(files: readonly string[]): Promise<string[]>;
   close(): Promise<void>;
 }
 
@@ -65,6 +68,19 @@ export function liveProject(
     },
     async origin() {
       return (await server).origin;
+    },
+    async dependents(files) {
+      const { vite } = await server;
+      const graph = vite.environments.client.moduleGraph;
+      const seen = new Set(
+        files.flatMap((f) => [...(graph.getModulesByFile(normalizePath(join(project, f))) ?? [])]),
+      );
+      // A Set grows while it's walked, so this follows importers all the way up to the frames.
+      for (const module of seen) for (const importer of module.importers) seen.add(importer);
+      const slugs = [...seen].flatMap(
+        (m) => /\/@diatomic\/entry\/([a-z0-9-]+)/.exec(m.url)?.[1] ?? [],
+      );
+      return [...new Set(slugs)];
     },
     async close() {
       closed = true;
