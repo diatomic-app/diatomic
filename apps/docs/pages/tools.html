@@ -24,6 +24,7 @@
     <tr><td><code>project_scan</code></td><td>Scans the source for the existing design system: tokens and components with their variant props. Read-only.</td></tr>
     <tr><td><code>project_context</code></td><td>Lists the project's pages and docs with a title and the start of each, so the agent reads the closest ones first. Read-only.</td></tr>
     <tr><td><code>project_import</code></td><td>Saves the project's tokens as the <code>diatomic/</code> workspace theme.</td></tr>
+    <tr><td><code>component_show</code></td><td>Shows one of your project's own components or pages in the chat, from its source: live in clients with MCP Apps, else as a picture for the agent. Over MCP only. See <a href="/mcp">MCP server</a>. Read-only.</td></tr>
     <tr><td><code>component_list</code></td><td>Lists the components saved in the workspace, with the theme and any accessibility findings. Read-only.</td></tr>
     <tr><td><code>component_save</code></td><td>Saves a spec to <code>diatomic/components/&lt;name&gt;.json</code>. The preview updates right away. Returns accessibility findings to fix.</td></tr>
     <tr><td><code>component_data</code></td><td>Works out the data a component or page needs from the app's source: its props and their types, the route params and query values it reads, where it loads data (fetch, query hooks, loaders, stores, data files), and the props the app passes where it renders it. Returns a draft example to refine and save. Read-only.</td></tr>

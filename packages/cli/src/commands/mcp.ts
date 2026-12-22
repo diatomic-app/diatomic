@@ -1,5 +1,6 @@
 import { createDefaultTools, createDesignTools } from "@diatomic-app/agent";
 import type { CliOptions } from "../args.js";
+import { createShowTools } from "../component-show.js";
 import { serveHttp, serveStdio } from "../mcp-server.js";
 import { createPreviewManager, workspaceExists } from "../preview.js";
 
@@ -29,6 +30,10 @@ export async function mcp(
     return 0;
   }
 
+  // Tools a project's CSS runs through, such as Tailwind's PostCSS plugin, look for its source in
+  // the working directory, which isn't the project with -C.
+  process.chdir(cwd);
+
   // Over stdio, stdout carries the protocol, so everything else goes to stderr.
   const preview = createPreviewManager({
     root,
@@ -47,9 +52,12 @@ export async function mcp(
   await serveStdio({
     version,
     onToolCall: preview.activity,
-    tools: options.withFileTools
-      ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd, ...design })
-      : createDesignTools(design),
+    tools: [
+      ...(options.withFileTools
+        ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd, ...design })
+        : createDesignTools(design)),
+      ...createShowTools({ project: cwd, workspace: root, previewUrl: preview.url }),
+    ],
   });
   await preview.close();
   return 0;

@@ -65,6 +65,8 @@ export {
   type TokenKind,
 } from "./infer.js";
 export { installed, PREVIEW_FILES, previewFile, unsupported } from "./live/build.js";
+export { type BundleOptions, bundleComponent, type ComponentBundle } from "./live/bundle.js";
+export { frameDocument } from "./live/frame-document.js";
 export { projectViteExtras } from "./live/project-config.js";
 export {
   type AgentChatMessage,

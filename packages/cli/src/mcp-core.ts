@@ -7,6 +7,7 @@
 import {
   type AgentTool,
   COMPONENT_VIEW_URI,
+  type ToolResult,
   validateArguments,
 } from "@diatomic-app/agent/design-tools";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -19,9 +20,30 @@ import {
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { COMPONENT_VIEW_HTML, MCP_APP_MIME_TYPE } from "./component-view.js";
+import { LIVE_VIEW_HTML } from "./live-view.js";
+
+/** The view that runs one of the project's own components in the chat (component_show). */
+export const LIVE_VIEW_URI = "ui://diatomic/live-component.html";
+const MCP_APPS = "io.modelcontextprotocol/ui";
+
+type McpContent =
+  { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+/** A result that differs by client: a live view where there is one, else a picture. */
+export interface McpToolResult extends Omit<ToolResult, "content"> {
+  content: McpContent[];
+  /** For clients that show the tool's view: what to tell the model, and data only the view gets. */
+  view?: { said: string; meta?: Record<string, unknown> };
+  /** For the others, or when asked for: a picture. */
+  picture?: () => Promise<McpContent[]>;
+  alwaysPicture?: boolean;
+}
+
+/** A tool that only a view calls: hidden from the model, and from clients without views. */
+type McpTool = AgentTool & { viewOnly?: boolean };
 
 export interface DiatomicMcpOptions {
-  tools: readonly AgentTool[];
+  tools: readonly McpTool[];
   version: string;
   /** Called when a tool starts and ends, e.g. to light up the preview frames it changes. */
   onToolCall?: (activity: { tool: string; args: unknown; done: boolean }) => void;
@@ -38,6 +60,13 @@ const VIEWS = [
     description: "Shows a rendered component in every variant and state, with its findings",
     html: COMPONENT_VIEW_HTML,
   },
+  {
+    uri: LIVE_VIEW_URI,
+    name: "live-component-view",
+    title: "Live component",
+    description: "Runs one of the project's own components in the chat",
+    html: LIVE_VIEW_HTML,
+  },
 ];
 
 // No csp domains: the view loads nothing, so the host can block all network access.
@@ -49,7 +78,7 @@ const VIEW_META = { ui: { prefersBorder: true, availableDisplayModes: ["inline"]
  * agent loop uses before the tool runs.
  */
 const LOCAL_INSTRUCTIONS =
-  "Diatomic's design tools and live preview. Before building UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. Use brand_study to interpret an existing brand guideline document (PDF, Markdown, HTML, URL), brand_infer to derive guidelines from the project's current designs, and brand_write to save diatomic/brand.md and diatomic/brand.json. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
+  "Diatomic's design tools and live preview. To show the user a component or page of theirs, call component_show: it renders in the chat, without opening a browser. Before building UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. Use brand_study to interpret an existing brand guideline document (PDF, Markdown, HTML, URL), brand_infer to derive guidelines from the project's current designs, and brand_write to save diatomic/brand.md and diatomic/brand.json. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
 
 export function createDiatomicMcpServer({
   tools,
@@ -65,23 +94,33 @@ export function createDiatomicMcpServer({
     },
   );
 
+  /** Whether the client shows views. Undefined over stateless HTTP, where it hasn't said. */
+  const showsViews = (): boolean | undefined => {
+    const client = server.getClientCapabilities();
+    return client && Boolean(client.extensions?.[MCP_APPS]);
+  };
+
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: tools.map((tool) => ({
-      name: tool.name,
-      title: tool.label,
-      description: tool.description,
-      inputSchema: { ...tool.parameters, type: "object" as const },
-      annotations: { title: tool.label, ...tool.annotations },
-      // The flat key is the older form, which some clients still read.
-      ...(tool.uiResource
-        ? {
-            _meta: {
-              ui: { resourceUri: tool.uiResource },
-              "ui/resourceUri": tool.uiResource,
-            },
-          }
-        : {}),
-    })),
+    tools: tools
+      .filter((tool) => !tool.viewOnly || showsViews())
+      .map((tool) => ({
+        name: tool.name,
+        title: tool.label,
+        description: tool.description,
+        inputSchema: { ...tool.parameters, type: "object" as const },
+        annotations: { title: tool.label, ...tool.annotations },
+        // The flat key is the older form, which some clients still read.
+        ...(tool.uiResource
+          ? {
+              _meta: {
+                ui: { resourceUri: tool.uiResource },
+                "ui/resourceUri": tool.uiResource,
+              },
+            }
+          : tool.viewOnly
+            ? { _meta: { ui: { visibility: ["app"] } } }
+            : {}),
+      })),
   }));
 
   const views = VIEWS.filter((v) => tools.some((t) => t.uiResource === v.uri));
@@ -113,12 +152,22 @@ export function createDiatomicMcpServer({
     try {
       const args = validateArguments(tool.parameters, request.params.arguments ?? {}, tool.name);
       onToolCall?.({ tool: tool.name, args, done: false });
-      const result = await tool
+      const result = (await tool
         .execute(`mcp-${extra.requestId}`, args, extra.signal)
-        .finally(() => onToolCall?.({ tool: tool.name, args, done: true }));
+        .finally(() => onToolCall?.({ tool: tool.name, args, done: true }))) as McpToolResult;
+      const views = showsViews();
+      const content = [...result.content];
+      if (views && result.view) content.push({ type: "text", text: result.view.said });
+      if (result.picture && (!views || result.alwaysPicture))
+        content.push(...(await result.picture()));
+      // A view's data can be far more than its text (component_render's 60 instances), and some
+      // clients give their model the structured data in place of the text and pictures. So a
+      // client that says it shows no views doesn't get it.
+      const structured = isRecord(result.details) && !(tool.uiResource && views === false);
       return {
-        content: result.content,
-        ...(isRecord(result.details) ? { structuredContent: result.details } : {}),
+        content,
+        ...(structured ? { structuredContent: result.details as Record<string, unknown> } : {}),
+        ...(views && result.view?.meta ? { _meta: result.view.meta } : {}),
         isError: result.isError === true,
       };
     } catch (error) {
