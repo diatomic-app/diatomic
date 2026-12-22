@@ -1,8 +1,11 @@
 # Directory listing materials
 
 Draft text and review material for listing Diatomic as a Claude plugin, in Claude's connector
-directory (ALL-142) and in ChatGPT and Codex (ALL-143). The plugin runs on the person's computer
-and needs no hosting. The other two need the hosted server (ALL-139) live first.
+directory (ALL-142) and in ChatGPT and Codex (ALL-143).
+
+**For v1 the MCP server is local only**, so the Claude plugin is the one listing to submit: it runs
+on the person's computer and needs no hosting. Claude's connector directory and the ChatGPT listing
+need the hosted server (ALL-139), so they wait for a later version.
 
 ## Claude plugin
 
@@ -34,7 +37,7 @@ always reads plugins that start a package from npm. The repository can be privat
 and review (the portal asks to upload its source to Anthropic), and must be public before the
 listing goes live.
 
-## ChatGPT and Codex plugin
+## ChatGPT and Codex plugin (after v1)
 
 The package is `packaging/openai/diatomic`: listing text, test cases, icon, one skill and the
 hosted server's address. Pack it with `node scripts/openai-plugin.mjs pack`, then upload the ZIP
@@ -92,7 +95,7 @@ view in a test host. The prompt to submit with each:
   3. "Export my theme as DTCG tokens and CSS variables."
   4. "Is a primary button accessible with brand color #22c55e? Fix the theme if not."
 
-## OpenAI review set
+## OpenAI review set (after v1)
 
 Tools served by the hosted server: `design_scale`, `component_render`, `component_check`,
 `design_export`. All are read-only, with no side effects and no network access.
@@ -131,5 +134,5 @@ token export.
 
 - [ ] support@diatomic.app receives mail (Cloudflare Email Routing on diatomic.app).
 - [ ] The privacy policy and terms are reviewed, and name the operator (person or company) and governing law if needed.
-- [ ] The hosted server (ALL-139) is live at `https://mcp.diatomic.app/mcp`, and its logging matches the privacy policy: no tool arguments or results, logs kept at most 30 days.
+- [ ] After v1, for the connector and ChatGPT only: the hosted server (ALL-139) is live at `https://mcp.diatomic.app/mcp`, and its logging matches the privacy policy: no tool arguments or results, logs kept at most 30 days.
 - [ ] Site deployed with the new pages.

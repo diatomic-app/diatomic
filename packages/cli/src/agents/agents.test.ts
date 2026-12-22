@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -229,6 +230,20 @@ describe("undoing a turn", () => {
     expect(existsSync(file("ignored.txt"))).toBe(true);
     expect(git("status", "--porcelain")).toBe(status);
     expect(git("count-objects")).toBe(objects);
+    await snapshots.close();
+  });
+
+  it("sees a change made in the same second that keeps the file's size", async () => {
+    const time = new Date(Date.now() - 60_000);
+    git("config", "core.trustctime", "false");
+    utimesSync(file("a.txt"), time, time);
+    git("add", "a.txt");
+    utimesSync(file(".git/index"), time, time);
+    const snapshots = new Snapshots(dir);
+    const before = await snapshots.take();
+    writeFileSync(file("a.txt"), "two");
+    utimesSync(file("a.txt"), time, time);
+    expect((await snapshots.changes(before))?.files).toEqual(["a.txt"]);
     await snapshots.close();
   });
 
