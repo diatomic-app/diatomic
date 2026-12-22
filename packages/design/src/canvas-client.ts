@@ -1,11 +1,15 @@
+import { chatMarkdown } from "./chat-markdown.js";
+
 /**
  * The preview page's browser script: a pannable, zoomable canvas of component frames, a sidebar
  * navigator, frame dragging saved to diatomic/layout.json, and live reload that keeps the view.
  *
- * Plain ES2020 in a string, so the page needs no build step or bundle. It contains no backticks
- * and no "${", so it can live in a template literal safely.
+ * Plain ES2020 in a string, so the page needs no build step or bundle. Apart from the chat's
+ * Markdown, which is put in from its own source, it contains no backticks and no "${", so it can
+ * live in a template literal safely.
  */
 export const CANVAS_SCRIPT = String.raw`(() => {
+  const chatMarkdown = ${chatMarkdown.toString()};
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
   const canvas = $("#canvas");
@@ -799,7 +803,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
           (undone ? "" : "<button type=button class=ghost-btn data-action=undo-turn data-id=\"" + esc(m.id) + "\">Undo</button>") +
           (m.text ? "<p>" + esc(m.text) + "</p>" : "") + "</div>";
       }
-      const cls = m.role === "user" ? "user" : (m.status === "error" ? "assistant error" : "assistant");
+      if (m.role !== "user" && m.status !== "error") {
+        return "<div class=\"chat-msg assistant md\">" + chatMarkdown(m.text || "") + "</div>";
+      }
+      const cls = m.role === "user" ? "user" : "assistant error";
       return "<div class=\"chat-msg " + cls + "\">" + esc(m.text || "") + "</div>";
     });
     if (agentState.connected && agentState.busy) {
@@ -812,9 +819,21 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const feed = $("#chat-feed");
     if (!feed) return;
     const unfolded = $$("#chat-feed details").map((d) => d.open);
+    const keep = keepChatPlace();
     feed.innerHTML = chatFeedHtml();
     $$("#chat-feed details").forEach((d, i) => { if (unfolded[i]) d.open = true; });
-    feed.scrollTop = feed.scrollHeight;
+    keep();
+  }
+  // Call before the chat is redrawn, and call the result after: it stays at the newest message,
+  // unless the person has scrolled up to read.
+  function keepChatPlace() {
+    const old = $("#chat-feed");
+    const top = old ? old.scrollTop : 0;
+    const follow = !old || old.scrollHeight - old.clientHeight - top < 24;
+    return () => {
+      const feed = $("#chat-feed");
+      if (feed) feed.scrollTop = follow ? feed.scrollHeight : top;
+    };
   }
   function upsertChat(msg) {
     if (!msg || !msg.id) return;
@@ -951,6 +970,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function renderInspector() {
+    const keep = keepChatPlace();
+    drawInspector();
+    keep();
+  }
+  function drawInspector() {
     const el = $("#inspector");
     if (!el) return;
     const spec = data.specs[selected];
