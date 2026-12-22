@@ -2,12 +2,10 @@ import { createInterface } from "node:readline";
 import {
   Agent,
   type AgentEvent,
-  AnthropicProvider,
   createDefaultTools,
   defaultSystemPrompt,
-  type ModelProvider,
-  OpenAICompatibleProvider,
 } from "@diatomic-app/agent";
+import { createProvider } from "../agents/builtin.js";
 import { createApprover } from "../approval.js";
 import { type CliOptions, HELP } from "../args.js";
 import { loadConfig, resolveAuth } from "../config.js";
@@ -64,10 +62,12 @@ export async function chat(
           agentStatus: () => ({
             connected: Boolean(agent) && !closed,
             busy: Boolean(agent?.isRunning || runningPreviewPrompt),
+            canStop: Boolean(agent?.isRunning),
           }),
-          onPrompt: async ({ prompt }) => {
+          onStop: () => agent?.abort(),
+          onPrompt: async ({ prompt, shown }) => {
             if (!agent || closed) return;
-            pushUserMessage(prompt);
+            pushUserMessage(shown ?? prompt);
             void appendHistory(prompt).catch(() => {});
             if (agent.isRunning) {
               agent.steer(prompt);
@@ -112,19 +112,7 @@ export async function chat(
     previewUrl: preview.url,
     ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
   });
-  const provider: ModelProvider =
-    auth.provider === "anthropic"
-      ? new AnthropicProvider({
-          model: auth.model,
-          effort: options.effort,
-          ...(auth.source === "saved" && auth.apiKey ? { apiKey: auth.apiKey } : {}),
-        })
-      : new OpenAICompatibleProvider({
-          name: auth.provider,
-          baseUrl: auth.baseUrl,
-          model: auth.model,
-          ...(auth.apiKey ? { apiKey: auth.apiKey } : {}),
-        });
+  const provider = createProvider(auth, auth.model, options.effort);
   // The preview lights up the frames the agent is changing and streams the live chat transcript.
   const running = new Map<string, { tool: string; args: unknown }>();
   let assistantId = "";

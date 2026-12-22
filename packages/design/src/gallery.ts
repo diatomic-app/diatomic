@@ -9,6 +9,7 @@ import { BRAND_PAGE_CSS, renderBrandPage } from "./brand-page.js";
 import { CANVAS_SCRIPT } from "./canvas-client.js";
 import { exportComponentCss } from "./export.js";
 import type { LiveBuild, LiveComponent } from "./live/build.js";
+import type { AgentStatus } from "./preview.js";
 import { escapeHtml, instancesOf, renderInstance } from "./render.js";
 import { KIND_RULES, type NormalizedSpec } from "./spec.js";
 import { EASINGS } from "./theme.js";
@@ -237,7 +238,7 @@ export function renderGallery(
     /** Keeps which frames are open apart per project. */
     projectKey?: string;
     /** Whether a live agent is connected to accept prompts directly from the preview. */
-    agent?: { connected: boolean; busy?: boolean; label?: string };
+    agent?: AgentStatus;
     /** Which top-level page is open initially: canvas (default) or brand. */
     initialView?: "canvas" | "brand";
   } = {},
@@ -372,12 +373,12 @@ html.no-side .side,html.no-inspector .inspector{visibility:hidden;pointer-events
 @media (max-width:960px){body,html.no-side body{grid-template-columns:minmax(0,1fr) 320px}html.no-inspector body,html.no-side.no-inspector body{grid-template-columns:minmax(0,1fr) 0}.side{position:fixed;left:0;top:52px;bottom:0;width:256px;z-index:4;box-shadow:var(--shadow)}html:not(.no-side) .stepper{left:calc(50% + 128px);max-width:calc(100% - 272px)}}
 button{font:inherit;color:inherit}ul{list-style:none;margin:0;padding:0}
 kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border-radius:4px;padding:1px 5px}
-:is(.icon-btn,.text-btn,.dark-btn,.zoom button,.frow,.more,.seg button,.stepper button,.chip-btn,.ghost-btn,.send,.citem,.comment,.problems,.kebab,.menu button,.link,.btn){transition:background-color var(--m-small) var(--ease),color var(--m-small) var(--ease),opacity var(--m-small) var(--ease),transform var(--m-small) var(--ease)}
+:is(.icon-btn,.text-btn,.dark-btn,.zoom button,.frow,.more,.seg button,.stepper button,.chip-btn,.ghost-btn,.send,.citem,.comment,.problems,.kebab,.menu button,.link,.btn,.agents button,button.ask-status){transition:background-color var(--m-small) var(--ease),color var(--m-small) var(--ease),opacity var(--m-small) var(--ease),transform var(--m-small) var(--ease)}
 :is(.icon-btn,.text-btn,.dark-btn,.zoom button,.stepper button,.chip-btn,.ghost-btn,.send,.btn):active:not(:disabled){transform:scale(.96)}
 /* Menus, popovers, toasts and the agent pill fade and rise a little, in and out. */
-:is(.menu,.pop,#toast,.agent-pill){transition:opacity var(--m-small) var(--ease),translate var(--m-small) var(--ease),display var(--m-small) allow-discrete}
-:is(.menu,.pop,#toast,.agent-pill)[hidden]{opacity:0;translate:0 4px;pointer-events:none}
-@starting-style{:is(.menu,.pop,#toast,.agent-pill){opacity:0;translate:0 4px}.frame{opacity:0}}
+:is(.menu,.pop,#toast,.agent-pill,.agents){transition:opacity var(--m-small) var(--ease),translate var(--m-small) var(--ease),display var(--m-small) allow-discrete}
+:is(.menu,.pop,#toast,.agent-pill,.agents)[hidden]{opacity:0;translate:0 4px;pointer-events:none}
+@starting-style{:is(.menu,.pop,#toast,.agent-pill,.agents){opacity:0;translate:0 4px}.frame{opacity:0}}
 .frame{transition:opacity var(--m-frame) var(--ease)}
 .canvas.gliding{transition:background-position var(--m-view) var(--ease),background-size var(--m-view) var(--ease)}.canvas.gliding .world,.canvas.gliding :is(.frame-title,.cpin){transition:transform var(--m-view) var(--ease)}
 .group.opening li.extra{animation:dt-in var(--m-frame) var(--ease)}@keyframes dt-in{from{opacity:0;translate:0 -4px}}
@@ -512,7 +513,16 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .ask-status[data-connected=true]{color:var(--ink2)}.ask-status[data-connected=true] i{background:var(--ok)}
 .ask-status[data-busy=true] i{background:var(--accent);animation:dt-pulse 1s ease-in-out infinite}
 .send{all:unset;box-sizing:border-box;width:26px;height:26px;border-radius:7px;background:var(--btn);color:var(--btn-ink);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}.send:hover{background:var(--btn-hover)}
-.send:disabled{opacity:.45;cursor:default}
+.send:disabled{opacity:.45;cursor:default}.send[hidden]{display:none}.send.stop{background:var(--accent-tint);color:var(--accent-ink)}.send.stop:hover{background:var(--hover)}
+button.ask-status{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;margin:-4px auto -4px -8px;padding:5px 8px;border-radius:7px;cursor:pointer}button.ask-status:hover{background:#14141e0d;color:var(--ink)}html[data-ui=dark] button.ask-status:hover{background:#ffffff14}button.ask-status .chev{flex:none}
+.chat-msg.note-line{padding:2px 8px;color:var(--mute)}
+.chat-msg.changes{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 8px;padding:4px 8px;color:var(--mute);white-space:normal}.chat-msg.changes details{flex:1;min-width:0}.chat-msg.changes summary{cursor:pointer;padding:5px 0;border-radius:6px}.chat-msg.changes ul{margin:0;padding:0 0 4px 14px;list-style:none;font:11px/16px var(--mono)}.chat-msg.changes p{flex-basis:100%;margin:0}.chat-msg.changes .ghost-btn{flex:none}
+.agents{position:fixed;z-index:5;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;min-width:260px;padding:12px;overflow:auto;border-radius:12px;background:var(--panel);box-shadow:0 4px 24px #0003,0 0 0 1px #0000000f;font-size:13px}.agents[hidden]{display:none}
+.agents button{all:unset;box-sizing:border-box;border-radius:7px;font-size:12px;font-weight:500;color:var(--mute);cursor:pointer}.agents button:hover{background:var(--hover);color:var(--ink)}.agents button[aria-pressed=true]{background:var(--accent-tint);color:var(--accent-ink)}.agents button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.agent-tabs,.efforts{display:flex;flex-wrap:wrap;gap:4px;flex:none}.agent-tabs button,.efforts button{padding:5px 10px}
+.agents input{all:unset;box-sizing:border-box;flex:none;width:100%;padding:7px 10px;border-radius:8px;background:var(--field);color:var(--ink)}.agents input::placeholder{color:var(--mute2)}.agents input:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.opts{position:relative;display:flex;flex-direction:column;gap:1px;min-height:72px;max-height:216px;overflow:auto}.agents .opt{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:7px 10px;font-size:13px;font-weight:400;color:var(--ink)}.opt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.opt svg{flex:none}
+.agents h4{margin:2px 0 -4px;font-size:12px;font-weight:500;color:var(--mute2)}.agent-error{margin:0;padding:10px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn-ink);line-height:18px;overflow-wrap:anywhere}
 .tweak{border-top:1px solid var(--line);padding-top:12px;flex:none}.tweak>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-weight:500;color:var(--mute);border-radius:6px}.tweak>summary::-webkit-details-marker{display:none}
 .tweak>summary::before{content:"";width:0;height:0;border-style:solid;border-width:4px 0 4px 6px;border-color:transparent transparent transparent var(--mute2);transition:transform var(--m-small) var(--ease)}.tweak[open]>summary::before{transform:rotate(90deg)}
 .tweak>summary span:first-child{flex:1}.tweak>summary .dim{font-weight:400;font-size:12px;color:var(--faint)}.tweak>summary:hover{color:var(--ink)}
@@ -565,6 +575,7 @@ ${componentCss}
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
 <div class="pop" id="thread" hidden></div>
 <div class="menu" id="menu" role="menu" hidden></div></main>
+<div class="agents" id="agents" role="dialog" aria-label="Agent, model and effort" hidden></div>
 <main class="brand-page" id="brand-page" aria-label="Brand &amp; Design System">${brandPage}</main>
 <aside class="inspector" id="inspector" aria-label="Audit"></aside>
 <template id="overview">${overview}</template>

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The preview's chat works with the coding agents installed on your computer: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi and Grok Build, each with its own sign-in, or your saved API key. Choose the agent, model and effort in the side panel, stop a turn, and undo the files it changed. `diatomic status` lists the agents it found.
 - Components made of parts (dialogs, popovers, menus, tabs, selects, tables and other shadcn/ui-style components) show a working example by default, put together from the parts they export. React only for now; stories and saved examples still come first.
 - The preview's zoom, panels, frame sizes, menus and theme ease between states, and changes are instant under reduced motion. `[` and `]` also work after a click inside a frame.
 

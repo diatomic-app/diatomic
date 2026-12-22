@@ -295,6 +295,47 @@ describe("preview API", () => {
     }
   });
 
+  it("offers agents, stop and undo to the preview page only", async () => {
+    const root = await workspace();
+    const calls: unknown[] = [];
+    const offer = { agents: [{ id: "a", name: "A" }], models: [], efforts: [], customModel: true };
+    const server = await startPreview({
+      root,
+      port: 0,
+      onPrompt: () => {},
+      agents: {
+        describe: async (id) => ({ ...offer, ...(id ? { shown: id } : {}) }),
+        select: async (selection) => {
+          if (selection.agent !== "a") throw new Error("That agent isn't installed.");
+          calls.push(selection);
+          return { ...offer, active: selection.agent };
+        },
+      },
+      onStop: () => calls.push("stop"),
+      onUndo: async (id) => {
+        calls.push(id);
+        return { restored: ["a.txt"], skipped: [] };
+      },
+    });
+    try {
+      const list = await fetch(new URL("/api/agents?agent=a", server.url));
+      expect(await list.json()).toMatchObject({ shown: "a", agents: [{ id: "a" }] });
+      const elsewhere = await fetch(new URL("/api/agents", server.url), {
+        headers: { origin: "http://example.com" },
+      });
+      expect(elsewhere.status).toBe(403);
+      await post(server.url, "/api/agents", { agent: "a", model: " m ", effort: "" });
+      await post(server.url, "/api/prompt/stop", {});
+      const undo = await post(server.url, "/api/prompt/undo", { id: "c1" });
+      expect(JSON.parse(undo.text)).toEqual({ restored: ["a.txt"], skipped: [] });
+      expect(calls).toEqual([{ agent: "a", model: "m", effort: "" }, "stop", "c1"]);
+      expect((await post(server.url, "/api/agents", { agent: "b" })).status).toBe(400);
+      expect((await post(server.url, "/api/prompt/undo", {})).status).toBe(400);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("serves the Brand page, infers/studies brand guidelines, and exports brand.md", async () => {
     const root = await workspace();
     const server = await startPreview({ root, port: 0, project: false });
