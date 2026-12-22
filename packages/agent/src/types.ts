@@ -101,6 +101,8 @@ export interface JsonSchema {
 export interface ToolResult<TDetails = unknown> {
   content: TextContent[];
   details?: TDetails;
+  /** Data for the tool's view (uiResource) that the model doesn't need. */
+  viewData?: Record<string, unknown>;
   /** Set by a tool that failed in a way the model should see as an error. */
   isError?: boolean;
 }

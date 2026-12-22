@@ -23,6 +23,7 @@ import {
   WCAG_AA,
 } from "@diatomic-app/design/core";
 import type { AgentTool, ToolResult } from "../types.js";
+import { validateArguments } from "../validate.js";
 import { text } from "./text.js";
 
 export interface SpecToolContext {
@@ -36,6 +37,11 @@ export interface SpecToolContext {
   savedSpecs?: () => Promise<NormalizedSpec[]>;
   /** A line linking to the preview, added to results. */
   previewLine?: (slug?: string) => string;
+  /**
+   * Write exported files to the workspace and return where they are, so the model doesn't have
+   * to read them and type them out again. Without it, design_export only returns them.
+   */
+  saveExport?: (files: Record<string, string>) => Promise<string[]>;
 }
 
 const READ_ONLY = {
@@ -51,7 +57,7 @@ const STATELESS: SpecToolContext = {
 };
 
 function json(value: unknown, extra = ""): ToolResult {
-  return { ...text(`${JSON.stringify(value, null, 2)}${extra}`), details: value };
+  return { ...text(`${JSON.stringify(value)}${extra}`), details: value };
 }
 
 /** The view that shows component_render's result in Claude and ChatGPT, served by the MCP server. */
@@ -59,16 +65,30 @@ export const COMPONENT_VIEW_URI = "ui://diatomic/component.html";
 
 /** component_render, component_check and design_export. */
 export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
+  // The full schemas are long, and every request to a model carries every tool's. With a
+  // workspace, component_save and theme_set have them, so these tools only point there.
+  const brief = ctx.savedSpec !== undefined;
   const specOrName = {
-    spec: { ...COMPONENT_SPEC_SCHEMA, description: "The component spec, inline" },
+    spec: brief
+      ? { type: "object" as const, description: "An unsaved spec, as component_save takes it" }
+      : { ...COMPONENT_SPEC_SCHEMA, description: "The component spec, inline" },
     name: {
       type: "string" as const,
       description: "Name of a saved component, instead of an inline spec",
     },
-    theme: { ...THEME_SCHEMA, description: "Theme to use instead of the workspace theme" },
+    theme: brief
+      ? { type: "object" as const, description: "Theme to try, as theme_set takes it" }
+      : { ...THEME_SCHEMA, description: "Theme to use instead of the workspace theme" },
+  };
+  const themeOf = (theme?: Partial<Theme>) => {
+    if (theme && brief) validateArguments(THEME_SCHEMA, theme, "theme");
+    return ctx.theme(theme);
   };
   const resolveSpec = async (args: { spec?: unknown; name?: string }) => {
-    if (args.spec) return normalizeSpec(args.spec);
+    if (args.spec) {
+      if (brief) validateArguments(COMPONENT_SPEC_SCHEMA, args.spec, "spec");
+      return normalizeSpec(args.spec);
+    }
     if (args.name) {
       if (!ctx.savedSpec) throw new Error("No workspace: pass the spec inline");
       return ctx.savedSpec(args.name);
@@ -81,36 +101,36 @@ export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
       name: "component_render",
       label: "Render component",
       description:
-        "Render a component spec in every variant and state with the theme. Returns the component's CSS, HTML for its instances, and any accessibility findings. Clients that support MCP Apps also show it to the user as a visual preview. Use it to check a design before saving it.",
+        "Render a component spec in every variant and state with the theme. Returns any accessibility findings and the HTML of one size at rest; design_export gives the CSS. Clients that support MCP Apps also show it to the user as a visual preview. Use it to check a design before saving it: component_save returns the same findings.",
       annotations: READ_ONLY,
       uiResource: COMPONENT_VIEW_URI,
       parameters: { type: "object", properties: specOrName, additionalProperties: false },
       async execute(_id, args: { spec?: unknown; name?: string; theme?: Partial<Theme> }) {
         const spec = await resolveSpec(args);
-        const tokens = tokensFor(await ctx.theme(args.theme));
+        const tokens = tokensFor(await themeOf(args.theme));
         const instances = instancesOf(spec, tokens).map((i) => ({
           id: i.id,
           html: renderInstance(spec, i, tokens),
         }));
-        const result = {
+        const summary = {
           component: spec.slug,
           title: spec.name,
           kind: spec.kind,
           surface: tokens.color.surface,
           findings: checkComponent(spec, tokens, await ctx.rules()),
-          css: exportComponentCss(spec, tokens),
-          instances,
         };
-        // The text is what the model reads. A button has 60 instances, and their HTML twice over
-        // would pass clients' result limits (25,000 tokens in Claude), so the text holds the
-        // HTML of one size in its first state. The rest differ only as the CSS says.
+        // What the model reads. A button has 60 instances and 10 kB of CSS, so it gets the HTML of
+        // one size in its first state: the rest differ only as the CSS says. The view gets it all.
         const size = spec.variants.size.includes("md") ? "md" : spec.variants.size[0];
         const shown = instances.filter((i) => i.id.endsWith(`/${size}/${spec.states[0]}`));
+        const forModel = {
+          ...summary,
+          instances: shown,
+          rendered: { ...spec.variants, states: spec.states, total: instances.length },
+        };
         return {
-          ...text(
-            `${JSON.stringify({ ...result, instances: shown, allInstances: instances.map((i) => i.id) }, null, 2)}${ctx.previewLine?.(spec.slug) ?? ""}`,
-          ),
-          details: result,
+          ...json(forModel, ctx.previewLine?.(spec.slug)),
+          viewData: { ...summary, css: exportComponentCss(spec, tokens), instances },
         };
       },
     } as AgentTool<never>,
@@ -118,14 +138,14 @@ export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
       name: "component_check",
       label: "Check accessibility",
       description:
-        "Check a component for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2 AA, or stricter where the team's rule sets in diatomic/rules/ say so). Returns a list of findings, empty when it passes.",
+        "Check a component spec for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2 AA, or stricter where the team's rule sets in diatomic/rules/ say so). For specs only: component_show reports on the project's own source components. Returns a list of findings, empty when it passes.",
       annotations: READ_ONLY,
       parameters: { type: "object", properties: specOrName, additionalProperties: false },
       async execute(_id, args: { spec?: unknown; name?: string; theme?: Partial<Theme> }) {
         const spec = await resolveSpec(args);
         const findings = checkComponent(
           spec,
-          tokensFor(await ctx.theme(args.theme)),
+          tokensFor(await themeOf(args.theme)),
           await ctx.rules(),
         );
         return json({
@@ -138,9 +158,12 @@ export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
     {
       name: "design_export",
       label: "Export tokens and components",
-      description:
-        "Export the design tokens as DTCG JSON (tokens.json) and CSS custom properties (tokens.css). Pass spec or name to export that component too, or neither to export every saved component when there is a workspace: their CSS (components.css), or with react: true a typed React component and stylesheet each (react/<name>.tsx and .css). Write the files into the project as they are.",
-      annotations: READ_ONLY,
+      description: `Export the design tokens as DTCG JSON (tokens.json) and CSS custom properties (tokens.css). Pass spec or name to export that component too, or neither to export every saved component when there is a workspace: their CSS (components.css), or with react: true a typed React component and stylesheet each (react/<name>.tsx and .css). ${
+        ctx.saveExport
+          ? "To put them in the project, pass save: true: it writes them to diatomic/export/ and returns only their paths, to move with a shell command instead of typing them out."
+          : "Write the files into the project as they are."
+      }`,
+      annotations: ctx.saveExport ? { ...READ_ONLY, readOnlyHint: false } : READ_ONLY,
       parameters: {
         type: "object",
         properties: {
@@ -149,14 +172,28 @@ export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
             type: "boolean",
             description: "Export the components as React (TSX) with their stylesheets",
           },
+          ...(ctx.saveExport
+            ? {
+                save: {
+                  type: "boolean" as const,
+                  description: "Write the files to diatomic/export/ and return their paths",
+                },
+              }
+            : {}),
         },
         additionalProperties: false,
       },
       async execute(
         _id,
-        args: { spec?: unknown; name?: string; theme?: Partial<Theme>; react?: boolean },
+        args: {
+          spec?: unknown;
+          name?: string;
+          theme?: Partial<Theme>;
+          react?: boolean;
+          save?: boolean;
+        },
       ) {
-        const tokens = tokensFor(await ctx.theme(args.theme));
+        const tokens = tokensFor(await themeOf(args.theme));
         const specs = args.spec || args.name ? [await resolveSpec(args)] : await ctx.savedSpecs?.();
         if (args.react && !specs?.length)
           throw new Error("No component to export: pass spec, or save one first");
@@ -170,6 +207,10 @@ export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
               files[`react/${file}`] = body;
         else if (specs)
           files["components.css"] = specs.map((s) => exportComponentCss(s, tokens)).join("\n\n");
+        if (args.save && ctx.saveExport) {
+          const saved = await ctx.saveExport(files);
+          return { ...text(`Wrote:\n${saved.join("\n")}`), details: { saved } };
+        }
         return {
           ...text(
             Object.entries(files)

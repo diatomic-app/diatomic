@@ -130,6 +130,27 @@ describe("AnthropicProvider", () => {
     expect(new AnthropicProvider({ apiKey: "sk-test" }).model).toBe("claude-opus-5-5");
   });
 
+  it("caches the tools and system prompt on their own, and the conversation as it grows", async () => {
+    let body: Record<string, unknown> = {};
+    const provider = new AnthropicProvider({
+      client: new (await import("@anthropic-ai/sdk")).default({
+        apiKey: "sk-test",
+        maxRetries: 0,
+        fetch: async (_url, init) => {
+          body = JSON.parse(String(init?.body));
+          return new Response("{}", { status: 400 });
+        },
+      }),
+    });
+    await provider.stream(
+      { systemPrompt: "sys", messages: [{ role: "user", content: "hi", timestamp: 0 }], tools: [] },
+      () => {},
+    );
+    const cache_control = { type: "ephemeral" };
+    expect(body.system).toEqual([{ type: "text", text: "sys", cache_control }]);
+    expect(body.cache_control).toEqual(cache_control);
+  });
+
   it("returns a failed request as an error message instead of throwing", async () => {
     // Point the request at a closed port so no network call leaves the machine.
     const offline = new AnthropicProvider({
