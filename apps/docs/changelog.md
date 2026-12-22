@@ -10,6 +10,16 @@
   words.
 -->
 
+## 0.14.0 · 2026-12-22
+
+Point at the thing you want changed, decide how much your agent does by itself, and see components at their real size.
+
+- **Select and comment:** press V or right-click to select a component inside a frame, then comment on it or ask your agent about it. **Send to AI** starts a fresh chat from a comment.
+- **Auto and Ask:** in Auto, the default, your agent changes files itself and you can undo each turn. In Ask, you see each change first and allow it, decline it or say what to do instead. Pi only works in Auto.
+- **Components at their real size:** each one runs in a browser-sized window, so layouts no longer fold and cards are no longer cut off. Zooming over a frame zooms only the canvas.
+- **Fewer tokens:** Diatomic's tools and its own agent send much less to the model, and Claude through OpenRouter is now cached.
+- Clicking the problem count on a frame opens the Component panel at its checks.
+
 ## 0.13.1 · 2026-12-22
 
 More room for the chat, and fixes from using the preview on a real project.

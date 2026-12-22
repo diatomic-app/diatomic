@@ -4,14 +4,26 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
 ### Added
 
 - Select a component inside a frame with the Select tool (V) or a right-click, then comment on it or ask your agent about it.
 - "Send to AI" on a comment starts a new chat with it. `comments_list` says which component or element a comment is about.
+- Auto and Ask modes in the preview's chat. In Auto, the default, your agent changes the project's files itself. In Ask, it shows you each change first, to allow, decline or answer with what to do instead. Pi can't ask, so it only works in Auto.
+- `design_export` can save its files itself with `save: true`, and `project_scan` can search.
+
+### Changed
+
+- Diatomic's MCP tools and its own agent send the model less: results no longer carry their data twice, pictures are smaller, and tool definitions are shorter. `component_render` no longer returns CSS as text; use `design_export` for it.
+- Diatomic's own agent caches Claude on OpenRouter and reuses the cached prompt between conversations.
 
 ### Fixed
 
+- Components in the preview run in a browser-sized window, so they use their desktop layout, heights in `vh` no longer cut cards off, and menus open without moving their button. Cards a component stacks have a gap between them.
+- Pinching or Ctrl/Cmd+scrolling over a frame zooms the canvas instead of the whole browser page, and so do Ctrl/Cmd and `+` or `-`.
 - Clicking the problem count on a frame opens the Component panel at its checks.
+- The agent's token count no longer adds cached tokens twice.
 
 ## [0.13.1] - 2026-12-22
 

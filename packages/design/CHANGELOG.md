@@ -1,5 +1,16 @@
 # @diatomic-app/design
 
+## 0.14.0
+
+### Minor Changes
+
+- 21c6ab6: The preview's chat has an Auto and an Ask mode. In Auto, the default, your agent changes the project's files itself. In Ask, it shows you each change first, to allow, decline or answer with what to do instead.
+- 47dd14b: Components in the preview get the space they have in the app. Each one runs in a browser-sized window and the frame shows the part it takes up, so it uses the desktop layout, heights in `vh` no longer cut cards off, and menus open without moving their button. Boxes sized as a share of their parent are no longer narrower than their content, and a component made of several cards has a gap between them. Pinching or Ctrl/Cmd+scrolling over a frame zooms the canvas instead of the whole browser page, and so do Ctrl/Cmd and `+` or `-`.
+- 5995423: Diatomic's tools use fewer tokens. Results no longer carry their data twice, which also means Claude Code's model now reads the text instead of raw data. `component_render` and the pictures from `component_show` are smaller, tool definitions are shorter, `design_export` can save its files itself with `save: true`, and `project_scan` can search. Diatomic's own agent caches Claude on OpenRouter and reuses the cached prompt between conversations, and its token count no longer adds cached tokens twice.
+- b9f6ba4: Select a component inside a frame with the Select tool (V) or a right-click, then comment on it or ask your agent about it. "Send to AI" on a comment starts a new chat with it. `comments_list` says which component or element a comment is about.
+  
+  Clicking the problem count on a frame opens the Component panel at its checks.
+
 ## 0.13.1
 
 ### Patch Changes
