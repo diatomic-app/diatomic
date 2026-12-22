@@ -179,8 +179,14 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           ),
         onBuild: (_build, changed) => {
           notify();
-          void slugsFor(changed).then((slugs) => {
-            if (slugs.length) emit("changed", { slugs });
+          void Promise.all([
+            slugsFor(changed),
+            live?.dependents(changed).catch(() => []) ?? [],
+          ]).then(([slugs, using]) => {
+            // The frames that only use a changed file (a stylesheet, a child) say they changed
+            // too, but don't open for it.
+            const also = using.filter((s) => !slugs.includes(s));
+            if (slugs.length || also.length) emit("changed", { slugs, also });
           });
         },
       })

@@ -16,6 +16,8 @@ export interface ShowOptions {
   workspace: string;
   /** Where the browser preview runs, if it's running. */
   previewUrl?: () => string | undefined;
+  /** The agent is answering in the browser preview's chat, next to its canvas. */
+  canvas?: boolean;
 }
 
 interface ShowArgs {
@@ -90,7 +92,7 @@ export function createShowTools(options: ShowOptions): AgentTool[] {
       name: "component_show",
       label: "Show component",
       description:
-        "Show one of the project's own components or pages to the user, right here in the chat: rendered from its source with the project's styles, live and interactive where the client supports it, else as a picture. Renders every variant, its stories or saved examples, or the usage you pass. Use it whenever the user asks to see a component, and after you change one. No browser preview needed. Call it again after an edit to show the new version.",
+        "Show one of the project's own components or pages, rendered from its source with the project's styles: to the user, live in the chat, where the app supports it, else as a picture for you. The result says what the user sees. Renders every variant, its stories or saved examples, or the usage you pass. Use it whenever the user asks to see a component, and after you change one. No browser preview needed. Call it again after an edit to show the new version.",
       annotations: READ_ONLY,
       uiResource: LIVE_VIEW_URI,
       parameters: PARAMETERS,
@@ -155,6 +157,9 @@ export function createShowTools(options: ShowOptions): AgentTool[] {
               ? { meta: { [FRAME_META]: { html } } }
               : {}),
           },
+          noView: options.canvas
+            ? `Only you see this picture. The user sees ${bundle.name} on the canvas next to this chat, live from its source, without anything from usage. Don't say it's shown above or in the chat.`
+            : "This app shows no live view, and the user may not see this picture. Say what it looks like, and don't say it's shown above.",
           picture,
           ...(args.image ? { alwaysPicture: true } : {}),
         };

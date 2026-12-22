@@ -34,6 +34,8 @@ export interface McpToolResult extends Omit<ToolResult, "content"> {
   content: McpContent[];
   /** For clients that show the tool's view: what to tell the model, and data only the view gets. */
   view?: { said: string; meta?: Record<string, unknown> };
+  /** For the others: what the user sees instead, so the model doesn't say it's on screen. */
+  noView?: string;
   /** For the others, or when asked for: a picture. */
   picture?: () => Promise<McpContent[]>;
   alwaysPicture?: boolean;
@@ -78,7 +80,10 @@ const VIEW_META = { ui: { prefersBorder: true, availableDisplayModes: ["inline"]
  * agent loop uses before the tool runs.
  */
 const LOCAL_INSTRUCTIONS =
-  "Diatomic's design tools and live preview. To show the user a component or page of theirs, call component_show: it renders in the chat, without opening a browser. Before building UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. Use brand_study to interpret an existing brand guideline document (PDF, Markdown, HTML, URL), brand_infer to derive guidelines from the project's current designs, and brand_write to save diatomic/brand.md and diatomic/brand.json. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
+  "Diatomic's design tools and live preview. To show the user a component or page of theirs, call component_show: apps with live views render it in the chat, without opening a browser, and its result says what the user sees. Before building UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. Use brand_study to interpret an existing brand guideline document (PDF, Markdown, HTML, URL), brand_infer to derive guidelines from the project's current designs, and brand_write to save diatomic/brand.md and diatomic/brand.json. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
+
+/** For the agent answering in the browser preview's own chat, which shows only its text. */
+export const PREVIEW_INSTRUCTIONS = `This conversation is the chat in Diatomic's browser preview. The user sees your text there, and next to it a canvas that runs the project's real components and pages from source. Edited and new components open and update on the canvas by themselves within a second or two. Nothing you render or look at appears in the chat, so never say a preview or picture is above or below: name the component on the canvas instead. To let the user see a new state or example there, save it with component_examples_save. ${LOCAL_INSTRUCTIONS}`;
 
 export function createDiatomicMcpServer({
   tools,
@@ -158,6 +163,7 @@ export function createDiatomicMcpServer({
       const views = showsViews();
       const content = [...result.content];
       if (views && result.view) content.push({ type: "text", text: result.view.said });
+      if (!views && result.noView) content.push({ type: "text", text: result.noView });
       if (result.picture && (!views || result.alwaysPicture))
         content.push(...(await result.picture()));
       // A view's data can be far more than its text (component_render's 60 instances), and some

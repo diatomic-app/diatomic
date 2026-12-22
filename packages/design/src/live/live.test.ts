@@ -187,6 +187,35 @@ describe("live rendering", () => {
       });
       expect(events).toContain('"slugs":["button-app"]');
       expect(events).toContain('"done":false');
+
+      // An open frame also says so when a file it uses changes, here the global stylesheet. A new
+      // component is named, for the page to open.
+      const changes = (path: string, content: string) =>
+        new Promise<string>((done) => {
+          get(new URL("/events", preview.url), (res) => {
+            let text = "";
+            res.on("data", (d) => {
+              text += d;
+              const event = /event: changed\ndata: (.*)\n/.exec(text)?.[1];
+              if (event === undefined) return;
+              res.destroy();
+              done(event);
+            });
+            setTimeout(() => void writeFile(join(root, path), content), 50);
+          });
+        });
+      expect(JSON.parse(await changes("src/app/globals.css", "body { color: red }"))).toEqual({
+        slugs: [],
+        also: ["button-app"],
+      });
+      expect(
+        JSON.parse(
+          await changes(
+            "src/components/fresh.tsx",
+            "export function Fresh() { return <p>Fresh</p> }",
+          ),
+        ),
+      ).toEqual({ slugs: ["fresh"], also: [] });
     } finally {
       await preview.close();
     }

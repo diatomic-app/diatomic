@@ -110,5 +110,5 @@ const agentList = (agents: HubAgent[], active: string | undefined) =>
 function mcpCommand(cwd: string): string[] {
   const launcher = process.env.DIATOMIC_LAUNCHER;
   const start = launcher ? [launcher] : [process.execPath, process.argv[1] ?? ""];
-  return [...start, "mcp", "--no-preview", "-C", cwd];
+  return [...start, "mcp", "--in-preview", "-C", cwd];
 }

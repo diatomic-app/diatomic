@@ -1,6 +1,7 @@
 import { createDefaultTools, createDesignTools } from "@diatomic-app/agent";
 import type { CliOptions } from "../args.js";
 import { createShowTools } from "../component-show.js";
+import { PREVIEW_INSTRUCTIONS } from "../mcp-core.js";
 import { serveHttp, serveStdio } from "../mcp-server.js";
 import { createPreviewManager, workspaceExists } from "../preview.js";
 
@@ -52,11 +53,17 @@ export async function mcp(
   await serveStdio({
     version,
     onToolCall: preview.activity,
+    ...(options.inPreview ? { instructions: PREVIEW_INSTRUCTIONS } : {}),
     tools: [
       ...(options.withFileTools
         ? createDefaultTools({ cwd, allowOutsideCwd: options.allowOutsideCwd, ...design })
         : createDesignTools(design)),
-      ...createShowTools({ project: cwd, workspace: root, previewUrl: preview.url }),
+      ...createShowTools({
+        project: cwd,
+        workspace: root,
+        previewUrl: preview.url,
+        canvas: options.inPreview,
+      }),
     ],
   });
   await preview.close();
