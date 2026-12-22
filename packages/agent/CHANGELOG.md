@@ -1,5 +1,21 @@
 # @diatomic-app/agent
 
+## 0.13.0
+
+### Minor Changes
+
+- 616e278: Show your project's own components in the chat: the new `component_show` MCP tool runs a component or page live in clients with MCP Apps, and gives other clients a picture. `diatomic setup antigravity` connects Antigravity. `diatomic mcp -C` now finds Tailwind classes in the project's folder.
+
+### Patch Changes
+
+- Updated dependencies [1e5b865]
+- Updated dependencies [6405739]
+- Updated dependencies [4d83f07]
+- Updated dependencies [e28ffee]
+- Updated dependencies [616e278]
+- Updated dependencies [427e083]
+  - @diatomic-app/design@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes

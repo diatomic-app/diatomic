@@ -1,5 +1,24 @@
 # @diatomic-app/cli
 
+## 0.13.0
+
+### Minor Changes
+
+- 4d83f07: The preview's chat works with the coding agents you already have. `diatomic preview` finds Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi (with `pi-acp`) and Grok Build on your computer and sends prompts to the one you pick, using that agent's own sign-in, with Diatomic's tools connected. A menu in the side panel chooses the agent, model and effort. You can stop a turn, and undo the files it changed in a git project. With no agent installed, the chat uses your saved API key. From the preview an agent can read and change files in the project; other commands follow the agent's own rules, and what it would have asked about is refused unless you start with `--yolo`. `diatomic status` lists the agents it found.
+- 616e278: Show your project's own components in the chat: the new `component_show` MCP tool runs a component or page live in clients with MCP Apps, and gives other clients a picture. `diatomic setup antigravity` connects Antigravity. `diatomic mcp -C` now finds Tailwind classes in the project's folder.
+
+### Patch Changes
+
+- 8ee69b2: Undoing a chat turn in the preview no longer misses a file whose size stayed the same when it changed within the same second.
+- Updated dependencies [1e5b865]
+- Updated dependencies [6405739]
+- Updated dependencies [4d83f07]
+- Updated dependencies [e28ffee]
+- Updated dependencies [616e278]
+- Updated dependencies [427e083]
+  - @diatomic-app/design@0.13.0
+  - @diatomic-app/agent@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes
