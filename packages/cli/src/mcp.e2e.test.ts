@@ -1,14 +1,19 @@
 /** End to end: start `diatomic mcp` and talk to it with the official MCP client. */
 
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+  getDefaultEnvironment,
+  StdioClientTransport,
+} from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { describe, expect, it } from "vitest";
+import { findChrome } from "./screenshot.js";
 
 const DESIGN_TOOLS = [
   "design_scale",
@@ -29,16 +34,44 @@ const DESIGN_TOOLS = [
   "brand_study",
   "brand_infer",
   "brand_write",
+  "component_show",
 ];
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
-async function connect(args: string[]): Promise<Client> {
-  const client = new Client({ name: "test", version: "0" });
+async function connect(
+  args: string[],
+  { views = false, env = {} as Record<string, string> } = {},
+): Promise<Client> {
+  const extensions = {
+    "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
+  };
+  const client = new Client(
+    { name: "test", version: "0" },
+    { capabilities: views ? { extensions } : {} },
+  );
   await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: [cli, "mcp", ...args] }),
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [cli, "mcp", ...args],
+      env: { ...getDefaultEnvironment(), ...env },
+    }),
   );
   return client;
+}
+
+/** A project with one real component, in Preact: small, and a dev dependency already. */
+async function preactProject(): Promise<string> {
+  const cwd = await mkdtemp(join(tmpdir(), "diatomic-mcp-"));
+  const design = createRequire(new URL("../../design/package.json", import.meta.url));
+  await mkdir(join(cwd, "node_modules"));
+  await symlink(dirname(design.resolve("preact/package.json")), join(cwd, "node_modules/preact"));
+  await writeFile(join(cwd, "package.json"), '{"dependencies":{"preact":"*"}}');
+  await writeFile(
+    join(cwd, "Badge.tsx"),
+    "export function Badge() { return <span>from-my-project</span> }",
+  );
+  return cwd;
 }
 
 describe("diatomic mcp", () => {
@@ -99,6 +132,80 @@ describe("diatomic mcp", () => {
       await client.close();
     }
   }, 20_000);
+});
+
+describe("component_show", () => {
+  const show = { name: "component_show", arguments: { component: "Badge" } };
+  type Content = { type: string; text?: string; data?: string }[];
+
+  it("gives clients with views the live component, and the model only a summary", async () => {
+    const client = await connect(["-C", await preactProject(), "--no-preview"], { views: true });
+    try {
+      const { tools } = await client.listTools();
+      const uri = "ui://diatomic/live-component.html";
+      expect(tools.find((t) => t.name === "component_show")?._meta).toMatchObject({
+        ui: { resourceUri: uri },
+      });
+      expect(tools.find((t) => t.name === "component_frame")?._meta).toEqual({
+        ui: { visibility: ["app"] },
+      });
+      const view = await client.readResource({ uri });
+      expect(view.contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app" });
+
+      const result = await client.callTool(show);
+      expect(result.isError).toBe(false);
+      const meta = result._meta as { "diatomic/frame": { html: string } };
+      const { html } = meta["diatomic/frame"];
+      expect(html).toContain("from-my-project");
+      const forModel = JSON.stringify([result.content, result.structuredContent]);
+      expect(forModel).not.toContain("from-my-project");
+      expect(forModel.length).toBeLessThan(2000);
+
+      // What the view calls when its client drops _meta, or reopens an old chat.
+      const { request } = result.structuredContent as { request: Record<string, unknown> };
+      for (const args of [request, { ...request, id: "gone" }]) {
+        const again = await client.callTool({ name: "component_frame", arguments: args });
+        expect((again.structuredContent as { html: string }).html).toBe(html);
+      }
+    } finally {
+      await client.close();
+    }
+  }, 20_000);
+
+  it("says what a picture needs when there's no browser for one", async () => {
+    const client = await connect(["-C", await preactProject(), "--no-preview"], {
+      env: { DIATOMIC_CHROME: "/nowhere" },
+    });
+    try {
+      const result = await client.callTool(show);
+      expect(result.isError).toBe(false);
+      expect(JSON.stringify(result.content)).toMatch(/needs Chrome/);
+      expect(result._meta).toBeUndefined();
+      const spec = { name: "Go", kind: "button", label: "Go" };
+      const rendered = await client.callTool({ name: "component_render", arguments: { spec } });
+      expect(rendered.structuredContent).toBeUndefined();
+      expect((rendered.content as Content)[0]?.text).toContain("allInstances");
+    } finally {
+      await client.close();
+    }
+  }, 20_000);
+
+  it.skipIf(!findChrome())(
+    "gives clients without views a picture",
+    async () => {
+      const client = await connect(["-C", await preactProject(), "--no-preview"]);
+      try {
+        const { content } = (await client.callTool(show)) as { content: Content };
+        const image = content.find((c) => c.type === "image");
+        expect(image, JSON.stringify(content)).toBeDefined();
+        // A PNG's first bytes.
+        expect(image?.data?.startsWith("iVBORw0KGgo")).toBe(true);
+      } finally {
+        await client.close();
+      }
+    },
+    30_000,
+  );
 });
 
 describe("diatomic mcp --http", () => {

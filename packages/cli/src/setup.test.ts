@@ -47,6 +47,9 @@ describe("diatomic setup", () => {
     const root = await project({
       ".gemini/settings.json": JSON.stringify({ ui: { theme: "x" }, mcpServers: { other: {} } }),
     });
+    await setupAgent(root, "antigravity");
+    const antigravity = JSON.parse(await readFile(join(root, ".agents/mcp_config.json"), "utf8"));
+    expect(antigravity.mcpServers.diatomic.args).toEqual(["-y", "@diatomic-app/cli", "mcp"]);
     await setupAgent(root, "gemini");
     const gemini = JSON.parse(await readFile(join(root, ".gemini/settings.json"), "utf8"));
     expect(gemini.ui.theme).toBe("x");
@@ -83,7 +86,7 @@ describe("diatomic setup", () => {
     ).toMatch(/name: diatomic-brand-guidelines/);
     const checks = await runChecks(root, { port: 0, host: "127.0.0.1" });
     expect(checks.map((c) => c.text)).toContain(
-      "Set up for Claude Code, Codex, OpenCode, Gemini CLI, Pi",
+      "Set up for Claude Code, Codex, OpenCode, Gemini CLI, Antigravity, Pi",
     );
   });
 

@@ -1,7 +1,7 @@
 <h1>MCP setup</h1>
 <p class="lede">
   <code>diatomic mcp</code> serves Diatomic's design tools over the Model Context Protocol, so Claude
-  Code, Codex, OpenCode, Gemini CLI, Pi and other MCP clients can design with them. It needs no Anthropic key: the client
+  Code, Codex, OpenCode, Gemini CLI, Antigravity, Pi and other MCP clients can design with them. It needs no Anthropic key: the client
   brings its own model.
 </p>
 
@@ -16,6 +16,7 @@ npx @diatomic-app/cli setup gemini   # or name one</code></pre>
     <tr><td>Codex</td><td><code>codex</code></td><td><code>.codex/config.toml</code></td><td><code>.agents/skills/</code></td></tr>
     <tr><td>OpenCode</td><td><code>opencode</code></td><td><code>opencode.json</code></td><td><code>.agents/skills/</code></td></tr>
     <tr><td>Gemini CLI</td><td><code>gemini</code></td><td><code>.gemini/settings.json</code></td><td><code>.agents/skills/</code></td></tr>
+    <tr><td>Antigravity (CLI and IDE)</td><td><code>antigravity</code></td><td><code>.agents/mcp_config.json</code></td><td><code>.agents/skills/</code></td></tr>
     <tr><td>Pi</td><td><code>pi</code></td><td><code>.pi/mcp.json</code></td><td><code>.agents/skills/</code></td></tr>
   </tbody>
 </table>
@@ -55,6 +56,7 @@ pi mcp list</code></pre>
     }
   }
 }</code></pre>
+<p>The Antigravity app starts servers from that file for every project, so end <code>args</code> with <code>"-C", "/path/to/your/project"</code>.</p>
 <p>Antigravity also picks up the project skills written by <code>diatomic setup</code> in <code>.agents/skills/</code>.</p>
 
 <h2>What the client gets</h2>
@@ -64,8 +66,8 @@ pi mcp list</code></pre>
   <code>project_context</code>, <code>project_import</code>, <code>component_list</code>,
   <code>component_save</code>, <code>component_data</code>, <code>component_examples_save</code>,
   <code>comments_list</code>, <code>comment_reply</code>, <code>theme_set</code>,
-  <code>brand_get</code>, <code>brand_study</code>, <code>brand_infer</code> and
-  <code>brand_write</code>. They work on the <code>diatomic/</code> folder of the directory the server
+  <code>brand_get</code>, <code>brand_study</code>, <code>brand_infer</code>,
+  <code>brand_write</code> and <code>component_show</code>. They work on the <code>diatomic/</code> folder of the directory the server
   starts in, and open the <a href="/preview">live preview</a> when something is saved. See
   <a href="/tools">Tools</a> for what each one does.
 </p>
@@ -76,6 +78,38 @@ pi mcp list</code></pre>
 </p>
 
 <h2>Previews in the chat</h2>
+<p>
+  Ask your agent to show a component, such as "show me the Button", and it calls
+  <code>component_show</code>. It renders the component from your project's source, with your
+  styles, inside the chat: no browser preview needed. What you see depends on the client:
+</p>
+<table>
+  <thead><tr><th>Client</th><th>What you see</th></tr></thead>
+  <tbody>
+    <tr><td>Antigravity app (2.34 or newer), the Claude desktop app, and other clients with MCP Apps</td><td>The live component. Click it, open its dialogs, switch light and dark, and see pages at desktop, tablet and mobile size.</td></tr>
+    <tr><td>Clients without MCP Apps, such as Claude Code in a terminal, the Antigravity CLI and the Antigravity IDE</td><td>The agent gets a picture and can describe it. Whether you see the picture too is up to the client: a terminal shows text. Taking it needs Chrome, Edge, Brave or Chromium on your computer (set <code>DIATOMIC_CHROME</code> to use another path).</td></tr>
+  </tbody>
+</table>
+<p>
+  Dialogs, selects, tabs and other parts that need composing show nothing on their own, so the
+  agent passes a small usage example with them. The component runs in a sandbox with no network
+  access: remote images and fonts, and files served from <code>public/</code>, don't load there.
+  The <a href="/preview">live preview</a> shows those.
+</p>
+<h3>If nothing shows in the Claude desktop app</h3>
+<p>
+  Older versions of its Code tab only show views from servers listed in
+  <code>claude_desktop_config.json</code>, not from a project's <code>.mcp.json</code>. Update the
+  app, or add Diatomic there (Settings, Developer, Edit Config) with your project's folder:
+</p>
+<pre><code>{
+  "mcpServers": {
+    "diatomic": {
+      "command": "npx",
+      "args": ["-y", "@diatomic-app/cli", "mcp", "-C", "/path/to/your/project"]
+    }
+  }
+}</code></pre>
 <p>
   In clients that support <a href="https://modelcontextprotocol.io/docs/extensions/apps">MCP Apps</a>,
   such as Claude and ChatGPT, <code>component_render</code> shows the component in the chat: every

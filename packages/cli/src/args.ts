@@ -26,7 +26,7 @@ export interface CliOptions {
   prompt?: string;
   /** diatomic preview <file or name>: the frame to show first. */
   focus?: string;
-  /** diatomic setup <agent>: claude, codex, opencode, gemini, pi or all. */
+  /** diatomic setup <agent>: claude, codex, opencode, gemini, antigravity, pi or all. */
   agent?: string;
   /** Model provider: anthropic (claude), openrouter, openai, gemini, or custom. */
   provider?: ProviderId;
