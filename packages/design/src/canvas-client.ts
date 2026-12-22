@@ -40,6 +40,38 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     sessionStorage.setItem("dt-view", JSON.stringify(view));
   }
 
+  // ---- Opening screen ------------------------------------------------------------------------
+  // The page starts with its mark over the canvas and the frames hidden. They appear together,
+  // already placed and at their real size, once every open frame has rendered. A slow or stuck
+  // one holds the rest up for a moment at most, and never keeps the canvas closed.
+  const OPEN_REST_MS = 1000, OPEN_MAX_MS = 10000;
+  let opening = true;
+  let openingTimer = 0;
+  let openingBy = 0;
+  function waitToOpen(ms) {
+    const by = Date.now() + ms;
+    if (openingBy && openingBy <= by) return;
+    openingBy = by;
+    clearTimeout(openingTimer);
+    openingTimer = setTimeout(reveal, ms);
+  }
+  // Called whenever the open frames have been laid out.
+  function checkOpening() {
+    // Frames don't load behind the Brand page, so the wait starts on the canvas.
+    if (!opening || document.body.dataset.view === "brand") return;
+    const live = frames().filter((f) => f.querySelector("iframe.live-frame"));
+    const ready = live.filter((f) => liveSized.has(f.dataset.slug));
+    if (ready.length === live.length) reveal();
+    else waitToOpen(ready.length ? OPEN_REST_MS : OPEN_MAX_MS);
+  }
+  function reveal() {
+    if (!opening) return;
+    opening = false;
+    clearTimeout(openingTimer);
+    canvas.classList.remove("opening");
+    world.inert = false;
+  }
+
   // ---- Open frames ---------------------------------------------------------------------------
   // The canvas shows the project's components and pages you're working on, not all of them: by
   // default the most recently changed one. Opening one from the sidebar, or the agent editing
@@ -59,6 +91,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         f.dataset.mode = frameMode(f.dataset.slug);
         f.dataset.device = frameDevice(f.dataset.slug);
       }
+      const waiting = shown && f.querySelector("template[data-live]");
+      if (waiting) waiting.replaceWith(waiting.content);
       const iframe = f.querySelector("iframe.live-frame");
       if (shown && iframe && !iframe.getAttribute("src") && iframe.dataset.src) {
         if (!iframe.dataset.modeBound) {
@@ -1111,8 +1145,15 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (f) { openFrames([f.dataset.slug]); select(f.dataset.slug, true); }
       history.replaceState(null, "", location.pathname);
     }
+    checkOpening();
   }
 
+  // The newest iframe of a frame's live component, whether or not it has been opened yet.
+  function liveFrameOf(f) {
+    const waiting = f.querySelector("template[data-live]");
+    const root = waiting ? waiting.content : f;
+    return root.querySelector("iframe.incoming") || root.querySelector("iframe.live-frame");
+  }
   // Frames of the project's own components keep their iframe when its address is unchanged, so
   // a reload for a comment or a drag doesn't re-render every component.
   function swapFrames(next) {
@@ -1124,7 +1165,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const sizes = new Map();
     for (const nf of Array.from(next.children)) {
       const cur = old.get(nf.dataset.slug);
-      const a = cur && (cur.querySelector("iframe.incoming") || cur.querySelector("iframe.live-frame")), b = nf.querySelector("iframe");
+      const a = cur && liveFrameOf(cur), b = liveFrameOf(nf);
       if (a && b && a.dataset.src === b.dataset.src) {
         // Same component build: update the title and pins around the frame, keep the frame.
         refreshTitle(cur, nf);
@@ -1189,7 +1230,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let pendingRefitSlug = "";
   let replaceTimer = 0;
   let keepSlug = "";
-  const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Nothing eases into place behind the opening screen either.
+  const calm = () => opening || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The motion tokens in gallery.ts, for what's animated from here: --m-frame, --m-view, --ease.
   const FRAME_MS = 200, VIEW_MS = 240;
   const EASE = "cubic-bezier(0.2, 0, 0, 1)";
@@ -1354,6 +1396,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
           if (target && selected === target.dataset.slug) fit([target], 1, true);
         } else if (keepSlug) keepInView(keepSlug);
         keepSlug = "";
+        checkOpening();
       });
     }, 60);
   }
@@ -1562,6 +1605,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       place();
       if (autoFit) fit(frames());
       else apply();
+      checkOpening();
     }
   }
 

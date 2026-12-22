@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exportComponentCss, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
+import type { LiveBuild, LiveComponent } from "./live/build.js";
 import { startPreview } from "./preview.js";
 import { normalizeSpec } from "./spec.js";
 import { tokensFor } from "./theme.js";
@@ -83,6 +84,27 @@ describe("canvas page", () => {
     expect(html).toContain('<span class="proj-name">&#60;acme&#62;</span>');
     expect(html).toContain('<span class="proj-branch">feat/x</span>');
     expect(renderGallery(ws)).not.toContain('class="proj-name"');
+  });
+
+  it("opens on the opening screen, with the project's frames closed and their iframes not created", async () => {
+    const ws = await loadWorkspace(await workspace());
+    const card: LiveComponent = {
+      slug: "card",
+      name: "Card",
+      file: "src/card.tsx",
+      props: {},
+      parts: [],
+      framework: "react",
+    };
+    const html = renderGallery(ws, {
+      projectName: "<acme>",
+      project: { components: [card], styles: [], version: 1 } as unknown as LiveBuild,
+      frameOrigin: "http://127.0.0.1:4801",
+    });
+    expect(html).toContain('<main class="canvas opening"');
+    expect(html).toContain("<span>Opening &#60;acme&#62;</span>");
+    expect(html).toContain('<div class="frame app" hidden data-slug="card"');
+    expect(html).toContain('<template data-live><iframe class="live-frame"');
   });
 
   it("renders agent connection status in the ask box and accepts valid script syntax", async () => {

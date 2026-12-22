@@ -136,7 +136,7 @@ describe("live rendering", () => {
     try {
       const page = await fetch("/");
       // The starter specs already use "button", so the project's Button gets its own slug.
-      expect(page.body).toContain('class="frame app" data-slug="button-app"');
+      expect(page.body).toContain('class="frame app" hidden data-slug="button-app"');
       expect(page.body).toContain('sandbox="allow-scripts allow-same-origin"');
       expect(page.body).toContain('data-kind="page"');
       const src = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\/button-app\?v=\w+"/.exec(

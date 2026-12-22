@@ -150,11 +150,15 @@ function liveFrame(
     .join("");
   const error =
     c.error ?? (frames.origin ? undefined : (frames.error ?? "The live preview isn't running."));
-  // The frame's own origin (another port) keeps it apart from this page and its write API.
+  // The frame's own origin (another port) keeps it apart from this page and its write API. It
+  // waits in a template until the frame is opened: even an empty iframe costs the browser a
+  // document, and a thousand of them hold the page up for seconds.
   const body = error
     ? `<pre class="err">${escapeHtml(error)}</pre>`
-    : `<iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe><ol class="findings" data-live-findings></ol>`;
-  return `<div class="frame app" data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
+    : `<template data-live><iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe></template><ol class="findings" data-live-findings></ol>`;
+  // Hidden until the canvas script opens it: a project can have a thousand of these, and before
+  // the script places them they would all pile up in the canvas's corner.
+  return `<div class="frame app" hidden data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${shell ? '<span class="tag">In layout</span>' : ""}<b class="count" data-live-count hidden></b><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
 /** Compact summary in the default right sidemenu; full colour, font and brand controls live on the Brand page. */
@@ -423,6 +427,15 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 /* While commenting, a cover over each live frame takes the click, which the frame would keep. */
 .canvas.commenting .frame.app .frame-body::after{content:"";position:absolute;inset:0;z-index:1}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
+/* The opening screen: the mark, until the first frames are placed and rendered. It waits a moment
+   before showing, so a canvas that's ready at once doesn't flash it. */
+.canvas .world{transition:opacity var(--m-frame) var(--ease)}.canvas.opening .world{opacity:0}
+.opening-screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:var(--mute);background:var(--canvas);pointer-events:none;opacity:0;visibility:hidden;transition:opacity var(--m-frame) var(--ease),visibility 0s var(--m-frame)}
+.canvas.opening .opening-screen{opacity:1;visibility:visible;animation:dt-opening .2s ease .15s backwards}
+.opening-mark{display:flex;gap:6px}.opening-mark i{width:28px;height:28px;border-radius:5px;background:#2bd67b}.opening-mark i+i{background:#9b6bff}
+.canvas.opening .opening-mark i{animation:dt-bond 1.4s ease-in-out infinite}.canvas.opening .opening-mark i+i{animation-name:dt-bond-right}
+@keyframes dt-opening{from{opacity:0}}@keyframes dt-bond{50%{transform:translateX(-5px)}}@keyframes dt-bond-right{50%{transform:translateX(5px)}}
+@media (prefers-reduced-motion:reduce){.canvas.opening :is(.opening-screen,.opening-mark i){animation:none}}
 .frame{position:absolute;font-family:${t.theme.fontFamily}}
 .frame-title{position:absolute;bottom:100%;left:0;max-width:calc(100% / var(--inv,1));transform:scale(var(--inv,1));transform-origin:0 100%;display:flex;gap:8px;align-items:center;padding:0 0 12px;font:500 13px/16px var(--sans);color:var(--mute);white-space:nowrap;cursor:move;user-select:none}
 .frame-title .fname{overflow:hidden;text-overflow:ellipsis;min-width:4ch;flex:none;max-width:60%}.frame-title .path{font:400 12px/16px var(--mono);color:var(--mute2);overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -546,7 +559,7 @@ ${componentCss}
 <header class="bar"><button class="icon-btn" data-canvas-only data-action="toggle-side" aria-pressed="true" aria-label="Frames panel" title="Frames panel ([)">${ICON_LEFT_PANEL}</button><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i></span>Diatomic</span>${projectLabel}<div class="seg" role="group" aria-label="Workspace view"><button type="button" data-view="canvas" aria-pressed="${initialView === "canvas" ? "true" : "false"}">Canvas</button><button type="button" data-view="brand" aria-pressed="${initialView === "brand" ? "true" : "false"}">Brand</button></div><span id="agent" class="agent-pill" role="status" hidden><i></i><span>Agent editing</span></span><span class="sep"></span>
 <div class="actions"><div class="zoom" data-canvas-only><button data-action="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button id="zoom-level" data-action="zoom-100" title="Zoom to 100% (⇧0)">100%</button><button data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button></div><button class="icon-btn ui-theme" data-action="ui-theme" aria-pressed="false" aria-label="Dark interface" title="Dark interface"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg></button><button class="text-btn" data-canvas-only data-action="comment" aria-pressed="false" title="Comment (C)">Comment</button><button class="dark-btn" data-action="export-menu" aria-haspopup="menu">Export</button><button class="icon-btn" data-canvas-only data-action="toggle-inspector" aria-pressed="true" aria-label="Audit panel" title="Audit panel (])">${ICON_RIGHT_PANEL}</button></div></header>
 <aside class="side" id="side" aria-label="Frames">${side}</aside>
-<main class="canvas" id="canvas" aria-label="Canvas"><div class="world" id="world">${appFrames}${frames}</div>
+<main class="canvas opening" id="canvas" aria-label="Canvas"><div class="opening-screen" id="opening" role="status"><span class="opening-mark" aria-hidden="true"><i></i><i></i></span><span>${options.projectName ? `Opening ${escapeHtml(options.projectName)}` : "Opening the canvas"}</span></div><div class="world" id="world" inert>${appFrames}${frames}</div>
 <div class="hint-pill" id="panels-hint" role="status" hidden>Panels hidden · <kbd>[</kbd> frames · <kbd>]</kbd> audit · double-click a frame to audit it</div>
 <div class="stepper" id="stepper"><button data-action="prev" aria-label="Previous frame" title="Previous frame (←)">${ICON_PREV}</button><span id="step-pos" aria-live="polite"></span><button data-action="next" aria-label="Next frame" title="Next frame (→)">${ICON_NEXT}</button><i aria-hidden="true"></i><button id="open-toggle" data-action="show-all">All frames</button></div>
 <div class="pop" id="composer" hidden><textarea aria-label="Comment" placeholder="Add a comment"></textarea><div class="row"><button class="btn" data-action="cancel-comment">Cancel</button><button class="btn primary" data-action="post-comment">Comment</button></div></div>
