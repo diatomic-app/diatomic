@@ -10,6 +10,14 @@
   words.
 -->
 
+## 0.13.1 · 2026-12-22
+
+Fixes for the preview, from using it on a real project.
+
+- New components open on the canvas by themselves, and frames say "Updated" when a stylesheet or component they use changes.
+- The agent's replies in the chat show bold, lists, code, tables and links properly. The chat is also taller and opens at the newest message.
+- The agent no longer talks about a preview "above" when there isn't one.
+
 ## 0.13.0 · 2026-12-22
 
 Your project's own components now show up right in the chat, and the preview can work with the coding agent you already use.

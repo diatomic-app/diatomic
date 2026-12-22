@@ -1,5 +1,16 @@
 # @diatomic-app/cli
 
+## 0.13.1
+
+### Patch Changes
+
+- fe4857b: Format the agent's replies in the preview chat: bold, lists, quotes, code, tables and links no longer show as raw Markdown. The chat is taller, opens at the newest message and stays put when you scroll up.
+- 4cc82ee: A component created while the preview is open now opens on the canvas by itself, and frames say "Updated" when a stylesheet or component they use changes. An agent in the preview's chat or a terminal no longer says a live preview is shown above when there isn't one.
+- Updated dependencies [fe4857b]
+- Updated dependencies [4cc82ee]
+  - @diatomic-app/design@0.13.1
+  - @diatomic-app/agent@0.13.1
+
 ## 0.13.0
 
 ### Minor Changes

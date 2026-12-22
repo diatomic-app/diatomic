@@ -4,9 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-22
+
 ### Fixed
 
 - The agent's replies in the preview chat are formatted: bold, lists, quotes, code, tables and links no longer show as raw Markdown. The chat is taller, opens at the newest message, and stays put when you scroll up to read.
+- A component created while the preview is open now opens on the canvas by itself, and frames say "Updated" when a stylesheet or component they use changes.
+- The agent no longer says a live preview is shown "above" when there isn't one.
 
 ## [0.13.0] - 2026-12-22
 
