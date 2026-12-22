@@ -20,6 +20,8 @@ tool result, because it doesn't open by itself.
    the docs that set rules, and any saved brand guidelines (`diatomic/brand.md`), and reuse the
    project's components and tokens.
 2. Edit the component's source file. Its frame in the preview opens and updates by itself.
+   To show it in the chat, call `component_show` with its name or file, and again after a
+   change. For one that needs composing (a dialog, select or tabs), pass `usage`.
 3. If a frame says a component needs a provider (theme, router, data client), write
    `diatomic/preview.tsx`: a default-export component that wraps `children` in the providers the
    app's entry sets up, with an in-memory router and sample data instead of network calls.
