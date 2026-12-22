@@ -92,6 +92,8 @@ export function liveComponents(
               c.name.toLowerCase() === basename(dirname(file)).replace(/[-_]/g, "").toLowerCase(),
           )
         : undefined) ??
+      // resizable.tsx exports ResizablePanelGroup, ResizablePanel and ResizableHandle.
+      found.find((c) => /(PanelGroup|Root)$/.test(c.name)) ??
       found[0];
     if (!primary) continue;
     let slug = slugify(primary.name);
