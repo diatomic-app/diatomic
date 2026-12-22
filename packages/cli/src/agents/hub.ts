@@ -110,7 +110,6 @@ export function createAgentHub(options: HubOptions) {
   const save = () => options.save?.({ ...(active ? { agent: active.id } : {}), mode, choices });
 
   const ask = (
-    agent: HubAgent,
     question: Question,
     signal: AbortSignal,
     withdrawn?: AbortSignal,
@@ -185,7 +184,7 @@ export function createAgentHub(options: HubOptions) {
         mode === "ask" ? `${input.prompt}\n\n${ASK_NOTE}` : input.prompt,
         { ...choices[agent.id], mode },
         {
-          ask: (question, withdrawn) => ask(agent, question, signal, withdrawn),
+          ask: (question, withdrawn) => ask(question, signal, withdrawn),
           text(delta) {
             // Text that starts with blank lines isn't a message yet.
             if (!messageId && !delta.trim()) return;
