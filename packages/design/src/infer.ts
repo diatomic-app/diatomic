@@ -691,7 +691,7 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
 }
 
 /** A short, readable summary of a scan, for terminals and tool results. */
-export function describeScan(scan: ProjectScan): string {
+export function describeScan(scan: ProjectScan, list = { components: true }): string {
   const lines: string[] = [];
   const kinds = new Map<string, number>();
   for (const t of scan.tokens) kinds.set(t.kind, (kinds.get(t.kind) ?? 0) + 1);
@@ -709,6 +709,7 @@ export function describeScan(scan: ProjectScan): string {
   }
   if (scan.frameworks.length > 0)
     lines.push(`Frameworks: ${scan.frameworks.map((f) => ADAPTERS[f].label).join(", ")}.`);
+  if (!list.components) return lines.join("\n");
   const react = scan.components.filter((c) => ADAPTERS[c.framework].live);
   const other = scan.components.filter((c) => !ADAPTERS[c.framework].live);
   if (react.length > 0) {

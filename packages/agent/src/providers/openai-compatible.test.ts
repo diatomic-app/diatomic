@@ -83,7 +83,7 @@ describe("OpenAICompatibleProvider", () => {
         'data: {"choices":[{"delta":{"content":"lo"}}]}\n',
         'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tc_1","function":{"name":"read","arguments":"{\\"path\\":"}}]}}]}\n',
         'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"a.ts\\"}"}}]},"finish_reason":"tool_calls"}]}\n',
-        'data: {"usage":{"prompt_tokens":42,"completion_tokens":18,"prompt_tokens_details":{"cached_tokens":10}}}\n',
+        'data: {"usage":{"prompt_tokens":42,"completion_tokens":18,"prompt_tokens_details":{"cached_tokens":10,"cache_write_tokens":5}}}\n',
         "data: [DONE]\n\n",
       ]);
     };
@@ -121,6 +121,8 @@ describe("OpenAICompatibleProvider", () => {
     expect(seenHeaders["X-Title"]).toBe("Diatomic");
     expect(seenBody.model).toBe("anthropic/claude-sonnet-4.5");
     expect(seenBody.stream).toBe(true);
+    // Claude caches only when asked.
+    expect(seenBody.cache_control).toEqual({ type: "ephemeral" });
 
     expect(events).toEqual([
       { type: "thinking_delta", delta: "Thinking... " },
@@ -133,7 +135,7 @@ describe("OpenAICompatibleProvider", () => {
       provider: "openrouter",
       model: "anthropic/claude-sonnet-4.5",
       stopReason: "toolUse",
-      usage: { inputTokens: 42, outputTokens: 18, cacheReadTokens: 10, cacheWriteTokens: 0 },
+      usage: { inputTokens: 27, outputTokens: 18, cacheReadTokens: 10, cacheWriteTokens: 5 },
       content: [
         { type: "thinking", thinking: "Thinking... " },
         { type: "text", text: "Hello" },

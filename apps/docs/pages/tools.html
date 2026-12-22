@@ -10,9 +10,9 @@
   <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
   <tbody>
     <tr><td><code>design_scale</code></td><td>Generates spacing and type scales from the rule engine, so UI code uses them instead of invented pixel sizes.</td></tr>
-    <tr><td><code>component_render</code></td><td>Renders a component spec in every variant and state with the theme. Returns the component's CSS, HTML for its instances and any accessibility findings. Claude, ChatGPT and other clients with MCP Apps also show it as a picture in the chat.</td></tr>
+    <tr><td><code>component_render</code></td><td>Renders a component spec in every variant and state with the theme. Returns any accessibility findings and the HTML of one size. Claude, ChatGPT and other clients with MCP Apps also show it as a picture in the chat.</td></tr>
     <tr><td><code>component_check</code></td><td>Checks a component for accessibility problems in every variant and state: text and UI contrast, focus visibility, target size and accessible names (WCAG 2.2).</td></tr>
-    <tr><td><code>design_export</code></td><td>Exports the design tokens as DTCG JSON (<code>tokens.json</code>) and CSS custom properties (<code>tokens.css</code>), plus CSS for every saved component, or for the one in <code>spec</code> or <code>name</code>. With <code>react: true</code>, each component comes as typed React (<code>react/&lt;name&gt;.tsx</code>) with its stylesheet instead. Import <code>tokens.css</code> once in your app, and export again after changing the theme.</td></tr>
+    <tr><td><code>design_export</code></td><td>Exports the design tokens as DTCG JSON (<code>tokens.json</code>) and CSS custom properties (<code>tokens.css</code>), plus CSS for every saved component, or for the one in <code>spec</code> or <code>name</code>. With <code>react: true</code>, each component comes as typed React (<code>react/&lt;name&gt;.tsx</code>) with its stylesheet instead. With <code>save: true</code>, it writes the files to <code>diatomic/export/</code> and returns only their paths, so the agent doesn't have to type them out. Import <code>tokens.css</code> once in your app, and export again after changing the theme.</td></tr>
   </tbody>
 </table>
 
@@ -21,7 +21,7 @@
 <table>
   <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td><code>project_scan</code></td><td>Scans the source for the existing design system: tokens and components with their variant props. Read-only.</td></tr>
+    <tr><td><code>project_scan</code></td><td>Scans the source for the existing design system: tokens and components with their variant props. <code>search</code> narrows it to the components you name. Read-only.</td></tr>
     <tr><td><code>project_context</code></td><td>Lists the project's pages and docs with a title and the start of each, so the agent reads the closest ones first. Read-only.</td></tr>
     <tr><td><code>project_import</code></td><td>Saves the project's tokens as the <code>diatomic/</code> workspace theme.</td></tr>
     <tr><td><code>component_show</code></td><td>Shows one of your project's own components or pages in the chat, from its source: live in clients with MCP Apps, else as a picture for the agent. Over MCP only. See <a href="/mcp">MCP server</a>. Read-only.</td></tr>

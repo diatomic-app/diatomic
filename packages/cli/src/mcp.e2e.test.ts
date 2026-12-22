@@ -60,6 +60,9 @@ async function connect(
   return client;
 }
 
+const parsed = (result: unknown) =>
+  JSON.parse((result as { content: { text: string }[] }).content[0]?.text ?? "");
+
 /** A project with one real component, in Preact: small, and a dev dependency already. */
 async function preactProject(): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), "diatomic-mcp-"));
@@ -95,7 +98,9 @@ describe("diatomic mcp", () => {
         arguments: { spacingBase: 4, typeBase: 16, typeRatio: 1.25 },
       });
       expect(result.isError).toBe(false);
-      expect(result.structuredContent).toMatchObject({
+      // Claude Code would give its model structured data instead of the text, so there is none.
+      expect(result.structuredContent).toBeUndefined();
+      expect(parsed(result)).toMatchObject({
         spacing: [0, 4, 8, 12, 16, 24, 32, 48, 64],
       });
 
@@ -149,14 +154,17 @@ describe("component_show", () => {
       expect(tools.find((t) => t.name === "component_frame")?._meta).toEqual({
         ui: { visibility: ["app"] },
       });
-      const view = await client.readResource({ uri });
-      expect(view.contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app" });
+      const page = await client.readResource({ uri });
+      expect(page.contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app" });
 
       const result = await client.callTool(show);
       expect(result.isError).toBe(false);
       const meta = result._meta as { "diatomic/frame": { html: string } };
       const { html } = meta["diatomic/frame"];
       expect(html).toContain("from-my-project");
+      expect(result.structuredContent).toMatchObject({
+        note: expect.stringContaining("shown to the user in the chat"),
+      });
       const forModel = JSON.stringify([result.content, result.structuredContent]);
       expect(forModel).not.toContain("from-my-project");
       expect(forModel.length).toBeLessThan(2000);
@@ -167,6 +175,16 @@ describe("component_show", () => {
         const again = await client.callTool({ name: "component_frame", arguments: args });
         expect((again.structuredContent as { html: string }).html).toBe(html);
       }
+
+      // component_render: every instance for the view, a summary for the model.
+      const spec = { name: "Go", kind: "button", label: "Go" };
+      const rendered = await client.callTool({ name: "component_render", arguments: { spec } });
+      const view = rendered._meta?.["diatomic/view"] as { instances: unknown[]; css: string };
+      expect(view.instances).toHaveLength(60);
+      expect(view.css).toBeTruthy();
+      expect(JSON.stringify([rendered.content, rendered.structuredContent]).length).toBeLessThan(
+        8000,
+      );
     } finally {
       await client.close();
     }
@@ -184,7 +202,8 @@ describe("component_show", () => {
       const spec = { name: "Go", kind: "button", label: "Go" };
       const rendered = await client.callTool({ name: "component_render", arguments: { spec } });
       expect(rendered.structuredContent).toBeUndefined();
-      expect((rendered.content as Content)[0]?.text).toContain("allInstances");
+      expect(rendered._meta).toBeUndefined();
+      expect(parsed(rendered)).toMatchObject({ findings: [], rendered: { total: 60 } });
     } finally {
       await client.close();
     }
@@ -294,7 +313,7 @@ describe("diatomic mcp --http", () => {
         name: "design_scale",
         arguments: { spacingBase: 8, typeBase: 16, typeRatio: 1.5 },
       });
-      expect(result.structuredContent).toMatchObject({
+      expect(parsed(result)).toMatchObject({
         spacing: [0, 8, 16, 24, 32, 48, 64, 96, 128],
       });
       await client.close();

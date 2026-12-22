@@ -1,4 +1,5 @@
-import { dirname, isAbsolute, join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import {
   addComment,
   BRAND_CATEGORIES,
@@ -64,7 +65,7 @@ const WRITES = {
 };
 
 function json(value: unknown, extra = ""): ToolResult {
-  return { ...text(`${JSON.stringify(value, null, 2)}${extra}`), details: value };
+  return { ...text(`${JSON.stringify(value)}${extra}`), details: value };
 }
 
 const previewLine = (options: DesignToolOptions, slug?: string) => {
@@ -102,6 +103,18 @@ async function savedSpec(options: DesignToolOptions, name: string) {
   return found.spec;
 }
 
+/** Write exported files under diatomic/export/. Returns their paths, relative to the project. */
+async function saveExport(root: string, project: string, files: Record<string, string>) {
+  const saved: string[] = [];
+  for (const [file, body] of Object.entries(files)) {
+    const path = join(root, "export", file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, `${body.trimEnd()}\n`);
+    saved.push(relative(project, path));
+  }
+  return saved;
+}
+
 export function createComponentTools(options: DesignToolOptions = {}): AgentTool[] {
   const tools: AgentTool<never>[] = createSpecTools({
     theme: (inline) => themeFor(options, inline),
@@ -113,6 +126,12 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
           savedSpecs: async () =>
             (await loadWorkspace(options.workspace as string)).components.flatMap((c) =>
               c.spec ? [c.spec] : [],
+            ),
+          saveExport: (files) =>
+            saveExport(
+              options.workspace as string,
+              options.projectRoot ?? dirname(options.workspace as string),
+              files,
             ),
         }
       : {}),
@@ -126,11 +145,25 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         name: "project_scan",
         label: "Scan project",
         description:
-          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte, Solid, Preact) with their variant props. Returns the frameworks it found, the theme it infers and the components the live preview renders from source. Reads files only; changes nothing.",
+          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte, Solid, Preact) with their variant props. Returns the frameworks it found, the theme it infers and the components the live preview renders from source. Lists up to 60 components: pass search for one you know the name of, or for the rest. Reads files only; changes nothing.",
         annotations: READ_ONLY,
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-        async execute() {
+        parameters: {
+          type: "object",
+          properties: {
+            search: {
+              type: "string",
+              description: "Only components whose name or file contains this",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { search?: string }) {
           const scan = await scanProject(project);
+          const wanted = args.search?.trim().toLowerCase();
+          if (wanted)
+            scan.components = scan.components.filter((c) =>
+              `${c.name} ${c.file}`.toLowerCase().includes(wanted),
+            );
           return {
             ...text(describeScan(scan)),
             details: {
@@ -165,7 +198,8 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
           const result = await importProject(project, root);
           await options.onWorkspaceChange?.();
           const lines = [
-            describeScan(result.scan),
+            // project_scan lists the components: this is about the theme.
+            describeScan(result.scan, { components: false }),
             "",
             `Saved the theme.${result.removed.length ? ` Removed stand-ins from an older import: ${result.removed.join(", ")}.` : ""}`,
           ];

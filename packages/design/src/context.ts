@@ -88,6 +88,8 @@ export function pageOf(file: string): ProjectPage | undefined {
 const DOC_NAME =
   /^(readme|contributing|design|style-?guide|brand|agents|claude|guidelines|architecture)(\.[\w-]+)?\.(md|mdx|txt)$/i;
 const MAX_DOC_FILES = 60;
+/** The docs described with their first lines. They come top level first; the rest get a title. */
+const EXCERPTS = 20;
 
 function isDoc(file: string): boolean {
   if (
@@ -171,8 +173,10 @@ export function describeContext(context: ProjectContext): string {
     );
   if (context.docs.length) {
     lines.push("", `Docs (${context.docs.length}):`);
-    for (const d of context.docs)
-      lines.push(`  ${d.file}: ${d.title}${d.excerpt ? ` | ${d.excerpt}` : ""}`);
+    for (const [i, d] of context.docs.entries()) {
+      const start = i < EXCERPTS ? d.excerpt.slice(0, 160) : "";
+      lines.push(`  ${d.file}: ${d.title}${start ? ` | ${start}` : ""}`);
+    }
   } else lines.push("", "Docs: none found.");
   return lines.join("\n");
 }

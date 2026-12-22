@@ -58,6 +58,15 @@ describe("file tools", () => {
   });
 });
 
+describe("read tool", () => {
+  it("returns a big file in pages of about 50 kB", async () => {
+    await writeFile(join(cwd, "big.txt"), Array(300).fill("x".repeat(1000)).join("\n"));
+    const page = out(await createReadTool({ cwd }).execute("1", { path: "big.txt" }, undefined));
+    expect(page.length).toBeLessThan(51_000);
+    expect(page).toContain("showing lines 1-49 of 300");
+  });
+});
+
 describe("bash tool", () => {
   it("returns output and exit code", async () => {
     const r = await createBashTool({ cwd }).execute(
@@ -155,6 +164,38 @@ describe("component tools", () => {
     expect(await run(tools, {})).toEqual(["tokens.json", "tokens.css", "components.css"]);
     expect(await run(tools, { react: true })).toContain("react/tag.tsx");
     expect(await run(tools, { name: "Tag", react: true })).toContain("react/tag.css");
+
+    // Saved instead of returned, so the model doesn't read and retype them.
+    const saved = await tools
+      .find((t) => t.name === "design_export")
+      ?.execute("1", { react: true, save: true } as never, undefined);
+    expect(out(saved as { content: { text: string }[] })).toBe(
+      [
+        "Wrote:",
+        "diatomic/export/tokens.json",
+        "diatomic/export/tokens.css",
+        "diatomic/export/react/tag.tsx",
+        "diatomic/export/react/tag.css",
+      ].join("\n"),
+    );
+    expect(await readFile(join(cwd, "diatomic/export/react/tag.tsx"), "utf8")).toContain("Tag");
+  });
+
+  it("points to component_save for the spec's fields, and still checks them", async () => {
+    const tools = createComponentTools({ workspace: join(cwd, "diatomic") });
+    const check = tools.find((t) => t.name === "component_check");
+    expect(JSON.stringify(check?.parameters).length).toBeLessThan(500);
+    const spec = { name: "Tag", kind: "badge", label: "New", colour: "red" };
+    await expect(check?.execute("1", { spec }, undefined)).rejects.toThrow(
+      /colour is not a known property/,
+    );
+    await expect(
+      check?.execute(
+        "1",
+        { spec: { name: "Tag", kind: "badge", label: "New" }, theme: { radius: "8" } },
+        undefined,
+      ),
+    ).rejects.toThrow(/radius must be a number/);
   });
 
   it("saves to the workspace and reports the preview URL", async () => {
@@ -194,10 +235,15 @@ describe("project tools", () => {
     expect(out(scan as { content: { text: string }[] })).toContain(
       "Button (Button.tsx) [variant: primary|ghost]",
     );
+    const none = await tools
+      .find((t) => t.name === "project_scan")
+      ?.execute("1", { search: "card" }, undefined);
+    expect(out(none as { content: { text: string }[] })).not.toContain("Button.tsx");
     const imported = await tools
       .find((t) => t.name === "project_import")
       ?.execute("2", {}, undefined);
     expect(out(imported as { content: { text: string }[] })).toContain("Saved the theme.");
+    expect(out(imported as { content: { text: string }[] })).not.toContain("Button.tsx");
     const theme = JSON.parse(await readFile(join(cwd, "diatomic/theme.json"), "utf8"));
     expect(theme).toMatchObject({ seed: "#2563eb", spacingBase: 8 });
   });

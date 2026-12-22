@@ -34,7 +34,7 @@ export function createDesignScaleTool(): AgentTool<{
         spacing: spacingScale(spacingBase),
         type: typeScale(typeBase, typeRatio),
       };
-      return { ...text(JSON.stringify(result, null, 2)), details: result };
+      return { ...text(JSON.stringify(result)), details: result };
     },
   };
 }
