@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- The preview canvas opens on the Diatomic mark and shows its frames once they're placed and rendered, instead of an empty frame with a heavy dark shadow in the corner. That was every frame in the project, piled up before the page arranged them.
+- Projects with many components open much faster: a component's iframe is only created once its frame is opened.
+
 ## [0.12.1] - 2026-12-21
 
 ### Added
