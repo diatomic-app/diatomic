@@ -13,6 +13,7 @@
 
 ### Patch Changes
 
+- `component_show` waits longer for a browser that is slow to start, instead of giving no picture.
 - Updated dependencies [21c6ab6]
 - Updated dependencies [47dd14b]
 - Updated dependencies [5995423]

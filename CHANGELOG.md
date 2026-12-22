@@ -24,6 +24,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Pinching or Ctrl/Cmd+scrolling over a frame zooms the canvas instead of the whole browser page, and so do Ctrl/Cmd and `+` or `-`.
 - Clicking the problem count on a frame opens the Component panel at its checks.
 - The agent's token count no longer adds cached tokens twice.
+- `component_show` waits longer for a browser that is slow to start, instead of giving no picture.
 
 ## [0.13.1] - 2026-12-22
 
