@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+### Added
+
+- `source_change`: a new MCP tool that sets a CSS variable or replaces text across the project in one call. All the changes apply or none do, `dryRun: true` shows them first, and it skips hidden files, packages and lockfiles.
+- `brand_infer` and `brand_study` can save their guidelines themselves with `save: true`, and `brand_write` can change single rules with `merge`.
+
+### Changed
+
+- **Agents connected through the local MCP server can now edit your project's own source files by default**, with `source_change`. Before, that needed `--with-file-tools`, which is still needed for `read`, `write`, `edit` and `bash`. `source_change` isn't served over HTTP. The preview's Ask mode and the terminal agent ask before it runs; in other apps, their own tool permissions decide.
+- Diatomic's own agent starts with 9 tools and a search, and loads the rest when they're needed. This was tested against stand-in model APIs, not the real ones. If an API refuses it, every tool is listed as before.
+- Diatomic's own agent doesn't run the same call a third time after it failed twice, until something changes. It stops after 8 steps in a row where every call failed, and doesn't send an unchanged long result again.
+- `project_scan`, `project_context` and `brand_get` return short lists unless more is asked for. Long command output loses its middle.
+
+### Fixed
+
+- Clicking a component in the preview's left list always brings it into view. Before, it could stay off screen while it loaded, or be pushed away by a slower component.
+
 ## [0.14.0] - 2026-12-22
 
 ### Added

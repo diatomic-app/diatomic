@@ -10,6 +10,15 @@
   words.
 -->
 
+## 0.15.0 · 2026-12-22
+
+The left menu goes where you click, and your agent does more with fewer tokens.
+
+- **The left menu works every time:** clicking a component brings it into view, even while others are still loading.
+- **One call, many files:** the new `source_change` tool changes a colour, a class or any text across your project at once.
+- **Know before you update:** `source_change` is on by default, so an agent connected through the local MCP can now edit your project's files without `--with-file-tools`. In the preview's Ask mode and the terminal, you're asked first. In other apps, their own tool permissions decide.
+- **Fewer tokens:** Diatomic's own agent starts with 9 tools and loads the rest when it needs them, and scans return short lists. It also stops repeating calls that keep failing.
+
 ## 0.14.0 · 2026-12-22
 
 Point at the thing you want changed, decide how much your agent does by itself, and see components at their real size.
