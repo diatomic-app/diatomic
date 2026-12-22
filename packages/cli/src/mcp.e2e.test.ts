@@ -265,7 +265,7 @@ export function Dialog() {
         await client.close();
       }
     },
-    40_000,
+    100_000,
   );
 
   it.skipIf(!findChrome())(
@@ -282,7 +282,7 @@ export function Dialog() {
         await client.close();
       }
     },
-    30_000,
+    60_000,
   );
 });
 

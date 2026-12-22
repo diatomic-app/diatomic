@@ -100,6 +100,9 @@ class Pipe {
 
 const WIDTH = 760;
 const MAX_HEIGHT = 1500;
+/** A cold browser on a busy computer can take over 15 seconds to answer, so starting has its own limit. */
+const START_MS = 30_000;
+const PICTURE_MS = 15_000;
 /**
  * The most pixels in a picture. Claude reads an image as 28 px squares, a token each, so this is
  * about 1,500 tokens: https://platform.claude.com/docs/en/build-with-claude/vision
@@ -116,7 +119,7 @@ const LISTEN =
 export async function screenshot(
   chrome: string,
   html: string,
-  options: { mode?: "light" | "dark"; page?: boolean; timeoutMs?: number } = {},
+  options: { mode?: "light" | "dark"; page?: boolean } = {},
 ): Promise<Screenshot> {
   const profile = await mkdtemp(join(tmpdir(), "diatomic-chrome-"));
   const child = spawn(
@@ -141,12 +144,14 @@ export async function screenshot(
     child.once("exit", () => done());
     child.once("error", () => done());
   });
-  const deadline = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 15_000);
+  let deadline = setTimeout(() => child.kill("SIGKILL"), START_MS);
   try {
     const cdp = new Pipe(child);
     const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", {
       url: "about:blank",
     });
+    clearTimeout(deadline);
+    deadline = setTimeout(() => child.kill("SIGKILL"), PICTURE_MS);
     const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", {
       targetId,
       flatten: true,
