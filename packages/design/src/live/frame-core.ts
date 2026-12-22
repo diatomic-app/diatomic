@@ -524,9 +524,15 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   const report = () => {
     widenContainers(root);
     const findings: string[] = [...notes];
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const overlays = overlaysIn(root, viewport);
+    // An open dialog or menu renders in a portal on the body, which leaves its slot empty.
+    const inPortal = overlays.some(
+      ({ box, el }) => !root.contains(el) && box.width >= 1 && box.height >= 1,
+    );
     for (const slot of Array.from(document.querySelectorAll<HTMLElement>(".dt-slot, .dt-page"))) {
       const box = slot.getBoundingClientRect();
-      if (slot.childElementCount === 0 || box.height < 1)
+      if (!inPortal && (slot.childElementCount === 0 || box.height < 1))
         findings.push(
           "Renders nothing on its own. Add a story or an example to show it with content.",
         );
@@ -536,12 +542,11 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     // A page shows in a browser-sized window and scrolls inside it; a component frame fits its
     // content, and any menu or dialog it opened.
     const page = Boolean(root.querySelector(".dt-page"));
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
     let measured: Size;
     if (page) {
       measured = device;
     } else {
-      const layout = contentLayout(grid, overlaysIn(root, viewport), viewport);
+      const layout = contentLayout(grid, overlays, viewport);
       root.style.paddingLeft = layout.shiftX > 0 ? `${layout.shiftX}px` : "";
       root.style.paddingTop = layout.shiftY > 0 ? `${layout.shiftY}px` : "";
       measured = stableSize({ width: layout.width, height: layout.height }, viewport);

@@ -191,6 +191,37 @@ describe("component_show", () => {
   }, 20_000);
 
   it.skipIf(!findChrome())(
+    "says a component renders nothing, except when it's in a portal",
+    async () => {
+      const cwd = await preactProject();
+      await writeFile(
+        join(cwd, "Dialog.tsx"),
+        `import { createPortal } from "preact/compat";
+export function Dialog() {
+  return createPortal(<div role="dialog" style="position:fixed;top:20px;left:20px">Hello</div>, document.body);
+}`,
+      );
+      await writeFile(join(cwd, "Empty.tsx"), "export function Empty() { return <></> }");
+      const client = await connect(["-C", cwd, "--no-preview"]);
+      try {
+        const said = async (component: string) =>
+          JSON.stringify(
+            ((await client.callTool({ ...show, arguments: { component } })).content as Content).map(
+              (c) => c.text ?? c.type,
+            ),
+          );
+        const dialog = await said("Dialog");
+        expect(dialog).toContain("image");
+        expect(dialog).not.toContain("Renders nothing");
+        expect(await said("Empty")).toContain("Renders nothing");
+      } finally {
+        await client.close();
+      }
+    },
+    40_000,
+  );
+
+  it.skipIf(!findChrome())(
     "gives clients without views a picture",
     async () => {
       const client = await connect(["-C", await preactProject(), "--no-preview"]);
