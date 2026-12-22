@@ -303,8 +303,9 @@ th {
   font-weight: 600;
 }
 
+/* Short names stay on one line; longer ones wrap instead of squeezing the next column. */
 td:first-child {
-  white-space: nowrap;
+  min-width: 10rem;
 }
 
 .note {
@@ -358,6 +359,51 @@ kbd {
 
   main {
     padding: 2rem 1.25rem 4rem;
+  }
+
+  /* Wide tables scroll on their own, so the page never does. */
+  table {
+    display: block;
+    overflow-x: auto;
+  }
+
+  /* Two columns don't fit side by side on a phone: put the second under the first. */
+  table:not(:has(th:nth-child(3))) {
+    :is(tbody, tr, td) {
+      display: block;
+    }
+
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tr {
+      padding: 0.75rem 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    td {
+      padding: 0;
+      border: 0;
+      overflow-wrap: anywhere;
+    }
+
+    td + td {
+      color: var(--dim);
+    }
+
+    td:first-child {
+      margin-bottom: 0.2rem;
+      font-weight: 600;
+    }
+
+    code {
+      white-space: normal;
+    }
   }
 }
 
