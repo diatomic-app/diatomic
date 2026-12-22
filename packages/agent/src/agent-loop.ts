@@ -7,9 +7,14 @@
  * steering and follow-up messages, the event sequence, before/after tool hooks, parallel and
  * sequential tool execution with results in call order, and failing every tool call from a
  * message cut off by the output token limit. Left out for now: context transforms, per-turn
- * model changes, tool loadout declarations and proxies.
+ * model changes and proxies.
+ *
+ * Added to pi's: tools loaded on demand (tool-search.ts) and limits on going in circles
+ * (loop-guard.ts).
  */
 
+import { LoopGuard, MAX_FAILED_TURNS, withoutRepeat } from "./loop-guard.js";
+import { unwrapToolRun } from "./tool-search.js";
 import type {
   AgentEventSink,
   AgentLoopConfig,
@@ -56,6 +61,7 @@ async function runLoop(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const maxTurns = config.maxTurns ?? 100;
+  const guard = new LoopGuard();
   let turns = 0;
   let firstTurn = true;
   // The user may have typed while we were starting up.
@@ -70,6 +76,7 @@ async function runLoop(
       if (!firstTurn) await emit({ type: "turn_start" });
       firstTurn = false;
 
+      if (pending.length > 0) guard.reset();
       for (const message of pending) {
         await emit({ type: "message_start", message });
         await emit({ type: "message_end", message });
@@ -78,15 +85,15 @@ async function runLoop(
       }
       pending = [];
 
-      if (turns >= maxTurns) {
-        const message = stoppedMessage(config, `Stopped after ${maxTurns} model calls (maxTurns).`);
+      const stop = async (reason: string) => {
+        const message = stoppedMessage(config, reason);
         await emit({ type: "message_start", message });
         await emit({ type: "message_end", message });
         newMessages.push(message);
         await emit({ type: "turn_end", message, toolResults: [] });
         await emit({ type: "agent_end", messages: newMessages });
-        return;
-      }
+      };
+      if (turns >= maxTurns) return stop(`Stopped after ${maxTurns} model calls (maxTurns).`);
       turns++;
 
       const message = await streamAssistantResponse(transcript, config, emit, signal);
@@ -109,7 +116,7 @@ async function runLoop(
         const results =
           message.stopReason === "length"
             ? await failTruncatedToolCalls(toolCalls, emit)
-            : await executeToolCalls(toolCalls, config, emit, signal);
+            : await executeToolCalls(toolCalls, config, emit, signal, guard, transcript);
         toolResults.push(...results);
         hasMoreToolCalls = true;
         for (const result of results) {
@@ -120,6 +127,12 @@ async function runLoop(
 
       await emit({ type: "turn_end", message, toolResults });
       pending = (await config.getSteeringMessages?.()) ?? [];
+      if (guard.turnFailed(toolResults) && pending.length === 0) {
+        await emit({ type: "turn_start" });
+        return stop(
+          `Stopped: every tool call failed ${MAX_FAILED_TURNS} times in a row. Say how to go on, or what to try instead.`,
+        );
+      }
     }
 
     // The agent would stop here. Pick up follow-up messages, if any.
@@ -233,11 +246,23 @@ type Prepared =
   | { kind: "done"; outcome: Outcome };
 
 async function executeToolCalls(
-  toolCalls: ToolCall[],
+  requested: ToolCall[],
   config: AgentLoopConfig,
   emit: AgentEventSink,
   signal: AbortSignal | undefined,
+  guard: LoopGuard,
+  transcript: readonly Message[],
 ): Promise<ToolResultMessage[]> {
+  const toolCalls = requested.map(unwrapToolRun);
+  const finish = (outcome: Outcome) => {
+    const { toolCall, result, isError } = outcome;
+    guard.record(
+      toolCall,
+      config.tools.find((t) => t.name === toolCall.name),
+      isError,
+    );
+    return finishCall({ ...outcome, result: withoutRepeat(toolCall, result, transcript) }, emit);
+  };
   const sequential =
     config.toolExecution === "sequential" ||
     toolCalls.some(
@@ -248,12 +273,12 @@ async function executeToolCalls(
     const messages: ToolResultMessage[] = [];
     for (const toolCall of toolCalls) {
       await emitStart(toolCall, emit);
-      const prepared = await prepareToolCall(toolCall, config, signal);
+      const prepared = await prepareToolCall(toolCall, config, signal, guard);
       const outcome =
         prepared.kind === "done"
           ? prepared.outcome
           : await runPrepared(prepared, config, emit, signal);
-      messages.push(await finishCall(outcome, emit));
+      messages.push(await finish(outcome));
     }
     return messages;
   }
@@ -263,7 +288,7 @@ async function executeToolCalls(
   const running: Promise<Outcome>[] = [];
   for (const toolCall of toolCalls) {
     await emitStart(toolCall, emit);
-    const prepared = await prepareToolCall(toolCall, config, signal);
+    const prepared = await prepareToolCall(toolCall, config, signal, guard);
     running.push(
       prepared.kind === "done"
         ? Promise.resolve(prepared.outcome)
@@ -272,7 +297,7 @@ async function executeToolCalls(
   }
   const outcomes = await Promise.all(running);
   const messages: ToolResultMessage[] = [];
-  for (const outcome of outcomes) messages.push(await finishCall(outcome, emit));
+  for (const outcome of outcomes) messages.push(await finish(outcome));
   return messages;
 }
 
@@ -280,6 +305,7 @@ async function prepareToolCall(
   toolCall: ToolCall,
   config: AgentLoopConfig,
   signal: AbortSignal | undefined,
+  guard: LoopGuard,
 ): Promise<Prepared> {
   const fail = (text: string): Prepared => ({
     kind: "done",
@@ -288,6 +314,8 @@ async function prepareToolCall(
   if (signal?.aborted) return fail("Operation aborted");
   const tool = config.tools.find((t) => t.name === toolCall.name);
   if (!tool) return fail(`Tool ${toolCall.name} not found`);
+  const refusal = guard.refuse(toolCall);
+  if (refusal) return fail(refusal);
 
   try {
     const args = validateArguments(tool.parameters, toolCall.arguments, tool.name);

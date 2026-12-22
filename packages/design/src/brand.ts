@@ -255,6 +255,38 @@ export async function saveBrand(
   return { brand, jsonPath, mdPath };
 }
 
+/**
+ * Put changed rules into saved guidelines, matched by id: a rule's given fields replace its own,
+ * a new id adds a rule, and everything else stays.
+ */
+export function mergeBrand(brand: BrandGuidelines, input: unknown): unknown {
+  const change = (typeof input === "object" && input !== null ? input : {}) as Record<
+    string,
+    unknown
+  >;
+  const rules: Record<string, unknown>[] = brand.rules.map((r) => ({ ...r }));
+  for (const rule of Array.isArray(change.rules) ? change.rules : []) {
+    if (typeof rule !== "object" || rule === null) continue;
+    const at = rules.findIndex((r) => r.id === rule.id);
+    if (at === -1) rules.push(rule);
+    else rules[at] = { ...rules[at], ...rule };
+  }
+  return { ...brand, ...change, rules, updatedAt: new Date().toISOString() };
+}
+
+/** What to follow, in a line per rule, without the examples and reasons behind them. */
+export function describeBrand(brand: BrandGuidelines, categories?: readonly string[]): string {
+  const rules = brand.rules.filter((r) => !categories?.length || categories.includes(r.category));
+  const lines = [`${brand.name}: ${brand.summary}`];
+  for (const r of rules) {
+    const tokens = Object.entries(r.tokens ?? {}).map(([k, v]) => `${k}: ${v}`);
+    lines.push(
+      `${r.id} (${r.category}, ${r.source}): ${r.rule}${tokens.length ? ` [${tokens.join(", ")}]` : ""}`,
+    );
+  }
+  return lines.join("\n");
+}
+
 const CATEGORY_LABEL: Record<BrandCategory, string> = {
   color: "Colour",
   typography: "Typography",

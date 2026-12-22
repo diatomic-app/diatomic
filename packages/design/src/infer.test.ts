@@ -82,8 +82,11 @@ describe("scanProject", () => {
       "small",
       "large",
     ]);
-    expect(describeScan(scan)).toContain("Dialog (src/components/ui/dialog.tsx)");
-    expect(describeScan(scan)).toContain("TextInput (src/components/TextInput.vue)");
+    expect(describeScan(scan)).toMatch(/^ {2}src\/components\/ui\/: .*Dialog dialog\.tsx/m);
+    expect(describeScan(scan)).toContain("TextInput TextInput.vue");
+    expect(describeScan(scan, { components: true, props: true })).toContain(
+      "TextInput (src/components/TextInput.vue) [size: small|large]",
+    );
     expect(scan.frameworks).toEqual(["react", "vue"]);
   });
 

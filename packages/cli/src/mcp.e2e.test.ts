@@ -23,6 +23,7 @@ const DESIGN_TOOLS = [
   "project_scan",
   "project_context",
   "project_import",
+  "source_change",
   "component_list",
   "component_save",
   "component_data",
@@ -124,6 +125,21 @@ describe("diatomic mcp", () => {
       await client.close();
     }
   }, 20_000);
+
+  it("tells an agent that repeats a failing call to stop, and keeps its instructions short", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "diatomic-mcp-"));
+    const client = await connect(["-C", cwd, "--no-preview"]);
+    try {
+      // Claude Code cuts instructions off at 2 kB.
+      expect(client.getInstructions()?.length).toBeLessThan(2048);
+      const call = () =>
+        client.callTool({ name: "source_change", arguments: { changes: [{ find: "a" }] } });
+      expect(JSON.stringify(await call())).not.toContain("Don't repeat it");
+      expect(JSON.stringify(await call())).toContain("has now failed 2 times. Don't repeat it");
+    } finally {
+      await client.close();
+    }
+  });
 
   it("adds file and shell tools with --with-file-tools", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "diatomic-mcp-"));

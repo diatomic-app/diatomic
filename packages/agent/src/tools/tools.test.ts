@@ -17,6 +17,22 @@ beforeEach(async () => {
 });
 const out = (r: { content: { text: string }[] }) => r.content.map((c) => c.text).join("");
 
+describe("bash", () => {
+  it("keeps the start and end of long output", async () => {
+    const run = (command: string) => createBashTool({ cwd }).execute("1", { command }, undefined);
+    const small = out(await run("seq 1 6000"));
+    expect(small).toMatch(/^1\n2\n[\s\S]*characters left out[\s\S]*\n6000\n\nExit code: 0$/);
+    expect(small.length).toBeLessThan(12_200);
+    const large = out(await run("seq 1 60000"));
+    expect(large).toMatch(/^1\n2\n[\s\S]*characters left out[\s\S]*\n60000\n\nExit code: 0$/);
+    expect(large.length).toBeLessThan(12_200);
+    const left = Number(/… (\d+) characters left out/.exec(large)?.[1]);
+    // 60,000 numbers and newlines are 348,894 characters, and the last newline is trimmed.
+    expect(large.split("\n…")[0]?.length).toBe(3000);
+    expect(left).toBe(348_894 - 12_000);
+  });
+});
+
 describe("file tools", () => {
   it("writes, reads and edits a file", async () => {
     await createWriteTool({ cwd }).execute(
@@ -59,11 +75,11 @@ describe("file tools", () => {
 });
 
 describe("read tool", () => {
-  it("returns a big file in pages of about 50 kB", async () => {
+  it("returns a big file in pages of about 30 kB", async () => {
     await writeFile(join(cwd, "big.txt"), Array(300).fill("x".repeat(1000)).join("\n"));
     const page = out(await createReadTool({ cwd }).execute("1", { path: "big.txt" }, undefined));
-    expect(page.length).toBeLessThan(51_000);
-    expect(page).toContain("showing lines 1-49 of 300");
+    expect(page.length).toBeLessThan(31_000);
+    expect(page).toContain("showing lines 1-29 of 300");
   });
 });
 
@@ -232,7 +248,11 @@ describe("project tools", () => {
     );
     const tools = createComponentTools({ workspace: join(cwd, "diatomic") });
     const scan = await tools.find((t) => t.name === "project_scan")?.execute("1", {}, undefined);
-    expect(out(scan as { content: { text: string }[] })).toContain(
+    expect(out(scan as { content: { text: string }[] })).toContain("./: Button Button.tsx");
+    const one = await tools
+      .find((t) => t.name === "project_scan")
+      ?.execute("1", { search: "butt" }, undefined);
+    expect(out(one as { content: { text: string }[] })).toContain(
       "Button (Button.tsx) [variant: primary|ghost]",
     );
     const none = await tools
@@ -246,6 +266,47 @@ describe("project tools", () => {
     expect(out(imported as { content: { text: string }[] })).not.toContain("Button.tsx");
     const theme = JSON.parse(await readFile(join(cwd, "diatomic/theme.json"), "utf8"));
     expect(theme).toMatchObject({ seed: "#2563eb", spacingBase: 8 });
+  });
+});
+
+describe("brand and source tools", () => {
+  const setUp = async () => {
+    await writeFile(join(cwd, "theme.css"), ":root { --brand-600: #2563eb; --radius: 8px; }");
+    const tools = createComponentTools({ workspace: join(cwd, "diatomic") });
+    return async (name: string, args: Record<string, unknown>) =>
+      out((await tools.find((t) => t.name === name)?.execute("1", args, undefined)) as never);
+  };
+
+  it("saves inferred guidelines itself, and changes one rule without the rest", async () => {
+    const call = await setUp();
+    const saved = await call("brand_infer", { save: true });
+    expect(saved).toContain("Saved to diatomic/brand.json");
+    const file = join(cwd, "diatomic/brand.json");
+    const before = JSON.parse(await readFile(file, "utf8"));
+    expect(saved.length).toBeLessThan(JSON.stringify(before).length / 2);
+    const { id } = before.rules[0];
+    await call("brand_write", { merge: true, guidelines: { rules: [{ id, rule: "Use blue." }] } });
+    const after = JSON.parse(await readFile(file, "utf8"));
+    expect(after.rules).toEqual([
+      { ...before.rules[0], rule: "Use blue." },
+      ...before.rules.slice(1),
+    ]);
+    expect(await call("brand_get", {})).toContain("Use blue.");
+    expect(await call("brand_get", { categories: ["voice"] })).not.toContain("Use blue.");
+    expect(await call("brand_get", { full: true })).toContain('"intent"');
+    await expect(call("brand_infer", { save: true })).rejects.toThrow(/already has brand/);
+  });
+
+  it("changes the source in one call", async () => {
+    const call = await setUp();
+    const changes = [{ token: "--radius", value: "12px" }];
+    expect(await call("source_change", { changes, dryRun: true })).toContain(
+      "Would change 1 place",
+    );
+    expect(await call("source_change", { changes })).toContain(
+      "+ :root { --brand-600: #2563eb; --radius: 12px; }",
+    );
+    expect(await readFile(join(cwd, "theme.css"), "utf8")).toContain("--radius: 12px");
   });
 });
 

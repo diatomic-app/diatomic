@@ -131,6 +131,8 @@ export interface AgentTool<TArgs = Record<string, unknown>, TDetails = unknown> 
   annotations: ToolAnnotations;
   /** URI of the MCP App view that shows this tool's result, in clients that support one. */
   uiResource?: string;
+  /** Loaded on demand: the model knows its name, and asks tool_search for the rest. */
+  deferred?: boolean;
   /** Run this tool alone, never in parallel with other calls from the same message. */
   executionMode?: "parallel" | "sequential";
   execute(

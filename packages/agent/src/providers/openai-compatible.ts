@@ -1,3 +1,4 @@
+import { TOOL_RUN_DEFINITION } from "../tool-search.js";
 import type {
   AgentTool,
   AssistantMessage,
@@ -196,7 +197,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if (this.baseUrl.includes("openrouter.ai") && /^~?anthropic\//.test(this.model))
       body.cache_control = { type: "ephemeral" };
     if (this.maxTokens !== undefined) body.max_tokens = this.maxTokens;
-    if (request.tools.length > 0) body.tools = request.tools.map(toOpenAITool);
+    if (request.tools.length > 0) body.tools = toOpenAITools(request.tools);
 
     let res: Response;
     try {
@@ -459,7 +460,18 @@ export function toOpenAIMessages(systemPrompt: string, messages: Message[]): Ope
   return out;
 }
 
-export function toOpenAITool(tool: AgentTool): OpenAITool {
+/**
+ * The tools a request lists. Those loaded on demand stay out, even once loaded: the list opens
+ * the prompt, so adding to it would undo the provider's cache for the whole conversation.
+ */
+export function toOpenAITools(tools: readonly AgentTool[]): OpenAITool[] {
+  const listed = tools.filter((t) => !t.deferred).map(toOpenAITool);
+  return listed.length < tools.length ? [...listed, toOpenAITool(TOOL_RUN_DEFINITION)] : listed;
+}
+
+export function toOpenAITool(
+  tool: Pick<AgentTool, "name" | "description" | "parameters">,
+): OpenAITool {
   return {
     type: "function",
     function: {

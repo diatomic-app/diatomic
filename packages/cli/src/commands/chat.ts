@@ -4,6 +4,7 @@ import {
   type AgentEvent,
   createDefaultTools,
   defaultSystemPrompt,
+  withToolSearch,
 } from "@diatomic-app/agent";
 import { createProvider } from "../agents/builtin.js";
 import { createApprover } from "../approval.js";
@@ -115,14 +116,16 @@ export async function chat(
   });
   if (options.preview && options.prompt === undefined && workspaceExists(root))
     await preview.ensure();
-  const tools = createDefaultTools({
-    cwd,
-    allowOutsideCwd: options.allowOutsideCwd,
-    workspace: root,
-    projectRoot: cwd,
-    previewUrl: preview.url,
-    ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
-  });
+  const tools = withToolSearch(
+    createDefaultTools({
+      cwd,
+      allowOutsideCwd: options.allowOutsideCwd,
+      workspace: root,
+      projectRoot: cwd,
+      previewUrl: preview.url,
+      ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
+    }),
+  );
   const provider = createProvider(auth, auth.model, options.effort);
   // The preview lights up the frames the agent is changing and streams the live chat transcript.
   const running = new Map<string, { tool: string; args: unknown }>();

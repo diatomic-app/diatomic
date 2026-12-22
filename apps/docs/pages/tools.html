@@ -21,9 +21,10 @@
 <table>
   <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td><code>project_scan</code></td><td>Scans the source for the existing design system: tokens and components with their variant props. <code>search</code> narrows it to the components you name. Read-only.</td></tr>
-    <tr><td><code>project_context</code></td><td>Lists the project's pages and docs with a title and the start of each, so the agent reads the closest ones first. Read-only.</td></tr>
+    <tr><td><code>project_scan</code></td><td>Scans the source for the existing design system: tokens, and components with their files. <code>search</code> narrows it to the components you name and adds their variant props. Read-only.</td></tr>
+    <tr><td><code>project_context</code></td><td>Lists the project's pages and docs with a title and the start of each, so the agent reads the closest ones first. <code>search</code> narrows it. Read-only.</td></tr>
     <tr><td><code>project_import</code></td><td>Saves the project's tokens as the <code>diatomic/</code> workspace theme.</td></tr>
+    <tr><td><code>source_change</code></td><td>Changes the project's source files in one call: sets a CSS variable, or replaces text or a pattern everywhere it occurs, in the files you name or all code and styles. The agent doesn't have to read and rewrite each file. If one change doesn't fit, nothing is written, and <code>dryRun: true</code> only reports. It can't touch files outside the project, hidden files such as <code>.env</code>, or installed packages.</td></tr>
     <tr><td><code>component_show</code></td><td>Shows one of your project's own components or pages in the chat, from its source: live in clients with MCP Apps, else as a picture for the agent. Over MCP only. See <a href="/mcp">MCP server</a>. Read-only.</td></tr>
     <tr><td><code>component_list</code></td><td>Lists the components saved in the workspace, with the theme and any accessibility findings. Read-only.</td></tr>
     <tr><td><code>component_save</code></td><td>Saves a spec to <code>diatomic/components/&lt;name&gt;.json</code>. The preview updates right away. Returns accessibility findings to fix.</td></tr>
@@ -32,12 +33,23 @@
     <tr><td><code>theme_set</code></td><td>Changes the theme: brand seed color, spacing unit, type size and ratio, radius, font. Every component re-renders.</td></tr>
     <tr><td><code>comments_list</code></td><td>Lists comments pinned to frames in the preview, with replies. Read-only.</td></tr>
     <tr><td><code>comment_reply</code></td><td>Replies to a comment, resolves or reopens it, or starts a new one on a component.</td></tr>
-    <tr><td><code>brand_get</code></td><td>Reads saved brand guidelines (<code>diatomic/brand.json</code> / <code>diatomic/brand.md</code>). Read-only.</td></tr>
-    <tr><td><code>brand_study</code></td><td>Interprets an existing brand guideline document, Markdown file, or URL into structured rules.</td></tr>
-    <tr><td><code>brand_infer</code></td><td>Infers brand guidelines from the project's tokens and components with source citations. Read-only.</td></tr>
-    <tr><td><code>brand_write</code></td><td>Saves structured brand guidelines to <code>diatomic/brand.json</code> and <code>diatomic/brand.md</code>.</td></tr>
+    <tr><td><code>brand_get</code></td><td>Reads saved brand guidelines (<code>diatomic/brand.json</code> / <code>diatomic/brand.md</code>), a line per rule. <code>categories</code> narrows it, and <code>full: true</code> adds the reasons and examples. Read-only.</td></tr>
+    <tr><td><code>brand_study</code></td><td>Interprets an existing brand guideline document, Markdown file, or URL into structured rules. With <code>save: true</code>, it saves them, if the project has none yet.</td></tr>
+    <tr><td><code>brand_infer</code></td><td>Infers brand guidelines from the project's tokens and components with source citations. With <code>save: true</code>, it saves them, if the project has none yet.</td></tr>
+    <tr><td><code>brand_write</code></td><td>Saves structured brand guidelines to <code>diatomic/brand.json</code> and <code>diatomic/brand.md</code>. With <code>merge: true</code>, it changes only the rules you pass.</td></tr>
   </tbody>
 </table>
+
+<h2>Loading tools on demand</h2>
+<p>
+  A <code>diatomic</code> chat starts with the file and shell tools and the few design tools most
+  work needs. The agent loads any other with <code>tool_search</code> when it needs it, so each
+  request to the model is smaller. Over MCP, that's up to the client: Claude Code does it by itself.
+</p>
+<p>
+  The agent also stops going in circles. A call that failed twice the same way isn't run again until
+  something changes, and a run ends after 8 steps in a row where everything failed.
+</p>
 
 <h2>Files and shell</h2>
 <p>

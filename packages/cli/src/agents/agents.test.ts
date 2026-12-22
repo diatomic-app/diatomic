@@ -187,6 +187,16 @@ describe("what ask mode asks about", () => {
     });
     expect(designQuestion("design_export", { react: true }, writes)).toBe(true);
     expect(designQuestion("design_export", { save: true }, writes)).toMatchObject({ kind: "edit" });
+    expect(designQuestion("brand_infer", { name: "A" }, ["brand_infer"])).toBe(true);
+    const change = { changes: [{ find: "a", replace: "b", files: "src" }] };
+    expect(designQuestion("source_change", change, ["source_change"])).toEqual({
+      kind: "edit",
+      detail: "src",
+      diff: "-a\n+b",
+    });
+    expect(designQuestion("source_change", { ...change, dryRun: true }, ["source_change"])).toBe(
+      true,
+    );
     // OpenCode asks before it says what the arguments are.
     expect(designQuestion("design_export", {}, writes)).toMatchObject({ kind: "edit" });
   });

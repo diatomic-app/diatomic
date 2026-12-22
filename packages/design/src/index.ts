@@ -13,13 +13,16 @@ export {
   type BrandStudyInput,
   type BrandStudyResult,
   checkBrandCompliance,
+  describeBrand,
   inferBrand,
   loadBrand,
+  mergeBrand,
   normalizeBrand,
   renderBrandMarkdown,
   saveBrand,
   studyBrandSource,
 } from "./brand.js";
+export { changeSource, describeEdits, type SourceChange, type SourceEdit } from "./change.js";
 export {
   describeContext,
   type ProjectContext,

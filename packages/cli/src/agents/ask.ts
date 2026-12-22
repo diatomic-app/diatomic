@@ -21,6 +21,9 @@ export const DECLINED =
 export const ASK_NOTE =
   "(Ask mode: before you change anything, say in a sentence or two what you plan to change. If the request leaves a real choice open, ask about it and stop there. The person then allows or declines each change.)";
 
+/** Tools that change something only with `save: true`. */
+const SAVE_ON_REQUEST = new Set(["design_export", "brand_infer", "brand_study"]);
+
 /**
  * What to ask about a call to one of Diatomic's own tools, or true for one that changes nothing.
  * Without its arguments, a call to a tool that can change something is asked about.
@@ -32,8 +35,34 @@ export function designQuestion(
 ): Question | true {
   if (!writeTools.includes(tool)) return true;
   const known = args && Object.keys(args).length > 0 ? args : undefined;
-  // It only returns text unless it's told to save the files.
-  if (tool === "design_export" && known && known.save !== true) return true;
+  // These only return text unless they're told to save it.
+  if (SAVE_ON_REQUEST.has(tool) && known && known.save !== true) return true;
+  if (tool === "source_change" && known) {
+    if (known.dryRun === true) return true;
+    const changes = (Array.isArray(known.changes) ? known.changes : []) as Record<
+      string,
+      unknown
+    >[];
+    const files = [...new Set(changes.map((c) => String(c.files ?? "")).filter(Boolean))];
+    return {
+      kind: "edit",
+      detail: files.join(", ") || "the project's source files",
+      diff: clip(
+        changes.flatMap((c) =>
+          c.token
+            ? [`+${c.scope ? `${c.scope} ` : ""}${c.token}: ${c.value}`]
+            : [
+                ...String(c.find ?? "")
+                  .split("\n")
+                  .map((l) => `-${l}`),
+                ...String(c.replace ?? "")
+                  .split("\n")
+                  .map((l) => `+${l}`),
+              ],
+        ),
+      ),
+    };
+  }
   const about = Object.entries(known ?? {}).map(
     ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
   );
