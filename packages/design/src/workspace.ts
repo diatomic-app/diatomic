@@ -85,6 +85,17 @@ export interface Workspace {
   brand?: BrandGuidelines;
 }
 
+/** The component or element inside a frame that a comment is about. */
+export interface CommentTarget {
+  kind: "component" | "element";
+  /** The component's name, or the element's tag. */
+  name: string;
+  file?: string;
+  line?: number;
+  /** The element's label or text. */
+  text?: string;
+}
+
 /** A comment pinned to a component frame on the canvas. Saved in diatomic/comments.json. */
 export interface Comment {
   id: string;
@@ -93,6 +104,8 @@ export interface Comment {
   /** Pin position inside the frame, in frame pixels. */
   x: number;
   y: number;
+  /** What it's about, when it was left on something inside the frame. */
+  target?: CommentTarget;
   text: string;
   author: string;
   createdAt: string;
@@ -120,15 +133,43 @@ function commentText(text: unknown): string {
   return text.trim().slice(0, MAX_COMMENT);
 }
 
+/** A target from the browser, or undefined when it doesn't name anything. */
+function commentTarget(input: unknown): CommentTarget | undefined {
+  const raw = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const line = (v: unknown, max: number) =>
+    typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  const name = line(raw.name, 100);
+  if (!name) return undefined;
+  const file = line(raw.file, 300);
+  const text = line(raw.text, 100);
+  return {
+    kind: raw.kind === "component" ? "component" : "element",
+    name,
+    ...(file ? { file } : {}),
+    ...(typeof raw.line === "number" && Number.isInteger(raw.line) && raw.line > 0
+      ? { line: raw.line }
+      : {}),
+    ...(text ? { text } : {}),
+  };
+}
+
 export async function addComment(
   root: string,
-  input: { slug: unknown; x?: unknown; y?: unknown; text: unknown; author?: string },
+  input: {
+    slug: unknown;
+    x?: unknown;
+    y?: unknown;
+    target?: unknown;
+    text: unknown;
+    author?: string;
+  },
 ): Promise<Comment> {
   if (typeof input.slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(input.slug))
     throw new Error("slug must name a component");
   const slug = input.slug;
   const coord = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(1e5, Math.round(v))) : 0;
+  const target = commentTarget(input.target);
   return serialized(join(root, "comments.json"), async () => {
     const comments = await loadComments(root);
     const comment: Comment = {
@@ -136,6 +177,7 @@ export async function addComment(
       slug,
       x: coord(input.x),
       y: coord(input.y),
+      ...(target ? { target } : {}),
       text: commentText(input.text),
       author: input.author ?? "you",
       createdAt: new Date().toISOString(),

@@ -323,6 +323,7 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             .map((c) => ({
               id: c.id,
               component: c.slug,
+              ...(c.target ? { on: c.target } : {}),
               text: c.text,
               author: c.author,
               resolved: c.resolved,

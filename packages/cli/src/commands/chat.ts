@@ -65,8 +65,19 @@ export async function chat(
             canStop: Boolean(agent?.isRunning),
           }),
           onStop: () => agent?.abort(),
-          onPrompt: async ({ prompt, shown }) => {
+          onPrompt: async ({ prompt, shown, name, fresh }) => {
             if (!agent || closed) return;
+            // A comment starts a new conversation, unless there's one to steer.
+            if (fresh && !agent.isRunning && !runningPreviewPrompt) {
+              agent.reset();
+              preview.pushChat({
+                id: nextId("n"),
+                role: "note",
+                text: name ? `New chat about ${name}` : "New chat",
+                fresh: true,
+                createdAt: new Date().toISOString(),
+              });
+            }
             pushUserMessage(shown ?? prompt);
             void appendHistory(prompt).catch(() => {});
             if (agent.isRunning) {
