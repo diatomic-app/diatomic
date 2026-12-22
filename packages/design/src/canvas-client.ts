@@ -63,10 +63,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (shown && iframe && !iframe.getAttribute("src") && iframe.dataset.src) {
         if (!iframe.dataset.modeBound) {
           iframe.dataset.modeBound = "1";
-          iframe.addEventListener("load", () => {
-            sendMode(f, iframe);
-            if (f.dataset.kind === "page" || frameDevice(f.dataset.slug) !== "desktop") sendDevice(f, iframe);
-          });
+          bindLoad(f, iframe);
         }
         iframe.setAttribute("src", iframe.dataset.src);
       }
@@ -87,6 +84,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     updateStepper();
   }
+  // Once a frame's document loads, tell it which mode and device to show.
+  function bindLoad(f, iframe) {
+    iframe.addEventListener("load", () => {
+      sendMode(f, iframe);
+      if (f.dataset.kind === "page" || frameDevice(f.dataset.slug) !== "desktop") sendDevice(f, iframe);
+    });
+  }
   function openFrames(slugs) {
     let changed = false;
     for (const slug of slugs || []) {
@@ -94,10 +98,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (f && f.classList.contains("app") && !open.has(slug)) { open.add(slug); changed = true; }
     }
     if (!changed) return;
-    saveOpen(); applyOpen(); place();
+    saveOpen(); applyOpen(); place(true);
   }
   function hideFrame(slug) {
-    open.delete(slug); data.showAll = false; saveOpen(); applyOpen(); place();
+    open.delete(slug); data.showAll = false; saveOpen(); applyOpen(); place(true);
     if (selected === slug) select("");
   }
   function pos(f) { return { x: parseFloat(f.style.left) || 0, y: parseFloat(f.style.top) || 0 }; }
@@ -161,7 +165,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
       f.animate(
         [{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "none" }],
-        { duration: 200, easing: EASE },
+        { duration: FRAME_MS, easing: EASE },
       );
     }
   }
@@ -187,20 +191,22 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else { view = next; apply(); }
   }
 
-  function zoomAt(factor, cx, cy) {
+  function zoomAt(factor, cx, cy, smooth) {
     autoFit = false;
     const z = Math.min(MAX_Z, Math.max(MIN_Z, view.z * factor));
     const k = z / view.z;
-    view = { z: z, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k };
-    apply();
+    const next = { z: z, x: cx - (cx - view.x) * k, y: cy - (cy - view.y) * k };
+    if (smooth) glide(next);
+    else { view = next; apply(); }
   }
 
   function zoomCenter(factor) {
     const r = canvas.getBoundingClientRect();
-    zoomAt(factor, r.width / 2, r.height / 2);
+    zoomAt(factor, r.width / 2, r.height / 2, true);
   }
 
   function select(slug, focus) {
+    const changed = selected !== (slug || "");
     selected = slug || "";
     sessionStorage.setItem("dt-selected", selected);
     if (slug) openFrames([slug]);
@@ -226,6 +232,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     updateStepper();
     renderInspector();
+    if (changed && !calm()) $("#inspector").animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 120, easing: EASE });
   }
   function focusFrame(slug) {
     select(slug, true);
@@ -255,6 +262,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     focusAfterResize = "";
     recentFocus = "";
     pendingRefitSlug = "";
+    stopGlide();
     const r = canvas.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
     else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
@@ -279,6 +287,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       focusAfterResize = "";
       recentFocus = "";
       pendingRefitSlug = "";
+      stopGlide();
       drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
       canvas.classList.add("panning");
       if (!frame && !spaceDown && e.button === 0) select("");
@@ -354,9 +363,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else if (e.key === "ArrowRight" && !e.shiftKey) { step(1); return; }
     if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setCommenting(!commenting); return; }
     if (e.code === "Space") { spaceDown = true; canvas.classList.add("grab"); if (e.target === document.body) e.preventDefault(); }
-    else if (e.shiftKey && e.key === "!") fit(frames());
-    else if (e.shiftKey && e.key === "@") { const f = frames().find((x) => x.dataset.slug === selected); if (f) fit([f], 1); }
-    else if (e.shiftKey && e.key === ")") { view.z = 1; apply(); }
+    else if (e.shiftKey && e.key === "!") fit(frames(), 1, true);
+    else if (e.shiftKey && e.key === "@") { const f = frames().find((x) => x.dataset.slug === selected); if (f) fit([f], 1, true); }
+    else if (e.shiftKey && e.key === ")") zoomCenter(1 / view.z);
     else if (e.key === "=" || e.key === "+") zoomCenter(1.2);
     else if (e.key === "-") zoomCenter(1 / 1.2);
     else if (e.key === "Escape") { if (commenting) setCommenting(false); else select(""); }
@@ -377,7 +386,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     const vbtn = e.target.closest("button[data-view]");
     if (vbtn && (vbtn.dataset.view === "canvas" || vbtn.dataset.view === "brand")) {
-      setView(vbtn.dataset.view);
+      if (document.body.dataset.view !== vbtn.dataset.view) crossfade(() => setView(vbtn.dataset.view));
       return;
     }
     const fbtn = e.target.closest("[data-brand-filter]");
@@ -431,7 +440,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const c = comments.find((x) => x.id === t.dataset.comment);
       if (c && (t.classList.contains("citem") || t.classList.contains("comment"))) {
         const f = frames().find((x) => x.dataset.slug === c.slug);
-        if (f) { select(c.slug); fit([f], 1); }
+        if (f) { select(c.slug); fit([f], 1, true); }
       }
       showThread(t.dataset.comment);
       return;
@@ -439,23 +448,28 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (t.dataset.select) focusFrame(t.dataset.select);
     else if (t.dataset.arrange) {
       layout = { arrange: t.dataset.arrange, frames: {} };
-      place(); fit(frames()); save(); syncArrange();
+      place(true); fit(frames(), 1, true); save(); syncArrange();
     } else {
       const a = t.dataset.action;
       if (a === "toggle-side") setPanel("side", !panels.side);
       else if (a === "toggle-inspector") setPanel("inspector", !panels.inspector);
-      else if (a === "more") { const g = t.closest(".group"); setGroup(g, !g.classList.contains("open")); }
+      else if (a === "more") {
+        const g = t.closest(".group");
+        g.classList.add("opening");
+        setTimeout(() => g.classList.remove("opening"), VIEW_MS);
+        setGroup(g, !g.classList.contains("open"));
+      }
       else if (a === "prev") step(-1);
       else if (a === "next") step(1);
       else if (a === "copy-fix") copy(fixes[Number(t.dataset.i)] || "", "Fix prompt copied. Paste it to your agent.");
-      else if (a === "show-me") { const f = frames().find((x) => x.dataset.slug === selected); if (f) { autoFit = false; fit([f], 1); } }
+      else if (a === "show-me") { const f = frames().find((x) => x.dataset.slug === selected); if (f) { autoFit = false; fit([f], 1, true); } }
       else if (a === "zoom-in") zoomCenter(1.2);
       else if (a === "zoom-out") zoomCenter(1 / 1.2);
-      else if (a === "zoom-fit") fit(frames());
-      else if (a === "show-all") { data.showAll = true; open = new Set(allFrames().filter((f) => f.classList.contains("app")).map((f) => f.dataset.slug)); saveOpen(); applyOpen(); place(); fit(frames()); }
-      else if (a === "show-selected") { open = new Set(selected ? [selected] : (data.recent || []).slice(0, 1)); data.showAll = false; saveOpen(); applyOpen(); place(); fit(frames()); }
-      else if (a === "zoom-100") { view.z = 1; apply(); }
-      else if (a === "reset") { layout.frames = {}; place(); fit(frames()); save(); }
+      else if (a === "zoom-fit") fit(frames(), 1, true);
+      else if (a === "show-all") { data.showAll = true; open = new Set(allFrames().filter((f) => f.classList.contains("app")).map((f) => f.dataset.slug)); saveOpen(); applyOpen(); place(true); fit(frames(), 1, true); }
+      else if (a === "show-selected") { open = new Set(selected ? [selected] : (data.recent || []).slice(0, 1)); data.showAll = false; saveOpen(); applyOpen(); place(true); fit(frames(), 1, true); }
+      else if (a === "zoom-100") zoomCenter(1 / view.z);
+      else if (a === "reset") { layout.frames = {}; place(true); fit(frames(), 1, true); save(); }
       else if (a === "comment") setCommenting(!commenting);
       else if (a === "cancel-comment") setCommenting(false);
       else if (a === "post-comment") submitDraft();
@@ -1022,13 +1036,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let panels = Object.assign({ side: true, inspector: true }, JSON.parse(localStorage.getItem("dt-panels") || "{}"));
   let hintTimer = 0;
   function setPanel(which, on) {
-    // Keep the frames where they are on screen while the canvas changes size.
+    // The canvas takes its new size at once and the panel slides over it, so the frames stay
+    // where they are on screen and nothing is laid out again on the way.
     const before = canvas.getBoundingClientRect().left;
     panels[which] = on;
     localStorage.setItem("dt-panels", JSON.stringify(panels));
     applyPanels();
-    if (autoFit) fit(frames());
-    else { view.x += before - canvas.getBoundingClientRect().left; apply(); }
+    stopGlide();
+    view.x += before - canvas.getBoundingClientRect().left;
+    apply();
+    if (autoFit) fit(frames(), 1, true);
     const hint = $("#panels-hint");
     if (hint) {
       hint.hidden = panels.side || panels.inspector;
@@ -1078,7 +1095,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     filterFrames();
     syncArrange();
     applyOpen();
-    place();
+    place(!first);
     if (first && !view) fit(frames());
     else apply();
     select(frames().some((f) => f.dataset.slug === selected) ? selected : "");
@@ -1104,22 +1121,62 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const old = new Map();
     for (const f of Array.from(world.children)) old.set(f.dataset.slug, f);
     const kept = new Set();
+    const sizes = new Map();
     for (const nf of Array.from(next.children)) {
       const cur = old.get(nf.dataset.slug);
-      const a = cur && cur.querySelector("iframe"), b = nf.querySelector("iframe");
+      const a = cur && (cur.querySelector("iframe.incoming") || cur.querySelector("iframe.live-frame")), b = nf.querySelector("iframe");
       if (a && b && a.dataset.src === b.dataset.src) {
         // Same component build: update the title and pins around the frame, keep the frame.
-        cur.querySelector(".frame-title").innerHTML = nf.querySelector(".frame-title").innerHTML;
-        for (const p of Array.from(cur.querySelectorAll(".cpin"))) p.remove();
-        for (const p of Array.from(nf.querySelectorAll(".cpin"))) cur.querySelector(".frame-body").appendChild(p);
+        refreshTitle(cur, nf);
         kept.add(cur);
         showLiveFindings(cur);
-      }
+      } else if (a && b && a.getAttribute("src") && !cur.hidden && cur.dataset.kind === nf.dataset.kind) {
+        // A new build of the same component: load it behind the one on screen, then crossfade.
+        refreshTitle(cur, nf);
+        const pending = cur.querySelector("iframe.incoming");
+        if (pending) pending.remove();
+        loadIncoming(cur, document.importNode(b, true));
+        kept.add(cur);
+      } else if (cur) sizes.set(nf.dataset.slug, sizeOf(cur.querySelector(".frame-body")));
     }
     for (const f of Array.from(world.children)) if (!kept.has(f)) f.remove();
     for (const nf of Array.from(next.children)) {
       const cur = old.get(nf.dataset.slug);
-      if (!(cur && kept.has(cur))) world.appendChild(document.importNode(nf, true));
+      if (cur && kept.has(cur)) continue;
+      const added = world.appendChild(document.importNode(nf, true));
+      // A frame that was already here (a spec whose states were expanded) eases to its new size.
+      const from = sizes.get(nf.dataset.slug);
+      if (from) { easeBody(added.querySelector(".frame-body"), from); }
+    }
+    if (sizes.size) afterResize();
+  }
+  function refreshTitle(cur, nf) {
+    cur.querySelector(".frame-title").innerHTML = nf.querySelector(".frame-title").innerHTML;
+    for (const p of Array.from(cur.querySelectorAll(".cpin"))) p.remove();
+    for (const p of Array.from(nf.querySelectorAll(".cpin"))) cur.querySelector(".frame-body").appendChild(p);
+  }
+  function loadIncoming(frame, iframe) {
+    const shown = frame.querySelector("iframe.live-frame");
+    iframe.classList.add("incoming");
+    // Same window as the one on screen, so it lays out as it will be shown.
+    iframe.style.width = shown.style.width; iframe.style.height = shown.style.height;
+    iframe.removeAttribute("loading");
+    iframe.dataset.modeBound = "1";
+    bindLoad(frame, iframe);
+    // A build that never reports still has to replace the old one.
+    iframe.addEventListener("load", () => setTimeout(() => { if (iframe.isConnected) showIncoming(frame, iframe); }, 3000), { once: true });
+    frame.querySelector(".frame-body").appendChild(iframe);
+    iframe.setAttribute("src", iframe.dataset.src);
+  }
+  function showIncoming(frame, iframe) {
+    if (!iframe.classList.contains("incoming")) return;
+    iframe.classList.remove("incoming");
+    for (const old of Array.from(frame.querySelectorAll("iframe.live-frame"))) {
+      if (old === iframe) continue;
+      old.className = "outgoing";
+      const done = () => old.remove();
+      if (calm()) done();
+      else old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FRAME_MS, easing: EASE, fill: "forwards" }).finished.then(done, done);
     }
   }
 
@@ -1133,7 +1190,41 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let replaceTimer = 0;
   let keepSlug = "";
   const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The motion tokens in gallery.ts, for what's animated from here: --m-frame, --m-view, --ease.
+  const FRAME_MS = 200, VIEW_MS = 240;
   const EASE = "cubic-bezier(0.2, 0, 0, 1)";
+
+  // Ease a frame's box from a size to the one it has now. An ease that's already running is
+  // replaced, starting from wherever it had got to.
+  function easeBody(body, from) {
+    for (const a of body.getAnimations()) if (a.id === "size") a.cancel();
+    if (calm() || drag || !body.offsetParent || !from.h) return;
+    const w = body.offsetWidth, h = body.offsetHeight;
+    if (Math.abs(from.w - w) < 1 && Math.abs(from.h - h) < 1) return;
+    const a = body.animate(
+      [
+        { width: from.w + "px", height: from.h + "px", overflow: "hidden" },
+        { width: w + "px", height: h + "px", overflow: "hidden" },
+      ],
+      { duration: FRAME_MS, easing: EASE },
+    );
+    a.id = "size";
+  }
+  function sizeOf(body) { return { w: body.offsetWidth, h: body.offsetHeight }; }
+  // Keep a frame's box as it is while its content takes a new device size and reports back.
+  function holdBody(body) {
+    const from = sizeOf(body);
+    body.style.width = from.w + "px"; body.style.height = from.h + "px"; body.style.overflow = "hidden";
+    clearTimeout(body._hold);
+    body._hold = setTimeout(() => { if (releaseBody(body)) { easeBody(body, from); afterResize(); } }, 800);
+  }
+  function releaseBody(body) {
+    if (!body._hold) return false;
+    clearTimeout(body._hold);
+    body._hold = 0;
+    body.style.width = body.style.height = body.style.overflow = "";
+    return true;
+  }
 
   // Size a live frame to its content. The iframe takes its new size at once, so the content
   // inside never sees an in-between window, and the frame around it eases from the old size to
@@ -1144,21 +1235,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const h = Math.max(40, Math.min(4000, height || 0));
     const ow = parseFloat(iframe.style.width) || iframe.offsetWidth;
     const oh = parseFloat(iframe.style.height) || iframe.offsetHeight;
-    if (Math.abs(ow - w) < 1 && Math.abs(oh - h) < 1) return false;
     const body = iframe.parentElement;
-    const before = body.getBoundingClientRect();
+    const before = sizeOf(body);
+    const held = releaseBody(body);
+    if (!held && Math.abs(ow - w) < 1 && Math.abs(oh - h) < 1) return false;
     iframe.style.width = w + "px";
     iframe.style.height = h + "px";
-    if (!calm() && frame.offsetParent && before.height > 0 && !drag) {
-      const after = body.getBoundingClientRect();
-      body.animate(
-        [
-          { width: before.width / view.z + "px", height: before.height / view.z + "px", overflow: "hidden" },
-          { width: after.width / view.z + "px", height: after.height / view.z + "px", overflow: "hidden" },
-        ],
-        { duration: 200, easing: EASE },
-      );
-    }
+    easeBody(body, before);
     return true;
   }
 
@@ -1189,21 +1272,37 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     glide({ z: z, x: x, y: y });
   }
 
-  // Change the view with a short ease, unless the person asked for less motion.
+  // Change the view with a short ease, unless the person asked for less motion. Another glide
+  // carries on from where this one is; panning, wheel and pinch take over at once (stopGlide).
+  let gliding = 0;
   function glide(next) {
     view = next;
     if (calm()) { apply(); return; }
-    world.style.transition = "transform 240ms " + EASE;
-    canvas.style.transition = "background-position 240ms " + EASE + ", background-size 240ms " + EASE;
+    canvas.classList.add("gliding");
     apply();
-    clearTimeout(glide.timer);
-    glide.timer = setTimeout(() => { world.style.transition = ""; canvas.style.transition = ""; }, 260);
+    clearTimeout(gliding);
+    gliding = setTimeout(() => { gliding = 0; canvas.classList.remove("gliding"); }, VIEW_MS + 20);
+  }
+  function stopGlide() {
+    if (!gliding) return;
+    clearTimeout(gliding);
+    gliding = 0;
+    const m = new DOMMatrix(getComputedStyle(world).transform);
+    view = { z: m.a, x: m.e, y: m.f };
+    canvas.classList.remove("gliding");
+    apply();
   }
   window.addEventListener("message", (e) => {
     const msg = e.data;
-    if (!msg || (msg.type !== "diatomic:frame" && msg.type !== "diatomic:focus")) return;
+    if (!msg || !/^diatomic:(frame|focus|key)$/.test(msg.type)) return;
     const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
     if (!iframe) return;
+    // The frame has the keyboard after a click in it, so it passes the panel shortcuts on.
+    if (msg.type === "diatomic:key") {
+      if (msg.key === "[") setPanel("side", !panels.side);
+      else if (msg.key === "]") setPanel("inspector", !panels.inspector);
+      return;
+    }
     if (msg.type === "diatomic:focus") {
       if (!panels.inspector) setPanel("inspector", true);
       focusFrame(iframe.closest(".frame").dataset.slug);
@@ -1211,6 +1310,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     const frame = iframe.closest(".frame");
     const slug = frame.dataset.slug;
+    if (iframe.classList.contains("incoming")) showIncoming(frame, iframe);
     const targetDevice = frameDevice(slug);
     if (msg.device && msg.device !== targetDevice) sendDevice(frame, iframe);
     else if (frame.dataset.kind === "page" && msg.width !== DEVICES[targetDevice].width) sendDevice(frame, iframe);
@@ -1225,6 +1325,12 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     // The person opened or closed something in this frame: keep it in view once it settles.
     if (resized && msg.interactive) keepSlug = slug;
     // Frames that grew push the auto-placed ones along.
+    afterResize();
+    if (slug === selected && !busy()) renderInspector();
+  });
+  // Lay the frames out again once they've settled at their new sizes, and keep what the person
+  // is looking at in view.
+  function afterResize() {
     clearTimeout(replaceTimer);
     replaceTimer = setTimeout(() => {
       if (drag) return;
@@ -1236,7 +1342,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       Promise.all(easing.map((a) => a.finished.catch(() => {}))).then(() => {
         if (drag) return;
         place(true);
-        if (autoFit) fit(frames());
+        if (autoFit) fit(frames(), 1, true);
         else if (focusAfterResize && liveSized.has(focusAfterResize)) {
           const target = frames().find((x) => x.dataset.slug === focusAfterResize);
           focusAfterResize = "";
@@ -1250,8 +1356,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         keepSlug = "";
       });
     }, 60);
-    if (slug === selected && !busy()) renderInspector();
-  });
+  }
   // Don't redraw the audit panel under someone typing or dragging a slider in it.
   function busy() {
     const a = document.activeElement;
@@ -1295,9 +1400,18 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     for (const b of $$("#inspector [data-device]")) b.setAttribute("aria-pressed", b.dataset.device === dev ? "true" : "false");
     const frame = allFrames().find((f) => f.dataset.slug === slug);
     if (!frame) return;
-    sendDevice(frame, frame.querySelector("iframe.live-frame"));
-    clearTimeout(replaceTimer);
-    replaceTimer = setTimeout(() => { place(); if (autoFit) fit(frames()); }, 60);
+    const iframe = frame.querySelector("iframe.live-frame");
+    const body = frame.querySelector(".frame-body");
+    if (frame.dataset.kind === "page" || !iframe) {
+      const from = sizeOf(body);
+      sendDevice(frame, iframe);
+      easeBody(body, from);
+    } else {
+      // A component's size at the new width is only known once it reports back.
+      holdBody(body);
+      sendDevice(frame, iframe);
+    }
+    afterResize();
   }
   function sendMode(frame, iframe) {
     const m = frameMode(frame.dataset.slug);
@@ -1310,6 +1424,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const frame = allFrames().find((f) => f.dataset.slug === slug);
     if (!frame) return;
     sendMode(frame, frame.querySelector("iframe.live-frame"));
+  }
+  // Fade the whole interface from how it looks now to how it looks after the change.
+  function crossfade(change) {
+    if (calm() || !document.startViewTransition) change();
+    else document.startViewTransition(change);
   }
   function applyUiTheme() {
     const dark = document.documentElement.dataset.ui === "dark";
@@ -1335,17 +1454,19 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     if (e.target.closest("[data-action=ui-theme]")) {
       const dark = document.documentElement.dataset.ui !== "dark";
-      if (dark) document.documentElement.dataset.ui = "dark"; else delete document.documentElement.dataset.ui;
       localStorage.setItem("dt-ui", dark ? "dark" : "light");
-      applyUiTheme();
-      for (const f of allFrames()) {
-        if (!f.classList.contains("app") || frameModes[f.dataset.slug]) continue;
-        sendMode(f, f.querySelector("iframe.live-frame"));
-      }
-      if (selected && !frameModes[selected]) {
-        const m = frameMode(selected);
-        for (const b of $$("#inspector button[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === m ? "true" : "false");
-      }
+      crossfade(() => {
+        if (dark) document.documentElement.dataset.ui = "dark"; else delete document.documentElement.dataset.ui;
+        applyUiTheme();
+        for (const f of allFrames()) {
+          if (!f.classList.contains("app") || frameModes[f.dataset.slug]) continue;
+          sendMode(f, f.querySelector("iframe.live-frame"));
+        }
+        if (selected && !frameModes[selected]) {
+          const m = frameMode(selected);
+          for (const b of $$("#inspector button[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === m ? "true" : "false");
+        }
+      });
     }
   });
   for (const f of allFrames()) {
