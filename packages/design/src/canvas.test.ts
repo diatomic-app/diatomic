@@ -120,6 +120,18 @@ describe("canvas page", () => {
     expect(connectedHtml).toContain('"agent":{"connected":true,"busy":false}');
   });
 
+  it("takes every duration from the motion tokens, which reduced motion sets to zero", async () => {
+    const html = renderGallery(await loadWorkspace(await workspace()));
+    expect(html).toContain(
+      "@media (prefers-reduced-motion:reduce){:root{--m-small:0s;--m-frame:0s;--m-view:0s}}",
+    );
+    const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+    // The pulsing dots have their own reduced-motion rule.
+    const timed = [...css.matchAll(/transition(?:-duration)?:([^;}]*)/g)].map((m) => m[1]);
+    expect(timed.length).toBeGreaterThan(5);
+    for (const value of timed) expect(value).not.toMatch(/(?<![\w-])(?!0s)[\d.]+m?s\b/);
+  });
+
   it("keeps the side menu displayed on focus and avoids title/panel overlap", async () => {
     const html = renderGallery(await loadWorkspace(await workspace()));
     expect(html).toContain("function focusFrame(slug)");
@@ -128,7 +140,7 @@ describe("canvas page", () => {
     expect(html).toContain("layout.frames[lastDragged] = pos(drag.frame)");
     expect(html).toContain("x0 < b.x + b.w + 24");
     expect(html).toContain(
-      "html.no-side .side,html.no-inspector .inspector{visibility:hidden;overflow:hidden;border:0;padding:0;pointer-events:none}",
+      "html.no-side .side,html.no-inspector .inspector{visibility:hidden;pointer-events:none;",
     );
     expect(html).toContain("@media (max-width:960px)");
     expect(html).toContain("overflow:hidden;overflow:clip");
