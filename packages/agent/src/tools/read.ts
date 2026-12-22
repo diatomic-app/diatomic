@@ -4,8 +4,8 @@ import { resolvePath, type ToolOptions, text } from "./paths.js";
 
 const MAX_LINES = 2000;
 const MAX_LINE_LENGTH = 2000;
-/** About 12,000 tokens. A result stays in the conversation, so every later request carries it. */
-const MAX_CHARS = 50_000;
+/** About 7,500 tokens. A result stays in the conversation, so every later request carries it. */
+const MAX_CHARS = 30_000;
 
 export function createReadTool(options: ToolOptions = {}): AgentTool<{
   path: string;

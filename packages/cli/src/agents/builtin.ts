@@ -9,6 +9,7 @@ import {
   type Effort,
   type ModelProvider,
   OpenAICompatibleProvider,
+  withToolSearch,
 } from "@diatomic-app/agent";
 import type { ResolvedAuth } from "../config.js";
 import { summarizeArgs } from "../render.js";
@@ -65,13 +66,15 @@ export function builtinSession(
   auth: ResolvedAuth,
   ctx: SessionContext & { root: string; previewUrl: () => string | undefined },
 ): AgentSession {
-  const tools = createDefaultTools({
-    cwd: ctx.cwd,
-    allowOutsideCwd: false,
-    workspace: ctx.root,
-    projectRoot: ctx.cwd,
-    previewUrl: ctx.previewUrl,
-  });
+  const tools = withToolSearch(
+    createDefaultTools({
+      cwd: ctx.cwd,
+      allowOutsideCwd: false,
+      workspace: ctx.root,
+      projectRoot: ctx.cwd,
+      previewUrl: ctx.previewUrl,
+    }),
+  );
   let agent: Agent | undefined;
   return {
     async options() {

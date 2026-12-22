@@ -82,7 +82,7 @@ const VIEW_META = { ui: { prefersBorder: true, availableDisplayModes: ["inline"]
  * agent loop uses before the tool runs.
  */
 const TOOLS_GUIDE =
-  "For a small change to an existing component, go straight to its source file. Before building new UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. Use brand_study to interpret an existing brand guideline document (PDF, Markdown, HTML, URL), brand_infer to derive guidelines from the project's current designs, and brand_write to save diatomic/brand.md and diatomic/brand.json. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default-export component that wraps its children in the providers the app's entry sets up (read src/main.tsx, app/layout.tsx or pages/_app.tsx), with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
+  "For a small change to an existing component, go straight to its source file. To change a token, a class or any text in several places, use source_change once instead of editing file by file. Before building new UI, call project_context (and brand_get if the project has brand guidelines) and read the closest pages and the docs that set rules, so new work reuses the project's components, brand rules and patterns. For brand guidelines, brand_study reads a document and brand_infer the project's own designs: pass save: true. The preview renders the project's real components and pages from source and updates as files change. Call design_scale for spacing and type sizes instead of inventing pixel values. When a frame says a component needs one of the app's providers, write diatomic/preview.tsx: a default export that wraps its children in the providers the app's entry sets up, with an in-memory router and sample data instead of network calls. It wraps every frame. A project's .storybook/preview decorators are used when there's no diatomic/preview.";
 
 const LOCAL_INSTRUCTIONS = `Diatomic's design tools and live preview. To show the user a component or page of theirs, call component_show: apps with live views render it in the chat, without opening a browser, and its result says what the user sees. ${TOOLS_GUIDE}`;
 
@@ -150,6 +150,20 @@ export function createDiatomicMcpServer({
     };
   });
 
+  // How often each call failed in a row, to tell an agent that keeps repeating one.
+  const failures = new Map<string, number>();
+  const failed = (call: { name: string; arguments?: unknown }, content: McpContent[]) => {
+    const key = `${call.name} ${JSON.stringify(call.arguments ?? {})}`;
+    const count = (failures.get(key) ?? 0) + 1;
+    failures.set(key, count);
+    if (count > 1)
+      content.push({
+        type: "text",
+        text: `This exact call has now failed ${count} times. Don't repeat it: change the arguments or the approach, or tell the user what's in the way.`,
+      });
+    return { content, isError: true };
+  };
+
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const tool = tools.find((t) => t.name === request.params.name);
     if (!tool) {
@@ -166,6 +180,9 @@ export function createDiatomicMcpServer({
         .finally(() => onToolCall?.({ tool: tool.name, args, done: true }))) as McpToolResult;
       const views = showsViews();
       const content = [...result.content];
+      if (result.isError) return failed(request.params, content);
+      // What failed before may work after a change.
+      if (!tool.annotations.readOnlyHint) failures.clear();
       if (views && result.view) content.push({ type: "text", text: result.view.said });
       else if (result.noView) content.push({ type: "text", text: result.noView });
       if (result.picture && (!views || result.alwaysPicture))
@@ -191,13 +208,12 @@ export function createDiatomicMcpServer({
             }
           : {}),
         ...(Object.keys(meta).length ? { _meta: meta } : {}),
-        isError: result.isError === true,
+        isError: false,
       };
     } catch (error) {
-      return {
-        content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-        isError: true,
-      };
+      return failed(request.params, [
+        { type: "text", text: error instanceof Error ? error.message : String(error) },
+      ]);
     }
   });
 

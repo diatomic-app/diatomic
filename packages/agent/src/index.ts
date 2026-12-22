@@ -18,6 +18,7 @@ export {
   toOpenAITool,
 } from "./providers/openai-compatible.js";
 export { defaultSystemPrompt } from "./system-prompt.js";
+export { withToolSearch } from "./tool-search.js";
 export * from "./tools/index.js";
 export type * from "./types.js";
 export { validateArguments } from "./validate.js";

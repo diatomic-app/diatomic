@@ -2,7 +2,9 @@ import { spawn } from "node:child_process";
 import type { AgentTool } from "../types.js";
 import { type ToolOptions, text } from "./paths.js";
 
-const MAX_OUTPUT = 30_000;
+/** About 3,000 tokens. The start says what ran, and the end how it went. */
+const MAX_OUTPUT = 12_000;
+const HEAD = 3_000;
 
 export function createBashTool(options: ToolOptions = {}): AgentTool<{
   command: string;
@@ -11,7 +13,7 @@ export function createBashTool(options: ToolOptions = {}): AgentTool<{
   return {
     name: "bash",
     label: "Run command",
-    description: `Run a shell command with bash in the working folder and return its combined stdout and stderr (the last ${MAX_OUTPUT} characters if longer) and exit code. Each call starts a new shell.`,
+    description: `Run a shell command with bash in the working folder and return its combined stdout and stderr and exit code. Output over ${MAX_OUTPUT} characters loses its middle, so filter long output. Each call starts a new shell.`,
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
@@ -40,6 +42,8 @@ export function createBashTool(options: ToolOptions = {}): AgentTool<{
           stdio: ["ignore", "pipe", "pipe"],
         });
         let output = "";
+        let head = "";
+        let dropped = 0;
         let timedOut = false;
         const kill = () => {
           try {
@@ -59,8 +63,14 @@ export function createBashTool(options: ToolOptions = {}): AgentTool<{
         signal?.addEventListener("abort", onAbort, { once: true });
         const collect = (chunk: Buffer) => {
           output += chunk.toString("utf8");
-          if (output.length > MAX_OUTPUT * 2) output = output.slice(-MAX_OUTPUT);
-          onUpdate?.(text(tail(output)));
+          if (output.length > MAX_OUTPUT * 2) {
+            const from = head ? 0 : HEAD;
+            head ||= output.slice(0, HEAD);
+            const tail = output.slice(-MAX_OUTPUT);
+            dropped += output.length - from - tail.length;
+            output = tail;
+          }
+          onUpdate?.(text(clip(head, output, dropped)));
         };
         child.stdout.on("data", collect);
         child.stderr.on("data", collect);
@@ -72,7 +82,7 @@ export function createBashTool(options: ToolOptions = {}): AgentTool<{
         child.on("close", (code) => {
           clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
-          const body = tail(output).trimEnd() || "(no output)";
+          const body = clip(head, output, dropped).trimEnd() || "(no output)";
           if (signal?.aborted)
             return resolve({ ...text(`${body}\n\nCommand aborted`), isError: true });
           if (timedOut) {
@@ -92,6 +102,12 @@ export function createBashTool(options: ToolOptions = {}): AgentTool<{
   };
 }
 
-function tail(output: string): string {
-  return output.length > MAX_OUTPUT ? `…${output.slice(-MAX_OUTPUT)}` : output;
+/** The start and end of the output. `head` and `dropped` are what was already cut from it. */
+function clip(head: string, output: string, dropped: number): string {
+  if (!head && output.length <= MAX_OUTPUT) return output;
+  const start = head || output.slice(0, HEAD);
+  const rest = head ? output : output.slice(HEAD);
+  const end = rest.slice(-(MAX_OUTPUT - HEAD));
+  const left = dropped + rest.length - end.length;
+  return left ? `${start}\n… ${left} characters left out …\n${end}` : start + end;
 }
