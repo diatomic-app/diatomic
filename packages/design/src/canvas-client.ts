@@ -23,6 +23,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let commenting = false;
   // The Select tool is on, what it's over, and the component or element picked inside a frame.
   let picking = false;
+  // The Draw tool is on, active/draft strokes, and saved drawings from /api/drawings.
+  let drawing = false;
+  let drawColor = "#ef4444";
+  let drawStroke = null;
+  let draftStrokes = [];
+  let draftDrawingSlug = "";
+  let draftDrawingSize = { width: 0, height: 0 };
+  let drawings = [];
   let hover = null;
   let pick = null;
   let draft = null;
@@ -567,10 +575,36 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".pop, .menu, .stepper, .pick-bar")) return;
+    if (e.target.closest(".pop, .menu, .stepper, .pick-bar, .draw-bar")) return;
     const title = e.target.closest(".frame-title");
     const frame = e.target.closest(".frame");
     if (e.target.closest(".cpin, .kebab, .count")) return;
+    if (drawing && frame && e.target.closest(".frame-body") && e.button === 0 && !spaceDown) {
+      const slug = frame.dataset.slug;
+      const bodyEl = frame.querySelector(".frame-body");
+      const body = bodyEl.getBoundingClientRect();
+      const width = Math.max(1, Math.round(body.width / view.z));
+      const height = Math.max(1, Math.round(body.height / view.z));
+      if (selected !== slug) select(slug, false);
+      if (draftDrawingSlug && draftDrawingSlug !== slug) {
+        draftStrokes = [];
+      }
+      draftDrawingSlug = slug;
+      draftDrawingSize = { width: width, height: height };
+      const x = Math.max(0, Math.min(width, (e.clientX - body.left) / view.z));
+      const y = Math.max(0, Math.min(height, (e.clientY - body.top) / view.z));
+      drawStroke = {
+        slug: slug,
+        bodyRect: body,
+        width: width,
+        height: height,
+        stroke: { points: [{ x: x, y: y }], color: drawColor, width: 3 },
+      };
+      renderDrawings();
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
     if (commenting && frame && e.button === 0 && !spaceDown) {
       const body = frame.querySelector(".frame-body").getBoundingClientRect();
       select(frame.dataset.slug);
@@ -625,6 +659,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
 
   canvas.addEventListener("pointermove", (e) => {
+    if (drawStroke) {
+      const x = Math.max(0, Math.min(drawStroke.width, (e.clientX - drawStroke.bodyRect.left) / view.z));
+      const y = Math.max(0, Math.min(drawStroke.height, (e.clientY - drawStroke.bodyRect.top) / view.z));
+      const pts = drawStroke.stroke.points;
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(x - last.x, y - last.y) >= 2) {
+        pts.push({ x: x, y: y });
+        renderDrawings();
+      }
+      return;
+    }
     if (!drag) return;
     if (drag.kind === "pan") {
       view.x = drag.vx + e.clientX - drag.sx; view.y = drag.vy + e.clientY - drag.sy; apply();
@@ -637,6 +682,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
 
   function endDrag() {
+    if (drawStroke) {
+      if (drawStroke.stroke.points.length === 1) {
+        const p = drawStroke.stroke.points[0];
+        drawStroke.stroke.points.push({ x: p.x + 0.5, y: p.y + 0.5 });
+      }
+      draftStrokes.push(drawStroke.stroke);
+      drawStroke = null;
+      renderDrawings();
+      return;
+    }
     if (drag && drag.kind === "move") {
       if (drag.moved) {
         // Save only the dragged frame; auto-placed frames keep reflowing around it.
@@ -686,6 +741,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else if (e.key === "ArrowRight" && !e.shiftKey) { step(1); return; }
     if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setCommenting(!commenting); return; }
     if ((e.key === "v" || e.key === "V") && !e.metaKey && !e.ctrlKey && !e.altKey) { setPicking(!picking); return; }
+    if ((e.key === "d" || e.key === "D") && !e.metaKey && !e.ctrlKey && !e.altKey) { setDrawing(!drawing); return; }
     if (e.code === "Space") { spaceDown = true; canvas.classList.add("grab"); if (e.target === document.body) e.preventDefault(); }
     else if (e.shiftKey && e.key === "!") fit(frames(), 1, true);
     else if (e.shiftKey && e.key === "@") { const f = frames().find((x) => x.dataset.slug === selected); if (f) fit([f], 1, true); }
@@ -696,7 +752,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   });
   // One step back at a time: the tool, what's picked, then the frame.
   function escape() {
-    if (commenting) setCommenting(false);
+    if (drawing) setDrawing(false);
+    else if (commenting) setCommenting(false);
     else if (picking) setPicking(false);
     else if (pick) clearPick();
     else select("");
@@ -831,6 +888,50 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       else if (a === "zoom-100") zoomCenter(1 / view.z);
       else if (a === "reset") { layout.frames = {}; place(true); fit(frames(), 1, true); save(); }
       else if (a === "pick") setPicking(!picking);
+      else if (a === "draw") setDrawing(!drawing);
+      else if (a === "draw-color") {
+        drawColor = btn.dataset.color || "#ef4444";
+        for (const sw of $$(".draw-swatch")) sw.setAttribute("aria-pressed", sw === btn ? "true" : "false");
+      }
+      else if (a === "draw-undo") {
+        if (draftStrokes.length) {
+          draftStrokes.pop();
+          renderDrawings();
+        } else {
+          const slug = selected || draftDrawingSlug;
+          const matching = drawings.filter((d) => !slug || d.slug === slug);
+          const last = matching[matching.length - 1];
+          if (last) {
+            post("/api/drawings", { action: "remove", id: last.id }).then((next) => {
+              if (Array.isArray(next)) { drawings = next; renderDrawings(); }
+            }).catch(saveFailed);
+          }
+        }
+      }
+      else if (a === "draw-clear") {
+        draftStrokes = [];
+        const slug = selected || draftDrawingSlug;
+        renderDrawings();
+        if (slug && drawings.some((d) => d.slug === slug)) {
+          post("/api/drawings", { action: "clear", slug: slug }).then((next) => {
+            if (Array.isArray(next)) { drawings = next; renderDrawings(); }
+          }).catch(saveFailed);
+        }
+      }
+      else if (a === "draw-save") {
+        saveDraftDrawing().then((saved) => {
+          if (saved) toast("Drawing saved for AI.", true);
+        }).catch(saveFailed);
+      }
+      else if (a === "draw-ask") {
+        saveDraftDrawing().then(() => {
+          setDrawing(false);
+          setDock("ask", true);
+          const ta = $("#ask textarea");
+          if (ta) ta.focus();
+        }).catch(saveFailed);
+      }
+      else if (a === "draw-done") setDrawing(false);
       else if (a === "voice") toggleVoice();
       else if (a === "tts") toggleTts();
       else if (a === "pick-parent") { if (pick) tellFrame(frameOf(pick.slug), { type: "diatomic:pick-parent" }); }
@@ -878,6 +979,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   function setCommenting(on) {
     if (on && picking) setPicking(false);
+    if (on && drawing) setDrawing(false);
     commenting = on;
     canvas.classList.toggle("commenting", on);
     const b = $("[data-action=comment]");
@@ -894,11 +996,94 @@ export const CANVAS_SCRIPT = String.raw`(() => {
 
   function setPicking(on) {
     if (on && commenting) setCommenting(false);
+    if (on && drawing) setDrawing(false);
     picking = on;
     canvas.classList.toggle("picking", on);
     const b = $("[data-action=pick]");
     if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
     broadcastPickMode(on);
+  }
+
+  function setDrawing(on) {
+    if (on && commenting) setCommenting(false);
+    if (on && picking) setPicking(false);
+    drawing = on;
+    canvas.classList.toggle("drawing", on);
+    const b = $("[data-action=draw]");
+    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+    const bar = $("#draw-bar");
+    if (bar) bar.hidden = !on;
+    if (!on) drawStroke = null;
+    renderDrawings();
+  }
+
+  function strokePathD(points) {
+    if (!points || !points.length) return "";
+    return points.map((p, i) => (i === 0 ? "M" : "L") + p.x.toFixed(1) + " " + p.y.toFixed(1)).join(" ");
+  }
+
+  function renderDrawings() {
+    for (const f of allFrames()) {
+      const slug = f.dataset.slug;
+      const body = f.querySelector(".frame-body");
+      if (!body) continue;
+      const savedForFrame = drawings.filter((d) => d.slug === slug);
+      const hasDraft = draftDrawingSlug === slug && (draftStrokes.length > 0 || (drawStroke && drawStroke.slug === slug));
+      let layer = body.querySelector("svg.draw-layer");
+      if (!savedForFrame.length && !hasDraft) {
+        if (layer) layer.remove();
+        continue;
+      }
+      if (!layer) {
+        layer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        layer.setAttribute("class", "draw-layer");
+        layer.setAttribute("aria-hidden", "true");
+        body.appendChild(layer);
+      }
+      const latest = savedForFrame[savedForFrame.length - 1];
+      const w = hasDraft && draftDrawingSize.width ? draftDrawingSize.width : latest ? latest.width : Math.max(1, Math.round(body.clientWidth));
+      const h = hasDraft && draftDrawingSize.height ? draftDrawingSize.height : latest ? latest.height : Math.max(1, Math.round(body.clientHeight));
+      layer.setAttribute("viewBox", "0 0 " + w + " " + h);
+      layer.setAttribute("preserveAspectRatio", "none");
+      const allStrokes = [];
+      for (const d of savedForFrame) {
+        for (const s of d.strokes || []) allStrokes.push(s);
+      }
+      if (draftDrawingSlug === slug) {
+        for (const s of draftStrokes) allStrokes.push(s);
+        if (drawStroke && drawStroke.slug === slug) allStrokes.push(drawStroke.stroke);
+      }
+      layer.innerHTML = allStrokes.map((s) =>
+        "<path d=\"" + strokePathD(s.points) + "\" fill=\"none\" stroke=\"" + esc(s.color || "#ef4444") + "\" stroke-width=\"" + (s.width || 3) + "\" stroke-linecap=\"round\" stroke-linejoin=\"round\" />"
+      ).join("");
+    }
+  }
+
+  function saveDraftDrawing() {
+    if (!draftStrokes.length || !draftDrawingSlug) return Promise.resolve(false);
+    const slug = draftDrawingSlug;
+    const f = allFrames().find((x) => x.dataset.slug === slug);
+    const spec = data.specs[slug];
+    const frameName = f ? f.dataset.name : spec ? spec.name : slug;
+    const frameFile = f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : undefined;
+    const noteEl = $("#draw-note");
+    const note = noteEl ? noteEl.value.trim() : "";
+    const payload = {
+      slug: slug,
+      frameName: frameName,
+      frameFile: frameFile,
+      width: draftDrawingSize.width || 320,
+      height: draftDrawingSize.height || 240,
+      strokes: draftStrokes.slice(),
+      note: note || undefined,
+    };
+    return post("/api/drawings", { action: "add", drawing: payload }).then((next) => {
+      if (Array.isArray(next)) drawings = next;
+      draftStrokes = [];
+      if (noteEl) noteEl.value = "";
+      renderDrawings();
+      return true;
+    });
   }
 
   function pickChipsHtml() {
@@ -2456,6 +2641,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es.addEventListener("status", (e) => { agentState = JSON.parse(e.data) || { connected: false }; syncAskStatus(); syncChatFeed(); });
       es.addEventListener("chat-history", (e) => { chatMessages = JSON.parse(e.data) || []; syncChatFeed(); });
       es.addEventListener("chat", (e) => upsertChat(JSON.parse(e.data)));
+      es.addEventListener("drawings", (e) => { const list = JSON.parse(e.data); if (Array.isArray(list)) { drawings = list; renderDrawings(); } });
       es.addEventListener("changed", (e) => { const d = JSON.parse(e.data); openFrames(d.slugs); markEditing(d.slugs.concat(d.also || []), "Updated", 3600); });
       // EventSource fires its own "open" event, with no data, when it connects.
       es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
@@ -2500,6 +2686,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   if (document.body.dataset.live === "true") {
     fetch("/api/selections").then((r) => (r.ok ? r.json() : [])).then((list) => {
       if (Array.isArray(list)) { selections = list; syncPickChips(); }
+    }).catch(() => {});
+    fetch("/api/drawings").then((r) => (r.ok ? r.json() : [])).then((list) => {
+      if (Array.isArray(list)) { drawings = list; renderDrawings(); }
     }).catch(() => {});
   }
   init(true);

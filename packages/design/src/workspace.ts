@@ -315,6 +315,119 @@ export function formatSelectionsContext(selections: SelectedElement[]): string {
   return lines.join("\n");
 }
 
+/** A freehand stroke drawn on a component frame for visual reference. */
+export interface CanvasStroke {
+  points: Array<{ x: number; y: number }>;
+  color?: string;
+  width?: number;
+}
+
+/** A drawing pinned to a component frame on the canvas. Saved in diatomic/drawings.json. */
+export interface CanvasDrawing {
+  id: string;
+  slug: string;
+  frameName?: string;
+  frameFile?: string;
+  width: number;
+  height: number;
+  strokes: CanvasStroke[];
+  note?: string;
+  createdAt: string;
+}
+
+const MAX_DRAWINGS = 12;
+
+export async function loadDrawings(root: string): Promise<CanvasDrawing[]> {
+  const raw = await readJson(join(root, "drawings.json"));
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (d) => d && typeof d.id === "string" && typeof d.slug === "string" && Array.isArray(d.strokes),
+  ) as CanvasDrawing[];
+}
+
+async function writeDrawings(root: string, drawings: CanvasDrawing[]): Promise<void> {
+  await mkdir(root, { recursive: true });
+  await writeJson(join(root, "drawings.json"), drawings);
+}
+
+export async function addDrawing(
+  root: string,
+  input: Omit<CanvasDrawing, "id" | "createdAt">,
+): Promise<CanvasDrawing[]> {
+  if (typeof input.slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(input.slug))
+    throw new Error("slug must name a component");
+  if (!Array.isArray(input.strokes) || input.strokes.length === 0)
+    throw new Error("strokes must be a non-empty list");
+  if (
+    typeof input.width !== "number" ||
+    input.width <= 0 ||
+    typeof input.height !== "number" ||
+    input.height <= 0
+  )
+    throw new Error("width and height must be positive numbers");
+  const strokes: CanvasStroke[] = input.strokes
+    .filter((s) => s && Array.isArray(s.points) && s.points.length > 0)
+    .map((s) => ({
+      points: s.points
+        .filter((p) => p && typeof p.x === "number" && typeof p.y === "number")
+        .map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })),
+      ...(typeof s.color === "string" ? { color: s.color } : {}),
+      ...(typeof s.width === "number" ? { width: s.width } : {}),
+    }))
+    .filter((s) => s.points.length > 0);
+  if (strokes.length === 0) throw new Error("strokes must contain valid points");
+
+  return serialized(join(root, "drawings.json"), async () => {
+    const existing = await loadDrawings(root);
+    const note =
+      typeof input.note === "string" && input.note.trim() ? input.note.trim() : undefined;
+    const item: CanvasDrawing = {
+      slug: input.slug,
+      ...(input.frameName ? { frameName: input.frameName } : {}),
+      ...(input.frameFile ? { frameFile: input.frameFile } : {}),
+      width: Math.round(input.width),
+      height: Math.round(input.height),
+      strokes,
+      ...(note ? { note } : {}),
+      id: `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    const next = [...existing, item].slice(-MAX_DRAWINGS);
+    await writeDrawings(root, next);
+    return next;
+  });
+}
+
+export async function removeDrawing(root: string, id: string): Promise<CanvasDrawing[]> {
+  return serialized(join(root, "drawings.json"), async () => {
+    const next = (await loadDrawings(root)).filter((d) => d.id !== id);
+    await writeDrawings(root, next);
+    return next;
+  });
+}
+
+export async function clearDrawings(root: string, slug?: string): Promise<CanvasDrawing[]> {
+  return serialized(join(root, "drawings.json"), async () => {
+    const next = slug ? (await loadDrawings(root)).filter((d) => d.slug !== slug) : [];
+    await writeDrawings(root, next);
+    return next;
+  });
+}
+
+export function formatDrawingsContext(drawings: CanvasDrawing[]): string {
+  if (!drawings.length) return "";
+  const lines = ["<canvas_drawings>"];
+  drawings.forEach((d, i) => {
+    lines.push(`[${i + 1}] ${d.frameName || d.slug} (${d.slug}) — ${d.strokes.length} stroke(s)`);
+    if (d.frameFile) lines.push(`  frameFile: ${d.frameFile}`);
+    if (d.note) lines.push(`  note: ${d.note}`);
+    lines.push(`  canvas: ${d.width}x${d.height}`);
+  });
+  lines.push("</canvas_drawings>");
+  return lines.join("\n");
+}
+
 /** How frames sit on the preview canvas. Saved in diatomic/layout.json. */
 export interface Layout {
   /** Where frames without a saved position go. */

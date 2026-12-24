@@ -8,6 +8,7 @@ import { watch } from "node:fs";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { inferBrand, renderBrandMarkdown, saveBrand, studyBrandSource } from "./brand.js";
@@ -20,11 +21,18 @@ import { slugify } from "./spec.js";
 import type { Theme } from "./theme.js";
 import {
   addComment,
+  addDrawing,
   addSelection,
+  type CanvasDrawing,
+  type CanvasStroke,
+  clearDrawings,
   clearSelections,
+  formatDrawingsContext,
   formatSelectionsContext,
+  loadDrawings,
   loadSelections,
   loadWorkspace,
+  removeDrawing,
   removeSelection,
   type SelectedElement,
   saveComponent,
@@ -342,6 +350,36 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           emit("selections", next);
           return send(res, 200, "application/json", JSON.stringify(next));
         }
+        if (url.pathname === "/api/drawings") {
+          const b = (body ?? {}) as {
+            action?: unknown;
+            id?: unknown;
+            slug?: unknown;
+            drawing?: Record<string, unknown>;
+          };
+          let next: CanvasDrawing[];
+          if (b.action === "clear") {
+            next = await clearDrawings(
+              options.root,
+              typeof b.slug === "string" ? b.slug : undefined,
+            );
+          } else if (b.action === "remove" && typeof b.id === "string") {
+            next = await removeDrawing(options.root, b.id);
+          } else {
+            const d = (b.drawing ?? b) as Record<string, unknown>;
+            next = await addDrawing(options.root, {
+              slug: typeof d.slug === "string" ? d.slug : "",
+              ...(typeof d.frameName === "string" ? { frameName: d.frameName } : {}),
+              ...(typeof d.frameFile === "string" ? { frameFile: d.frameFile } : {}),
+              width: typeof d.width === "number" ? d.width : 0,
+              height: typeof d.height === "number" ? d.height : 0,
+              strokes: Array.isArray(d.strokes) ? (d.strokes as CanvasStroke[]) : [],
+              ...(typeof d.note === "string" ? { note: d.note } : {}),
+            });
+          }
+          emit("drawings", next);
+          return send(res, 200, "application/json", JSON.stringify(next));
+        }
         if (url.pathname === "/api/prompt") {
           const b = (body ?? {}) as {
             prompt?: unknown;
@@ -365,8 +403,11 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           const selections = Array.isArray(b.selections)
             ? (b.selections as SelectedElement[])
             : await loadSelections(options.root);
+          const drawings = await loadDrawings(options.root);
           const selectionCtx = formatSelectionsContext(selections);
-          const prompt = selectionCtx ? `${rawPrompt}\n\n${selectionCtx}` : rawPrompt;
+          const drawingCtx = formatDrawingsContext(drawings);
+          const extraCtx = [selectionCtx, drawingCtx].filter(Boolean).join("\n\n");
+          const prompt = extraCtx ? `${rawPrompt}\n\n${extraCtx}` : rawPrompt;
           const input: AgentPrompt = {
             prompt,
             ...(typeof b.slug === "string" && b.slug ? { slug: b.slug } : {}),
@@ -423,6 +464,25 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         emit("selections", next);
         return send(res, 200, "application/json", JSON.stringify(next));
       }
+      if (req.method === "DELETE" && url.pathname === "/api/drawings") {
+        const slug = url.searchParams.get("slug") ?? undefined;
+        const next = await clearDrawings(options.root, slug);
+        emit("drawings", next);
+        return send(res, 200, "application/json", JSON.stringify(next));
+      }
+      if (req.method === "GET") {
+        const snap = /^\/api\/snapshots\/([a-z0-9-]+)\.png$/.exec(url.pathname);
+        if (snap) {
+          try {
+            const png = await readFile(join(tmpdir(), "diatomic-snapshots", `${snap[1]}.png`));
+            res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+            res.end(png);
+            return;
+          } catch {
+            return send(res, 404, "text/plain", "Snapshot not found");
+          }
+        }
+      }
       switch (url.pathname) {
         case "/":
         case "/brand": {
@@ -475,6 +535,16 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             "application/json",
             JSON.stringify(await loadSelections(options.root)),
           );
+        case "/api/drawings": {
+          const all = await loadDrawings(options.root);
+          const slug = url.searchParams.get("slug");
+          return send(
+            res,
+            200,
+            "application/json",
+            JSON.stringify(slug ? all.filter((d) => d.slug === slug) : all),
+          );
+        }
         case "/api/workspace": {
           const ws = await loadWorkspace(options.root);
           return send(
