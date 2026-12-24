@@ -9,19 +9,17 @@ const esc = (s) =>
     .replaceAll('"', "&quot;");
 
 function inline(text) {
-  // Split out `code` first so nothing inside it is formatted.
-  return text
-    .split(/(`[^`]+`)/)
-    .map((part) => {
-      if (part.startsWith("`") && part.endsWith("`") && part.length > 1) {
-        return `<code>${esc(part.slice(1, -1))}</code>`;
-      }
-      return esc(part)
-        .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/|#)[^)\s]*)\)/g, '<a href="$2">$1</a>')
-        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
-    })
-    .join("");
+  // Mask `code` spans first so nothing inside them is formatted, while allowing **bold** around them.
+  const codes = [];
+  const masked = text.replace(/`([^`]+)`/g, (_m, code) => {
+    codes.push(`<code>${esc(code)}</code>`);
+    return `@@DTCODE${codes.length - 1}@@`;
+  });
+  return esc(masked)
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/|#)[^)\s]*)\)/g, '<a href="$2">$1</a>')
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+    .replace(/@@DTCODE(\d+)@@/g, (_m, i) => codes[Number(i)]);
 }
 
 export function slugify(text) {
