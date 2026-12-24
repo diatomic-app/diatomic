@@ -225,4 +225,26 @@ describe("comment tools", () => {
       replies: [{ author: "Diatomic", text: "Fixed the padding" }],
     });
   });
+
+  it("shows a project component by name or file via component_show", async () => {
+    await writeFile(
+      join(cwd, "Transactions.svelte"),
+      "<script>export let filter = '';</script><div>{filter}</div>",
+    );
+    const tools = createComponentTools({
+      workspace: join(cwd, "diatomic"),
+      projectRoot: cwd,
+      previewUrl: () => "http://127.0.0.1:4800",
+    });
+    const show = tools.find((t) => t.name === "component_show");
+    const res = await show?.execute("1", { target: "Transactions.svelte" }, undefined);
+    expect(res?.details).toMatchObject({
+      found: true,
+      kind: "project",
+      name: "Transactions",
+      slug: "transactions",
+      file: "Transactions.svelte",
+      previewUrl: "http://127.0.0.1:4800/#transactions",
+    });
+  });
 });

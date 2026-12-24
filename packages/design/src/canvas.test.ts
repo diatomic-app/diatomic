@@ -261,6 +261,59 @@ describe("preview API", () => {
     }
   });
 
+  it("stores picked element selections and attaches them to agent prompts", async () => {
+    const root = await workspace();
+    const received: Array<{ prompt: string; selections?: unknown[] }> = [];
+    const server = await startPreview({
+      root,
+      port: 0,
+      project: false,
+      onPrompt: (input) => {
+        received.push(input);
+      },
+    });
+    try {
+      const added = await post(server.url, "/api/selections", {
+        action: "add",
+        element: {
+          slug: "button",
+          frameName: "Button",
+          frameFile: "src/Button.tsx",
+          tag: "button",
+          component: "Button",
+          label: "Delete",
+          selector: "button.bg-destructive",
+          variant: "destructive",
+          source: { fileName: "src/Button.tsx", lineNumber: 42 },
+        },
+      });
+      expect(added.status).toBe(200);
+      const list = JSON.parse(added.text) as Array<{ id: string; component?: string }>;
+      expect(list).toHaveLength(1);
+      expect(list[0]?.component).toBe("Button");
+
+      const got = await fetch(new URL("/api/selections", server.url));
+      expect(got.status).toBe(200);
+      expect(await got.json()).toHaveLength(1);
+
+      const asked = await post(server.url, "/api/prompt", { prompt: "Make it pill-shaped" });
+      expect(asked.status).toBe(202);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(received[0]?.prompt).toContain("<selected_elements>");
+      expect(received[0]?.prompt).toContain('Button <button> "Delete"');
+      expect(received[0]?.prompt).toContain("src/Button.tsx:42");
+      expect(received[0]?.selections).toHaveLength(1);
+
+      const removed = await post(server.url, "/api/selections", {
+        action: "remove",
+        id: list[0]?.id,
+      });
+      expect(JSON.parse(removed.text)).toHaveLength(0);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("serves the Brand page, infers/studies brand guidelines, and exports brand.md", async () => {
     const root = await workspace();
     const server = await startPreview({ root, port: 0, project: false });

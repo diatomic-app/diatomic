@@ -12,7 +12,7 @@ import { dirname, join, relative } from "node:path";
 import { setupWorkspace } from "@diatomic-app/design";
 import { summarizeImport } from "./preview.js";
 
-export const AGENTS = ["claude", "codex", "opencode", "gemini", "pi"] as const;
+export const AGENTS = ["claude", "codex", "opencode", "gemini", "pi", "antigravity"] as const;
 export type AgentName = (typeof AGENTS)[number];
 
 /** How an agent starts the server: npx, so nothing has to be installed globally. */
@@ -40,6 +40,7 @@ export const LABEL: Record<AgentName, string> = {
   opencode: "OpenCode",
   gemini: "Gemini CLI",
   pi: "Pi",
+  antigravity: "Antigravity",
 };
 
 /** "Claude Code, Codex or Pi", for messages. */
@@ -55,6 +56,7 @@ export const CONFIG_FILE: Record<AgentName, string> = {
   opencode: "opencode.json",
   gemini: ".gemini/settings.json",
   pi: ".pi/mcp.json",
+  antigravity: ".agents/mcp_config.json",
 };
 
 /**
@@ -147,12 +149,15 @@ from an existing codebase, audit brand consistency, or design new components in 
 export function detectAgents(): AgentName[] {
   const which = process.platform === "win32" ? "where" : "which";
   return AGENTS.filter((name) => {
-    try {
-      execFileSync(which, [name], { stdio: "ignore" });
-      return true;
-    } catch {
-      return false;
-    }
+    const bins = name === "antigravity" ? ["agy", "antigravity"] : [name];
+    return bins.some((bin) => {
+      try {
+        execFileSync(which, [bin], { stdio: "ignore" });
+        return true;
+      } catch {
+        return false;
+      }
+    });
   });
 }
 

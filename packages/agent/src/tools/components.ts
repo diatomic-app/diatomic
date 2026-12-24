@@ -14,6 +14,7 @@ import {
   inferDataNeeds,
   loadBrand,
   loadRules,
+  loadSelections,
   loadWorkspace,
   saveBrand,
   saveComponent,
@@ -329,6 +330,138 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
               replies: c.replies,
             }));
           return json({ comments }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "selection_get",
+        label: "Get selected elements",
+        description:
+          "Read the components and subcomponents the user clicked/selected in the live preview, with their frame file, component name, DOM selector, variant, computed styles, and source location.",
+        annotations: READ_ONLY,
+        parameters: {
+          type: "object",
+          properties: {},
+          additionalProperties: false,
+        },
+        async execute() {
+          const selections = await loadSelections(root);
+          return json({ selections }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "component_show",
+        label: "Show component",
+        description:
+          "Open and focus a project component or page (e.g. src/lib/components/Transactions.svelte, Transactions, or a saved Diatomic component) in the live browser preview, ensuring the preview server is running. Returns the live preview URL, frame slug, and component details.",
+        annotations: READ_ONLY,
+        parameters: {
+          type: "object",
+          properties: {
+            target: {
+              type: "string",
+              description:
+                "Component name, slug, or file path (e.g. 'Transactions', 'src/lib/components/Transactions.svelte', or 'primary-button')",
+            },
+          },
+          required: ["target"],
+          additionalProperties: false,
+        },
+        async execute(_id, args: { target: string }) {
+          const query = args.target.trim();
+          if (!query) throw new Error("target must be a non-empty component name, slug, or file");
+          await options.onWorkspaceChange?.();
+          const key = query.toLowerCase();
+          const ws = await loadWorkspace(root);
+          const specMatch = ws.components.find(
+            (c) =>
+              c.spec &&
+              (c.spec.slug === key ||
+                c.spec.name.toLowerCase() === key ||
+                c.file.toLowerCase() === key),
+          );
+          if (specMatch?.spec) {
+            const slug = specMatch.spec.slug;
+            const url = options.previewUrl?.();
+            const findings = checkComponent(
+              specMatch.spec,
+              tokensFor(ws.theme),
+              await rulesFor(options),
+            );
+            return json(
+              {
+                found: true,
+                kind: "spec",
+                name: specMatch.spec.name,
+                slug,
+                file: specMatch.file,
+                findings,
+                ...(url ? { previewUrl: `${url}/#${slug}` } : {}),
+              },
+              previewLine(options, slug),
+            );
+          }
+
+          const scan = await scanProject(project);
+          const compMatch = scan.components.find((c) => {
+            const slug = slugify(c.name);
+            const base = c.file
+              .replace(/^.*\//, "")
+              .replace(/\.[^.]+$/, "")
+              .toLowerCase();
+            return (
+              c.file.toLowerCase() === key ||
+              c.name.toLowerCase() === key ||
+              slug === key ||
+              base === key
+            );
+          });
+          if (compMatch) {
+            const slug = slugify(compMatch.name);
+            const url = options.previewUrl?.();
+            return json(
+              {
+                found: true,
+                kind: "project",
+                name: compMatch.name,
+                slug,
+                file: compMatch.file,
+                frameworks: scan.frameworks,
+                props: compMatch.props,
+                ...(url ? { previewUrl: `${url}/#${slug}` } : {}),
+              },
+              previewLine(options, slug),
+            );
+          }
+
+          const ctx = await scanContext(project);
+          const pageMatch = ctx.pages.find((p) => {
+            const slug = slugify(p.route || p.file);
+            return p.file.toLowerCase() === key || p.route.toLowerCase() === key || slug === key;
+          });
+          if (pageMatch) {
+            const slug = slugify(pageMatch.route || pageMatch.file);
+            const url = options.previewUrl?.();
+            return json(
+              {
+                found: true,
+                kind: "page",
+                name: pageMatch.route || pageMatch.file,
+                slug,
+                file: pageMatch.file,
+                ...(url ? { previewUrl: `${url}/#${slug}` } : {}),
+              },
+              previewLine(options, slug),
+            );
+          }
+
+          throw new Error(
+            `No component or page matching "${query}". Project components: ${
+              scan.components
+                .slice(0, 10)
+                .map((c) => c.name)
+                .join(", ") || "none"
+            }. Saved specs: ${ws.components.map((c) => c.spec?.name ?? c.file).join(", ") || "none"}.`,
+          );
         },
       } as AgentTool<never>,
       {

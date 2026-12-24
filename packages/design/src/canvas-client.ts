@@ -17,6 +17,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   if (!layout.expanded) layout.expanded = [];
   if (!layout.alone) layout.alone = [];
   let commenting = false;
+  let picking = false;
+  let selections = [];
   let draft = null;
   let openThread = "";
   let view = JSON.parse(sessionStorage.getItem("dt-view") || "null");
@@ -275,6 +277,24 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       e.preventDefault();
       return;
     }
+    if (picking && frame && frame.classList.contains("spec") && e.button === 0 && !spaceDown) {
+      const target = e.target.closest(".frame-body") ? e.target : null;
+      if (target && !target.classList.contains("frame-body")) {
+        e.preventDefault();
+        e.stopPropagation();
+        const r = target.getBoundingClientRect();
+        const fig = target.closest("figure");
+        const variant = fig && fig.querySelector("figcaption") ? fig.querySelector("figcaption").textContent.trim() : "";
+        addPickedElement(frame.dataset.slug, {
+          tag: target.tagName.toLowerCase(),
+          label: (target.getAttribute("aria-label") || target.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
+          selector: target.tagName.toLowerCase() + (target.className ? "." + String(target.className).trim().split(/\s+/).slice(0, 2).join(".") : ""),
+          variant: variant || undefined,
+          rect: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+        });
+        return;
+      }
+    }
     if (e.button === 1 || spaceDown || (!frame && e.button === 0)) {
       focusAfterResize = "";
       recentFocus = "";
@@ -353,13 +373,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else if (e.key === "ArrowLeft" && !e.shiftKey) { step(-1); return; }
     else if (e.key === "ArrowRight" && !e.shiftKey) { step(1); return; }
     if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) { setCommenting(!commenting); return; }
+    if ((e.key === "d" || e.key === "D") && !e.metaKey && !e.ctrlKey && !e.altKey) { setPicking(!picking); return; }
     if (e.code === "Space") { spaceDown = true; canvas.classList.add("grab"); if (e.target === document.body) e.preventDefault(); }
     else if (e.shiftKey && e.key === "!") fit(frames());
     else if (e.shiftKey && e.key === "@") { const f = frames().find((x) => x.dataset.slug === selected); if (f) fit([f], 1); }
     else if (e.shiftKey && e.key === ")") { view.z = 1; apply(); }
     else if (e.key === "=" || e.key === "+") zoomCenter(1.2);
     else if (e.key === "-") zoomCenter(1 / 1.2);
-    else if (e.key === "Escape") { if (commenting) setCommenting(false); else select(""); }
+    else if (e.key === "Escape") { if (picking) setPicking(false); else if (commenting) setCommenting(false); else select(""); }
   });
   document.addEventListener("keyup", (e) => {
     if (e.code === "Space") { spaceDown = false; canvas.classList.remove("grab"); }
@@ -456,6 +477,12 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       else if (a === "show-selected") { open = new Set(selected ? [selected] : (data.recent || []).slice(0, 1)); data.showAll = false; saveOpen(); applyOpen(); place(); fit(frames()); }
       else if (a === "zoom-100") { view.z = 1; apply(); }
       else if (a === "reset") { layout.frames = {}; place(); fit(frames()); save(); }
+      else if (a === "pick") setPicking(!picking);
+      else if (a === "voice") toggleVoice();
+      else if (a === "tts") toggleTts();
+      else if (a === "pick-remove" && t.dataset.id) removePickedElement(t.dataset.id);
+      else if (a === "pick-clear") clearPickedElements();
+      else if (a === "pick-focus" && t.dataset.slug) focusFrame(t.dataset.slug);
       else if (a === "comment") setCommenting(!commenting);
       else if (a === "cancel-comment") setCommenting(false);
       else if (a === "post-comment") submitDraft();
@@ -481,11 +508,72 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function setCommenting(on) {
+    if (on && picking) setPicking(false);
     commenting = on;
     canvas.classList.toggle("commenting", on);
     const b = $("[data-action=comment]");
     if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
     if (!on) { $("#composer").hidden = true; draft = null; }
+  }
+
+  function broadcastPickMode(on) {
+    for (const iframe of $$("iframe.live-frame")) {
+      if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:pick-mode", enabled: on }, "*");
+    }
+  }
+
+  function setPicking(on) {
+    if (on && commenting) setCommenting(false);
+    picking = on;
+    canvas.classList.toggle("picking", on);
+    const b = $("[data-action=pick]");
+    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+    broadcastPickMode(on);
+  }
+
+  function pickChipsHtml() {
+    if (!selections.length) return "";
+    return selections.map((s, i) => {
+      const target = s.component ? s.component + " <" + s.tag + ">" : "<" + s.tag + ">";
+      const text = s.label ? " \"" + s.label + "\"" : "";
+      const title = (s.frameName || s.slug) + " · " + target + text + "\n" + s.selector + (s.source && s.source.fileName ? "\n" + s.source.fileName + (s.source.lineNumber ? ":" + s.source.lineNumber : "") : "");
+      return "<span class=pick-chip title=\"" + esc(title) + "\">" +
+        "<span class=pick-label data-action=pick-focus data-slug=\"" + esc(s.slug) + "\">[" + (i + 1) + "] " + esc(s.frameName || s.slug) + " · " + esc(target) + esc(text) + "</span>" +
+        "<button type=button class=pick-del data-action=pick-remove data-id=\"" + esc(s.id) + "\" aria-label=\"Remove selection\">×</button></span>";
+    }).join("") + "<button type=button class=pick-clear data-action=pick-clear>Clear</button>";
+  }
+
+  function syncPickChips() {
+    const el = $("#pick-chips");
+    if (!el) return;
+    el.innerHTML = pickChipsHtml();
+    el.hidden = !selections.length;
+  }
+
+  function addPickedElement(slug, element) {
+    const f = allFrames().find((x) => x.dataset.slug === slug);
+    const spec = data.specs[slug];
+    const frameName = f ? f.dataset.name : spec ? spec.name : slug;
+    const frameFile = f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : undefined;
+    const payload = Object.assign({ slug: slug, frameName: frameName, frameFile: frameFile }, element);
+    post("/api/selections", { action: "add", element: payload }).then((next) => {
+      if (Array.isArray(next)) { selections = next; syncPickChips(); }
+      if (!panels.inspector) setPanel("inspector", true);
+      if (selected !== slug) select(slug, false);
+      toast("Selected " + (element.component || "<" + element.tag + ">") + ".", true);
+    }).catch(saveFailed);
+  }
+
+  function removePickedElement(id) {
+    post("/api/selections", { action: "remove", id: id }).then((next) => {
+      if (Array.isArray(next)) { selections = next; syncPickChips(); }
+    }).catch(saveFailed);
+  }
+
+  function clearPickedElements() {
+    post("/api/selections", { action: "clear" }).then((next) => {
+      if (Array.isArray(next)) { selections = next; syncPickChips(); }
+    }).catch(saveFailed);
   }
 
   function esc(s) {
@@ -622,6 +710,79 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   const WARN_ICON = "<svg aria-hidden=true width=16 height=16 viewBox='0 0 16 16'><circle cx=8 cy=8 r=7 fill='#ea580c'/><rect x=7.25 y=4 width=1.5 height=5 rx=.75 fill='#fff'/><circle cx=8 cy=11.3 r=.9 fill='#fff'/></svg>";
   const PASS_ICON = "<svg aria-hidden=true width=16 height=16 viewBox='0 0 16 16' fill=none stroke='#16a34a' stroke-width=1.6 stroke-linecap=round stroke-linejoin=round><path d='M3.5 8.5l3 3 6-6.5'/></svg>";
   const SEND_ICON = "<svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=none stroke=currentColor stroke-width=1.5 stroke-linecap=round stroke-linejoin=round><path d='M6 10V2M2.5 5.5L6 2l3.5 3.5'/></svg>";
+  const MIC_ICON = "<svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=none stroke=currentColor stroke-width=1.3 stroke-linecap=round stroke-linejoin=round><rect x='4.2' y='1.2' width='3.6' height='5.8' rx='1.8'/><path d='M2.4 5.8a3.6 3.6 0 0 0 7.2 0M6 9.4v1.6'/></svg>";
+  const SPEAKER_ICON = "<svg aria-hidden=true width=12 height=12 viewBox='0 0 12 12' fill=none stroke=currentColor stroke-width=1.3 stroke-linecap=round stroke-linejoin=round><path d='M2 4.5h2l2.8-2.2v7.4L4 7.5H2zM8.8 4.2a2.5 2.5 0 0 1 0 3.6'/></svg>";
+  let voiceListening = false;
+  let voiceRec = null;
+  let voicePrefix = "";
+  let ttsEnabled = sessionStorage.getItem("dt-tts") === "1";
+  let lastSpokenId = "";
+  function speakReply(msg) {
+    if (!ttsEnabled || !msg || msg.role !== "assistant" || msg.status === "streaming" || !msg.text || msg.id === lastSpokenId) return;
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    lastSpokenId = msg.id;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(msg.text.slice(0, 500));
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+  function syncVoiceButtons() {
+    const vb = $("[data-action=voice]");
+    if (vb) {
+      vb.setAttribute("aria-pressed", voiceListening ? "true" : "false");
+      vb.title = voiceListening ? "Stop voice dictation" : "Dictate prompt (voice-to-text)";
+    }
+    const tb = $("[data-action=tts]");
+    if (tb) tb.setAttribute("aria-pressed", ttsEnabled ? "true" : "false");
+  }
+  function toggleTts() {
+    ttsEnabled = !ttsEnabled;
+    sessionStorage.setItem("dt-tts", ttsEnabled ? "1" : "0");
+    if (!ttsEnabled && typeof window !== "undefined" && "speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+    syncVoiceButtons();
+    toast(ttsEnabled ? "Spoken replies on." : "Spoken replies off.", true);
+  }
+  function toggleVoice() {
+    if (voiceListening && voiceRec) {
+      voiceListening = false;
+      try { voiceRec.stop(); } catch {}
+      syncVoiceButtons();
+      return;
+    }
+    const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) {
+      toast("Voice dictation isn't supported in this browser.", false);
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = navigator.language || "en-US";
+      voicePrefix = askDraft.trim() ? askDraft.trim() + " " : "";
+      rec.onresult = (ev) => {
+        let transcript = "";
+        for (let i = 0; i < ev.results.length; i++) transcript += ev.results[i][0].transcript;
+        askDraft = (voicePrefix + transcript).trim();
+        const ta = $("#ask textarea");
+        if (ta) ta.value = askDraft;
+      };
+      rec.onerror = () => { voiceListening = false; syncVoiceButtons(); };
+      rec.onend = () => { voiceListening = false; syncVoiceButtons(); };
+      voiceRec = rec;
+      voiceListening = true;
+      rec.start();
+      syncVoiceButtons();
+      toast("Listening… speak your prompt.", true);
+    } catch {
+      voiceListening = false;
+      syncVoiceButtons();
+      toast("Couldn't start microphone dictation.", false);
+    }
+  }
   let fixes = [];
   let askDraft = "";
   let askFor = "";
@@ -730,14 +891,20 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else chatMessages.push(msg);
     if (chatMessages.length > 100) chatMessages = chatMessages.slice(-100);
     syncChatFeed();
+    speakReply(msg);
   }
   function ask(name) {
     if (askFor !== selected) { askDraft = ""; askFor = selected; promptHistIdx = -1; }
     const m = askStatusMeta();
+    const hasTts = typeof window !== "undefined" && "speechSynthesis" in window;
     return "<div class=grow></div><div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
-      "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
+      "<form class=ask id=ask><div class=pick-chips id=pick-chips" + (selections.length ? "" : " hidden") + ">" + pickChipsHtml() + "</div>" +
+      "<textarea rows=1 aria-label=\"Ask your agent\" placeholder=\"Ask your agent about " + esc(name) + "…\">" + esc(askDraft) + "</textarea>" +
       "<div class=ask-row><span class=ask-status data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span></span>" +
-      "<button type=submit class=send aria-label=\"" + esc(m.actionLabel) + "\" title=\"" + esc(m.actionTitle) + "\">" + SEND_ICON + "</button></div></form>";
+      "<span class=ask-actions>" +
+      (hasTts ? "<button type=button class=voice-btn data-action=tts aria-pressed=\"" + (ttsEnabled ? "true" : "false") + "\" aria-label=\"Read agent replies aloud\" title=\"Read agent replies aloud\">" + SPEAKER_ICON + "</button>" : "") +
+      "<button type=button class=voice-btn data-action=voice aria-pressed=\"" + (voiceListening ? "true" : "false") + "\" aria-label=\"Dictate prompt\" title=\"" + (voiceListening ? "Stop voice dictation" : "Dictate prompt (voice-to-text)") + "\">" + MIC_ICON + "</button>" +
+      "<button type=submit class=send aria-label=\"" + esc(m.actionLabel) + "\" title=\"" + esc(m.actionTitle) + "\">" + SEND_ICON + "</button></span></div></form>";
   }
   function tweak(hint, body) {
     const open = sessionStorage.getItem("dt-tweak") === "1";
@@ -859,9 +1026,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       file: f && f.dataset.file ? f.dataset.file : spec && spec.source ? spec.source.file : "",
     };
   }
+  function selectionsSummary() {
+    if (!selections.length) return "";
+    return "\n\n<selected_elements>\n" + selections.map((s, i) => {
+      const target = s.component ? s.component + " <" + s.tag + ">" : "<" + s.tag + ">";
+      const loc = s.source && s.source.fileName ? " (" + s.source.fileName + (s.source.lineNumber ? ":" + s.source.lineNumber : "") + ")" : "";
+      return "[" + (i + 1) + "] " + (s.frameName || s.slug) + ": " + target + (s.label ? " \"" + s.label + "\"" : "") + loc + " | selector: " + s.selector + (s.variant ? " | variant: " + s.variant : "");
+    }).join("\n") + "\n</selected_elements>";
+  }
   function askPrompt() {
     const ctx = askContext();
-    return askDraft.trim() + "\n\nThis is about " + ctx.name + (ctx.file ? " (" + ctx.file + ")" : "") +
+    return askDraft.trim() + selectionsSummary() + "\n\nThis is about " + ctx.name + (ctx.file ? " (" + ctx.file + ")" : "") +
       ", open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
   }
   document.addEventListener("submit", (e) => {
@@ -876,11 +1051,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     const btn = e.target.querySelector(".send");
     const ctx = askContext();
+    const rawPrompt = askDraft.trim() + "\n\nThis is about " + ctx.name + (ctx.file ? " (" + ctx.file + ")" : "") +
+      ", open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
     if (btn) btn.disabled = true;
     fetch("/api/prompt", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt: text, slug: selected, name: ctx.name, file: ctx.file }),
+      body: JSON.stringify({ prompt: rawPrompt, slug: selected, name: ctx.name, file: ctx.file, selections: selections }),
     }).then((r) => {
       if (r.ok) return r.json().then((res) => ({ ok: true, res: res }));
       return r.text().then((msg) => ({ ok: false, status: r.status, msg: msg }));
@@ -1201,9 +1378,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   window.addEventListener("message", (e) => {
     const msg = e.data;
-    if (!msg || (msg.type !== "diatomic:frame" && msg.type !== "diatomic:focus")) return;
+    if (!msg || (msg.type !== "diatomic:frame" && msg.type !== "diatomic:focus" && msg.type !== "diatomic:picked" && msg.type !== "diatomic:pick-cancel")) return;
+    if (msg.type === "diatomic:pick-cancel") {
+      setPicking(false);
+      return;
+    }
     const iframe = $$("iframe.live-frame").find((f) => f.contentWindow === e.source);
     if (!iframe) return;
+    if (msg.type === "diatomic:picked" && msg.element) {
+      addPickedElement(iframe.closest(".frame").dataset.slug, msg.element);
+      return;
+    }
     if (msg.type === "diatomic:focus") {
       if (!panels.inspector) setPanel("inspector", true);
       focusFrame(iframe.closest(".frame").dataset.slug);
@@ -1211,6 +1396,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     }
     const frame = iframe.closest(".frame");
     const slug = frame.dataset.slug;
+    if (picking && iframe.contentWindow) {
+      iframe.contentWindow.postMessage({ type: "diatomic:pick-mode", enabled: true }, "*");
+    }
     const targetDevice = frameDevice(slug);
     if (msg.device && msg.device !== targetDevice) sendDevice(frame, iframe);
     else if (frame.dataset.kind === "page" && msg.width !== DEVICES[targetDevice].width) sendDevice(frame, iframe);
@@ -1523,6 +1711,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es.addEventListener("status", (e) => { agentState = JSON.parse(e.data) || { connected: false }; syncAskStatus(); syncChatFeed(); });
       es.addEventListener("chat-history", (e) => { chatMessages = JSON.parse(e.data) || []; syncChatFeed(); });
       es.addEventListener("chat", (e) => upsertChat(JSON.parse(e.data)));
+      es.addEventListener("selections", (e) => { selections = JSON.parse(e.data) || []; syncPickChips(); });
       es.addEventListener("changed", (e) => { const slugs = JSON.parse(e.data).slugs; openFrames(slugs); markEditing(slugs, "Updated", 2200); });
       // EventSource fires its own "open" event, with no data, when it connects.
       es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
@@ -1554,5 +1743,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
   window.addEventListener("resize", apply);
+  if (document.body.dataset.live === "true") {
+    fetch("/api/selections").then((r) => (r.ok ? r.json() : [])).then((list) => {
+      if (Array.isArray(list)) { selections = list; syncPickChips(); }
+    }).catch(() => {});
+  }
   init(true);
 })();`;

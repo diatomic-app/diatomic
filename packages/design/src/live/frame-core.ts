@@ -468,7 +468,13 @@ function overlaysIn(
   // A component frame holds a handful of elements; stop early on a huge one rather than stall.
   for (let i = 0; i < all.length && i < 3000; i++) {
     const el = all[i] as Element;
-    if (el === root || el.tagName === "SCRIPT" || el.tagName === "STYLE") continue;
+    if (
+      el === root ||
+      el.tagName === "SCRIPT" ||
+      el.tagName === "STYLE" ||
+      el.closest(".dt-pick-ui")
+    )
+      continue;
     const style = getComputedStyle(el);
     if (style.position !== "fixed" && style.position !== "absolute") continue;
     if (style.display === "none" || style.visibility === "hidden") continue;
@@ -567,6 +573,7 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
     );
   };
   const interacted = (e: Event) => {
+    if (pickEnabled) return;
     if (isTextField(e.target)) {
       if (e.type === "pointerdown") noteInteraction();
       return;
@@ -581,19 +588,27 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
   document.addEventListener("animationend", later);
   // Double-clicking a frame's content focuses the frame on the canvas, as on its title.
-  document.addEventListener("dblclick", () => parent.postMessage({ type: "diatomic:focus" }, "*"));
+  document.addEventListener("dblclick", () => {
+    if (!pickEnabled) parent.postMessage({ type: "diatomic:focus" }, "*");
+  });
   window.addEventListener("load", later);
   // Colours that animate (a mode switch, a hover) are checked once they settle.
   document.addEventListener("transitionend", later);
   modeHooks.add(later);
-  // The frame's viewport toggle: pages and components take the chosen width and re-measure.
+  const setPickMode = installElementPicker();
+  // The frame's viewport toggle and pick mode: pages and components respond to parent messages.
   window.addEventListener("message", (e) => {
     const msg = e.data as {
       type?: string;
       device?: DeviceName;
       width?: number;
       height?: number;
+      enabled?: boolean;
     } | null;
+    if (msg?.type === "diatomic:pick-mode") {
+      setPickMode(Boolean(msg.enabled));
+      return;
+    }
     if (msg?.type !== "diatomic:device" || !msg.width || !msg.height) return;
     setDevice({ width: msg.width, height: msg.height }, msg.device);
     later();
@@ -719,7 +734,8 @@ export function contrastProblems(root: HTMLElement): string[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const el = node.parentElement;
-    if (!el || !node.textContent?.trim() || el.closest(".dt-error, figcaption")) continue;
+    if (!el || !node.textContent?.trim() || el.closest(".dt-error, .dt-pick-ui, figcaption"))
+      continue;
     const style = getComputedStyle(el);
     if (style.visibility === "hidden" || Number(style.opacity) === 0) continue;
     if (el.closest("[disabled], [aria-disabled='true']")) continue;
@@ -738,4 +754,253 @@ export function contrastProblems(root: HTMLElement): string[] {
       );
   }
   return out;
+}
+
+// ---- Element picker (ALL-181) -------------------------------------------------------------
+
+export interface PickedElement {
+  tag: string;
+  component?: string;
+  label?: string;
+  selector: string;
+  variant?: string;
+  html: string;
+  styles: Record<string, string>;
+  rect: { x: number; y: number; width: number; height: number };
+  source?: { fileName: string; lineNumber?: number; columnNumber?: number };
+}
+
+let pickEnabled = false;
+
+interface FiberLike {
+  type?: { displayName?: string; name?: string } | string;
+  _debugOwner?: FiberLike | null;
+  _debugSource?: { fileName?: string; lineNumber?: number; columnNumber?: number };
+  return?: FiberLike | null;
+}
+
+function reactMetadata(el: Element): {
+  component?: string;
+  source?: { fileName: string; lineNumber?: number; columnNumber?: number };
+} {
+  const key = Object.keys(el).find(
+    (k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"),
+  );
+  if (!key) return {};
+  let fiber = (el as unknown as Record<string, unknown>)[key] as FiberLike | null | undefined;
+  let component: string | undefined;
+  let source: { fileName: string; lineNumber?: number; columnNumber?: number } | undefined;
+  for (let steps = 0; fiber && steps < 18; steps++, fiber = fiber.return ?? fiber._debugOwner) {
+    if (!source && fiber._debugSource?.fileName) {
+      source = {
+        fileName: fiber._debugSource.fileName,
+        ...(typeof fiber._debugSource.lineNumber === "number"
+          ? { lineNumber: fiber._debugSource.lineNumber }
+          : {}),
+        ...(typeof fiber._debugSource.columnNumber === "number"
+          ? { columnNumber: fiber._debugSource.columnNumber }
+          : {}),
+      };
+    }
+    if (!component && fiber.type && typeof fiber.type !== "string") {
+      const name = fiber.type.displayName || fiber.type.name;
+      if (name && !name.startsWith("_") && name !== "Anonymous") component = name;
+    }
+    if (component && source) break;
+  }
+  return {
+    ...(component ? { component } : {}),
+    ...(source ? { source } : {}),
+  };
+}
+
+function cssSelectorFor(el: Element): string {
+  const parts: string[] = [];
+  for (let cur: Element | null = el; cur && cur.nodeType === 1 && parts.length < 4; ) {
+    const tag = cur.tagName.toLowerCase();
+    if (tag === "html" || tag === "body" || cur.id === "root") break;
+    if (cur.id) {
+      parts.unshift(`#${CSS.escape(cur.id)}`);
+      break;
+    }
+    const testId = cur.getAttribute("data-testid");
+    if (testId) {
+      parts.unshift(`${tag}[data-testid="${CSS.escape(testId)}"]`);
+      break;
+    }
+    let seg = tag;
+    const cls =
+      typeof cur.className === "string"
+        ? cur.className
+            .trim()
+            .split(/\s+/)
+            .filter((c) => c && !c.startsWith("dt-") && c.length <= 28)
+            .slice(0, 2)
+        : [];
+    if (cls.length) seg += cls.map((c) => `.${CSS.escape(c)}`).join("");
+    const parent: HTMLElement | null = cur.parentElement;
+    if (parent) {
+      const tagUpper = cur.tagName;
+      const sameTag = Array.from(parent.children).filter((c) => c.tagName === tagUpper);
+      if (sameTag.length > 1) seg += `:nth-of-type(${sameTag.indexOf(cur) + 1})`;
+    }
+    parts.unshift(seg);
+    cur = parent;
+  }
+  return parts.join(" > ") || el.tagName.toLowerCase();
+}
+
+export function describePickedElement(el: Element): PickedElement {
+  const tag = el.tagName.toLowerCase();
+  const meta = reactMetadata(el);
+  const component =
+    meta.component ||
+    el.getAttribute("data-component") ||
+    el.closest("[data-component]")?.getAttribute("data-component") ||
+    undefined;
+  const rawLabel =
+    el.getAttribute("aria-label") ||
+    el.getAttribute("placeholder") ||
+    el.getAttribute("alt") ||
+    el.getAttribute("title") ||
+    el.textContent?.replace(/\s+/g, " ").trim() ||
+    "";
+  const label = rawLabel ? rawLabel.slice(0, 60) : undefined;
+  const variant =
+    el.closest("figure")?.querySelector("figcaption")?.textContent?.trim() || undefined;
+  const cs = getComputedStyle(el);
+  const rect = el.getBoundingClientRect();
+  const html = el.outerHTML.replace(/\s+/g, " ").trim().slice(0, 240);
+  return {
+    tag,
+    ...(component ? { component } : {}),
+    ...(label ? { label } : {}),
+    selector: cssSelectorFor(el),
+    ...(variant ? { variant } : {}),
+    html,
+    styles: {
+      display: cs.display,
+      color: cs.color,
+      backgroundColor: cs.backgroundColor,
+      fontSize: cs.fontSize,
+      fontWeight: cs.fontWeight,
+      padding: cs.padding,
+      borderRadius: cs.borderRadius,
+    },
+    rect: {
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    },
+    ...(meta.source ? { source: meta.source } : {}),
+  };
+}
+
+function installElementPicker(): (enabled: boolean) => void {
+  let box: HTMLDivElement | null = null;
+  let tagEl: HTMLDivElement | null = null;
+  let hovered: Element | null = null;
+
+  const ensureOverlay = () => {
+    if (box) return;
+    box = document.createElement("div");
+    box.className = "dt-pick-ui";
+    box.style.cssText =
+      "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #9b6bff;background:rgba(155,107,255,0.14);border-radius:3px;display:none;box-sizing:border-box;";
+    tagEl = document.createElement("div");
+    tagEl.className = "dt-pick-ui";
+    tagEl.style.cssText =
+      "position:fixed;pointer-events:none;z-index:2147483647;background:#16161f;color:#ecebf2;border:1px solid rgba(155,107,255,0.6);border-radius:4px;padding:2px 6px;font:11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;display:none;box-shadow:0 4px 12px rgba(0,0,0,0.35);";
+    document.body.append(box, tagEl);
+  };
+
+  const hide = () => {
+    hovered = null;
+    if (box) box.style.display = "none";
+    if (tagEl) tagEl.style.display = "none";
+  };
+
+  const pickableAt = (x: number, y: number): Element | null => {
+    const el = document.elementFromPoint(x, y);
+    if (!el || el.closest(".dt-pick-ui") || el.tagName === "HTML" || el.tagName === "BODY") {
+      return null;
+    }
+    if (el.id === "root" || el.classList.contains("dt-grid")) return null;
+    return el;
+  };
+
+  const onMove = (e: PointerEvent) => {
+    if (!pickEnabled) return;
+    const el = pickableAt(e.clientX, e.clientY);
+    if (!el) {
+      hide();
+      return;
+    }
+    hovered = el;
+    ensureOverlay();
+    const r = el.getBoundingClientRect();
+    if (box) {
+      box.style.display = "block";
+      box.style.left = `${r.left}px`;
+      box.style.top = `${r.top}px`;
+      box.style.width = `${r.width}px`;
+      box.style.height = `${r.height}px`;
+    }
+    if (tagEl) {
+      const meta = reactMetadata(el);
+      const text =
+        el.getAttribute("aria-label") || el.textContent?.replace(/\s+/g, " ").trim().slice(0, 24);
+      const head = meta.component
+        ? `${meta.component} <${el.tagName.toLowerCase()}>`
+        : `<${el.tagName.toLowerCase()}>`;
+      tagEl.textContent = text ? `${head} "${text}"` : head;
+      tagEl.style.display = "block";
+      tagEl.style.left = `${Math.max(4, Math.min(window.innerWidth - 180, r.left))}px`;
+      tagEl.style.top = `${r.top >= 24 ? r.top - 22 : r.bottom + 4}px`;
+    }
+  };
+
+  const onClick = (e: MouseEvent) => {
+    if (!pickEnabled) return;
+    const el = pickableAt(e.clientX, e.clientY) ?? hovered;
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    parent.postMessage({ type: "diatomic:picked", element: describePickedElement(el) }, "*");
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (!pickEnabled) return;
+    if (pickableAt(e.clientX, e.clientY)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (pickEnabled && e.key === "Escape") {
+      e.preventDefault();
+      parent.postMessage({ type: "diatomic:pick-cancel" }, "*");
+    }
+  };
+
+  return (enabled: boolean) => {
+    if (pickEnabled === enabled) return;
+    pickEnabled = enabled;
+    document.documentElement.style.cursor = enabled ? "crosshair" : "";
+    if (enabled) {
+      document.addEventListener("pointermove", onMove, true);
+      document.addEventListener("pointerdown", onPointerDown, true);
+      document.addEventListener("click", onClick, true);
+      document.addEventListener("keydown", onKeyDown, true);
+    } else {
+      document.removeEventListener("pointermove", onMove, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      hide();
+    }
+  };
 }

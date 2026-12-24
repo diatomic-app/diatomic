@@ -83,7 +83,7 @@ describe("diatomic setup", () => {
     ).toMatch(/name: diatomic-brand-guidelines/);
     const checks = await runChecks(root, { port: 0, host: "127.0.0.1" });
     expect(checks.map((c) => c.text)).toContain(
-      "Set up for Claude Code, Codex, OpenCode, Gemini CLI, Pi",
+      "Set up for Claude Code, Codex, OpenCode, Gemini CLI, Pi, Antigravity",
     );
   });
 
