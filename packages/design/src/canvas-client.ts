@@ -890,8 +890,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       else if (a === "pick") setPicking(!picking);
       else if (a === "draw") setDrawing(!drawing);
       else if (a === "draw-color") {
-        drawColor = btn.dataset.color || "#ef4444";
-        for (const sw of $$(".draw-swatch")) sw.setAttribute("aria-pressed", sw === btn ? "true" : "false");
+        drawColor = t.dataset.color || "#ef4444";
+        for (const sw of $$(".draw-swatch")) sw.setAttribute("aria-pressed", sw === t ? "true" : "false");
       }
       else if (a === "draw-undo") {
         if (draftStrokes.length) {
