@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-23
+
+### Added
+
+- **Voice-to-text & spoken replies in the live preview** (`ALL-183`): Added a microphone dictation button (Web Speech API streaming directly into the Ask box) and a toggleable speaker button (`window.speechSynthesis`) to read concise agent replies aloud.
+- **`selection_get` MCP tool & `/api/selections`** (`ALL-181`): Persists picked elements in `diatomic/selections.json` (`/api/selections` `GET`/`POST`/`DELETE` + SSE) and exposes `selection_get` over MCP so external agents can inspect selected subcomponents directly.
+- Updated `apps/docs/pages/mcp.html` and `apps/docs/pages/tools.html` to document `selection_get`.
+
 ## [0.15.0] - 2026-12-22
 
 ### Added
