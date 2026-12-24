@@ -1,13 +1,18 @@
-import { dirname, isAbsolute, join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import {
   addComment,
   BRAND_CATEGORIES,
   BRAND_SOURCES,
+  type BrandGuidelines,
   COMPONENT_SPEC_SCHEMA,
+  changeSource,
   checkBrandCompliance,
   checkComponent,
+  describeBrand,
   describeContext,
   describeDataNeeds,
+  describeEdits,
   describeScan,
   importProject,
   inferBrand,
@@ -16,6 +21,8 @@ import {
   loadRules,
   loadSelections,
   loadWorkspace,
+  mergeBrand,
+  type SourceChange,
   saveBrand,
   saveComponent,
   saveExamples,
@@ -64,8 +71,13 @@ const WRITES = {
   idempotentHint: true,
 };
 
+const SAVE = {
+  type: "boolean" as const,
+  description: "Save the guidelines, if the project has none yet",
+};
+
 function json(value: unknown, extra = ""): ToolResult {
-  return { ...text(`${JSON.stringify(value, null, 2)}${extra}`), details: value };
+  return { ...text(`${JSON.stringify(value)}${extra}`), details: value };
 }
 
 const previewLine = (options: DesignToolOptions, slug?: string) => {
@@ -103,6 +115,18 @@ async function savedSpec(options: DesignToolOptions, name: string) {
   return found.spec;
 }
 
+/** Write exported files under diatomic/export/. Returns their paths, relative to the project. */
+async function saveExport(root: string, project: string, files: Record<string, string>) {
+  const saved: string[] = [];
+  for (const [file, body] of Object.entries(files)) {
+    const path = join(root, "export", file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, `${body.trimEnd()}\n`);
+    saved.push(relative(project, path));
+  }
+  return saved;
+}
+
 export function createComponentTools(options: DesignToolOptions = {}): AgentTool[] {
   const tools: AgentTool<never>[] = createSpecTools({
     theme: (inline) => themeFor(options, inline),
@@ -115,6 +139,12 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             (await loadWorkspace(options.workspace as string)).components.flatMap((c) =>
               c.spec ? [c.spec] : [],
             ),
+          saveExport: (files) =>
+            saveExport(
+              options.workspace as string,
+              options.projectRoot ?? dirname(options.workspace as string),
+              files,
+            ),
         }
       : {}),
   }) as AgentTool<never>[];
@@ -122,18 +152,47 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
   if (options.workspace) {
     const root = options.workspace;
     const project = options.projectRoot ?? dirname(root);
+    // Saved here, guidelines don't pass through the model, which would type them all out again.
+    const saveNew = async (guidelines: BrandGuidelines, extra = ""): Promise<ToolResult> => {
+      if (await loadBrand(root))
+        throw new Error(
+          "The project already has brand guidelines, so these weren't saved. Read them with brand_get, and change them with brand_write and merge.",
+        );
+      const { brand } = await saveBrand(root, guidelines);
+      await options.onWorkspaceChange?.();
+      return {
+        ...text(
+          `Saved to diatomic/brand.json and brand.md.\n${describeBrand(brand)}${extra}${previewLine(options)}`,
+        ),
+        details: { rules: brand.rules.length },
+      };
+    };
     tools.push(
       {
         name: "project_scan",
         label: "Scan project",
         description:
-          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte, Solid, Preact) with their variant props. Returns the frameworks it found, the theme it infers and the components the live preview renders from source. Reads files only; changes nothing.",
+          "Scan the project's source for its existing design system: design tokens (CSS variables, Tailwind @theme and config, SCSS variables, DTCG token files) and components (React, Vue, Svelte, Solid, Preact) with their variant props. Returns the frameworks, the theme it infers and the components' names and files. Pass search to get only the components you need, with their variants. Reads files only; changes nothing.",
         annotations: READ_ONLY,
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-        async execute() {
+        parameters: {
+          type: "object",
+          properties: {
+            search: {
+              type: "string",
+              description: "Only components whose name or file contains this",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { search?: string }) {
           const scan = await scanProject(project);
+          const wanted = args.search?.trim().toLowerCase();
+          if (wanted)
+            scan.components = scan.components.filter((c) =>
+              `${c.name} ${c.file}`.toLowerCase().includes(wanted),
+            );
           return {
-            ...text(describeScan(scan)),
+            ...text(describeScan(scan, { components: true, props: Boolean(wanted) })),
             details: {
               theme: scan.theme,
               themeSources: scan.themeSources,
@@ -148,10 +207,19 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         description:
           "List the project's pages (Next.js app/ and pages/ routes, or a routes/ folder) with their files, and its docs (README, docs/, design and contributing guides, MDX) with a title and the start of each. Call it before building UI in a project: read the pages closest to what you're building to reuse their components, layout and patterns, and read the docs that set rules. The live preview renders the pages too. Reads files only; changes nothing.",
         annotations: READ_ONLY,
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-        async execute() {
+        parameters: {
+          type: "object",
+          properties: {
+            search: {
+              type: "string",
+              description: "Only pages and docs whose route, file or title contains this",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { search?: string }) {
           const context = await scanContext(project);
-          return { ...text(describeContext(context)), details: context };
+          return { ...text(describeContext(context, args.search)), details: context };
         },
       } as AgentTool<never>,
       {
@@ -166,7 +234,8 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
           const result = await importProject(project, root);
           await options.onWorkspaceChange?.();
           const lines = [
-            describeScan(result.scan),
+            // project_scan lists the components: this is about the theme.
+            describeScan(result.scan, { components: false }),
             "",
             `Saved the theme.${result.removed.length ? ` Removed stand-ins from an older import: ${result.removed.join(", ")}.` : ""}`,
           ];
@@ -174,6 +243,49 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             ...text(`${lines.join("\n")}${previewLine(options)}`),
             details: { theme: result.theme, removed: result.removed },
           };
+        },
+      } as AgentTool<never>,
+      {
+        name: "source_change",
+        label: "Change source",
+        description:
+          'Make a change across the project\'s source files in one call, without reading or rewriting them: set a CSS variable ({token: "--radius", value: "0.75rem"}), or replace text everywhere it occurs ({find: "rounded-md", replace: "rounded-lg", files: "src/components/**/*.tsx"}). Use it for token, colour, spacing, radius and class changes, renames, and any edit that repeats. If one change doesn\'t fit, nothing is written. Returns the files and lines it changed.',
+        annotations: { ...WRITES, idempotentHint: false },
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: {
+            changes: {
+              type: "array",
+              description: "Changes, made in order",
+              items: {
+                type: "object",
+                properties: {
+                  token: { type: "string", description: "CSS variable to set" },
+                  value: { type: "string", description: "The variable's new value" },
+                  scope: {
+                    type: "string",
+                    description: "Rule the variable is in, if several set it, e.g. .dark",
+                  },
+                  find: { type: "string", description: "Exact text to replace, everywhere" },
+                  replace: { type: "string", description: "Replacement text" },
+                  regex: { type: "boolean", description: "find is a JavaScript regex; $1 works" },
+                  files: {
+                    type: "string",
+                    description: "File, folder or glob. Default: all code and styles",
+                  },
+                },
+                additionalProperties: false,
+              },
+            },
+            dryRun: { type: "boolean", description: "Only report what would change" },
+          },
+          required: ["changes"],
+          additionalProperties: false,
+        },
+        async execute(_id, args: { changes: SourceChange[]; dryRun?: boolean }) {
+          const edits = await changeSource(project, args.changes, { dryRun: args.dryRun === true });
+          return { ...text(describeEdits(edits, args.dryRun)), details: { edits } };
         },
       } as AgentTool<never>,
     );
@@ -324,6 +436,7 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             .map((c) => ({
               id: c.id,
               component: c.slug,
+              ...(c.target ? { on: c.target } : {}),
               text: c.text,
               author: c.author,
               resolved: c.resolved,
@@ -346,122 +459,6 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         async execute() {
           const selections = await loadSelections(root);
           return json({ selections }, previewLine(options));
-        },
-      } as AgentTool<never>,
-      {
-        name: "component_show",
-        label: "Show component",
-        description:
-          "Open and focus a project component or page (e.g. src/lib/components/Transactions.svelte, Transactions, or a saved Diatomic component) in the live browser preview, ensuring the preview server is running. Returns the live preview URL, frame slug, and component details.",
-        annotations: READ_ONLY,
-        parameters: {
-          type: "object",
-          properties: {
-            target: {
-              type: "string",
-              description:
-                "Component name, slug, or file path (e.g. 'Transactions', 'src/lib/components/Transactions.svelte', or 'primary-button')",
-            },
-          },
-          required: ["target"],
-          additionalProperties: false,
-        },
-        async execute(_id, args: { target: string }) {
-          const query = args.target.trim();
-          if (!query) throw new Error("target must be a non-empty component name, slug, or file");
-          await options.onWorkspaceChange?.();
-          const key = query.toLowerCase();
-          const ws = await loadWorkspace(root);
-          const specMatch = ws.components.find(
-            (c) =>
-              c.spec &&
-              (c.spec.slug === key ||
-                c.spec.name.toLowerCase() === key ||
-                c.file.toLowerCase() === key),
-          );
-          if (specMatch?.spec) {
-            const slug = specMatch.spec.slug;
-            const url = options.previewUrl?.();
-            const findings = checkComponent(
-              specMatch.spec,
-              tokensFor(ws.theme),
-              await rulesFor(options),
-            );
-            return json(
-              {
-                found: true,
-                kind: "spec",
-                name: specMatch.spec.name,
-                slug,
-                file: specMatch.file,
-                findings,
-                ...(url ? { previewUrl: `${url}/#${slug}` } : {}),
-              },
-              previewLine(options, slug),
-            );
-          }
-
-          const scan = await scanProject(project);
-          const compMatch = scan.components.find((c) => {
-            const slug = slugify(c.name);
-            const base = c.file
-              .replace(/^.*\//, "")
-              .replace(/\.[^.]+$/, "")
-              .toLowerCase();
-            return (
-              c.file.toLowerCase() === key ||
-              c.name.toLowerCase() === key ||
-              slug === key ||
-              base === key
-            );
-          });
-          if (compMatch) {
-            const slug = slugify(compMatch.name);
-            const url = options.previewUrl?.();
-            return json(
-              {
-                found: true,
-                kind: "project",
-                name: compMatch.name,
-                slug,
-                file: compMatch.file,
-                frameworks: scan.frameworks,
-                props: compMatch.props,
-                ...(url ? { previewUrl: `${url}/#${slug}` } : {}),
-              },
-              previewLine(options, slug),
-            );
-          }
-
-          const ctx = await scanContext(project);
-          const pageMatch = ctx.pages.find((p) => {
-            const slug = slugify(p.route || p.file);
-            return p.file.toLowerCase() === key || p.route.toLowerCase() === key || slug === key;
-          });
-          if (pageMatch) {
-            const slug = slugify(pageMatch.route || pageMatch.file);
-            const url = options.previewUrl?.();
-            return json(
-              {
-                found: true,
-                kind: "page",
-                name: pageMatch.route || pageMatch.file,
-                slug,
-                file: pageMatch.file,
-                ...(url ? { previewUrl: `${url}/#${slug}` } : {}),
-              },
-              previewLine(options, slug),
-            );
-          }
-
-          throw new Error(
-            `No component or page matching "${query}". Project components: ${
-              scan.components
-                .slice(0, 10)
-                .map((c) => c.name)
-                .join(", ") || "none"
-            }. Saved specs: ${ws.components.map((c) => c.spec?.name ?? c.file).join(", ") || "none"}.`,
-          );
         },
       } as AgentTool<never>,
       {
@@ -525,29 +522,51 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         name: "brand_get",
         label: "Read brand guidelines",
         description:
-          "Read the project's saved brand guidelines from diatomic/brand.json (and diatomic/brand.md). Call this before designing new components or pages so your work follows the brand's colours, typography, spacing, radius, motion, voice and accessibility rules.",
+          "Read the project's saved brand guidelines, a line per rule. Call this before designing new components or pages so your work follows the brand's colours, typography, spacing, radius, motion, voice and accessibility rules.",
         annotations: READ_ONLY,
-        parameters: { type: "object", properties: {}, additionalProperties: false },
-        async execute() {
+        parameters: {
+          type: "object",
+          properties: {
+            categories: {
+              type: "array",
+              items: { type: "string", enum: BRAND_CATEGORIES },
+              description: "Only these kinds of rule",
+            },
+            full: {
+              type: "boolean",
+              description: "Also the reasons, examples and sources, as JSON",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { categories?: string[]; full?: boolean }) {
           const brand = await loadBrand(root);
           if (!brand) {
             return json(
               {
                 brand: null,
-                hint: "No brand guidelines saved yet. Call brand_study (with an existing PDF, Markdown, HTML or URL) or brand_infer (from the project's current designs), then save with brand_write.",
+                hint: "No brand guidelines saved yet. Call brand_study (with an existing PDF, Markdown, HTML or URL) or brand_infer (from the project's current designs), with save: true.",
               },
               previewLine(options),
             );
           }
-          return json({ brand }, previewLine(options));
+          if (!args.full)
+            return {
+              ...text(`${describeBrand(brand, args.categories)}${previewLine(options)}`),
+              details: { brand },
+            };
+          const rules = brand.rules.filter(
+            (r) => !args.categories?.length || args.categories.includes(r.category),
+          );
+          return json({ brand: { ...brand, rules } }, previewLine(options));
         },
       } as AgentTool<never>,
       {
         name: "brand_study",
         label: "Study brand guidelines",
         description:
-          "Read and interpret an existing brand guideline document (local PDF, Markdown, HTML, text file, public URL, or pasted text). Extracts structured rules (colour, typography, radius, spacing, voice, logo) with citations, suggests theme tokens, identifies thin/missing areas, and labels gap-filling recommendations. Refine the result and save it with brand_write.",
-        annotations: { ...READ_ONLY, openWorldHint: true },
+          "Read and interpret an existing brand guideline document (local PDF, Markdown, HTML, text file, public URL, or pasted text). Extracts structured rules (colour, typography, radius, spacing, voice, logo) with citations, suggests theme tokens, identifies thin/missing areas, and labels gap-filling recommendations. With save: true it saves them and returns a line per rule: then change only what needs it with brand_write and merge.",
+        annotations: { ...WRITES, destructiveHint: false, openWorldHint: true },
         parameters: {
           type: "object",
           properties: {
@@ -568,10 +587,14 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
               type: "string",
               description: "Optional brand or project name.",
             },
+            save: SAVE,
           },
           additionalProperties: false,
         },
-        async execute(_id, args: { file?: string; url?: string; text?: string; name?: string }) {
+        async execute(
+          _id,
+          args: { file?: string; url?: string; text?: string; name?: string; save?: boolean },
+        ) {
           const file = args.file
             ? isAbsolute(args.file)
               ? args.file
@@ -583,6 +606,10 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             ...(args.text ? { text: args.text } : {}),
             ...(args.name ? { name: args.name } : {}),
           });
+          if (args.save) {
+            const { guidelines, ...rest } = result;
+            return saveNew(guidelines, `\n${JSON.stringify(rest)}`);
+          }
           return json(result, previewLine(options));
         },
       } as AgentTool<never>,
@@ -590,21 +617,23 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         name: "brand_infer",
         label: "Infer brand guidelines",
         description:
-          "Infer plain-language brand guidelines from the project's existing tokens, components, and theme. Every rule includes the intent behind it, a live Do/Don't example, and its source (inferred vs recommended). Review or refine, then save with brand_write.",
-        annotations: READ_ONLY,
+          "Infer plain-language brand guidelines from the project's existing tokens, components, and theme. Every rule includes the intent behind it, a live Do/Don't example, and its source (inferred vs recommended). With save: true it saves them and returns a line per rule: then change only what needs it with brand_write and merge.",
+        annotations: { ...WRITES, destructiveHint: false },
         parameters: {
           type: "object",
           properties: {
             name: { type: "string", description: "Optional brand or project name." },
+            save: SAVE,
           },
           additionalProperties: false,
         },
-        async execute(_id, args: { name?: string }) {
+        async execute(_id, args: { name?: string; save?: boolean }) {
           const ws = await loadWorkspace(root);
           const guidelines = await inferBrand(project, {
             theme: ws.theme,
             ...(args.name ? { name: args.name } : {}),
           });
+          if (args.save) return saveNew(guidelines);
           return json({ guidelines }, previewLine(options));
         },
       } as AgentTool<never>,
@@ -622,6 +651,11 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
               type: "object",
               description: `BrandGuidelines object with name, summary, sources, and rules (categories: ${BRAND_CATEGORIES.join(", ")}; sources: ${BRAND_SOURCES.join(", ")}).`,
             },
+            merge: {
+              type: "boolean",
+              description:
+                "Keep the saved guidelines and change only what you pass: rules by id, with just the fields that change",
+            },
             theme: {
               ...THEME_SCHEMA,
               description: "Optional theme updates to apply alongside the brand guidelines.",
@@ -630,8 +664,13 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
           required: ["guidelines"],
           additionalProperties: false,
         },
-        async execute(_id, args: { guidelines: unknown; theme?: Partial<Theme> }) {
-          const saved = await saveBrand(root, args.guidelines);
+        async execute(_id, args: { guidelines: unknown; merge?: boolean; theme?: Partial<Theme> }) {
+          const old = args.merge ? await loadBrand(root) : undefined;
+          if (args.merge && !old) throw new Error("No brand guidelines saved yet to merge into");
+          const saved = await saveBrand(
+            root,
+            old ? mergeBrand(old, args.guidelines) : args.guidelines,
+          );
           const theme = args.theme ? await saveTheme(root, args.theme) : undefined;
           await options.onWorkspaceChange?.();
           return json(

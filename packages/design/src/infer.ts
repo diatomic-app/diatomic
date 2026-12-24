@@ -690,8 +690,14 @@ export async function scanProject(root: string, options: ScanOptions = {}): Prom
   return { root, filesScanned: scanned, tokens, ...inferTheme(tokens), components, frameworks };
 }
 
-/** A short, readable summary of a scan, for terminals and tool results. */
-export function describeScan(scan: ProjectScan): string {
+/**
+ * A short, readable summary of a scan, for terminals and tool results. The components come as
+ * names by folder, or with `props` one per line with their files and variants.
+ */
+export function describeScan(
+  scan: ProjectScan,
+  list: { components: boolean; props?: boolean } = { components: true },
+): string {
   const lines: string[] = [];
   const kinds = new Map<string, number>();
   for (const t of scan.tokens) kinds.set(t.kind, (kinds.get(t.kind) ?? 0) + 1);
@@ -709,17 +715,28 @@ export function describeScan(scan: ProjectScan): string {
   }
   if (scan.frameworks.length > 0)
     lines.push(`Frameworks: ${scan.frameworks.map((f) => ADAPTERS[f].label).join(", ")}.`);
+  if (!list.components) return lines.join("\n");
   const react = scan.components.filter((c) => ADAPTERS[c.framework].live);
   const other = scan.components.filter((c) => !ADAPTERS[c.framework].live);
   if (react.length > 0) {
     lines.push("Components (the preview renders these from source):");
-    for (const c of react.slice(0, 60)) {
+    const shown = react.slice(0, list.props ? 30 : 150);
+    if (!list.props) {
+      const folders = new Map<string, string[]>();
+      for (const c of shown) {
+        const cut = c.file.lastIndexOf("/") + 1;
+        const folder = c.file.slice(0, cut) || "./";
+        folders.set(folder, [...(folders.get(folder) ?? []), `${c.name} ${c.file.slice(cut)}`]);
+      }
+      for (const [folder, names] of folders) lines.push(`  ${folder}: ${names.join(", ")}`);
+    }
+    for (const c of list.props ? shown : []) {
       const props = Object.entries(c.props)
         .map(([p, v]) => `${p}: ${v.join("|")}`)
         .join("; ");
       lines.push(`  ${c.name} (${c.file})${props ? ` [${props}]` : ""}`);
     }
-    if (react.length > 60) lines.push(`  and ${react.length - 60} more`);
+    if (react.length > shown.length) lines.push(`  and ${react.length - shown.length} more`);
   }
   if (other.length > 0) {
     lines.push(

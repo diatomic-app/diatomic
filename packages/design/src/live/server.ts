@@ -63,12 +63,16 @@ function humanize(name: string): string {
 // Pages keep the browser's default body margin, as in the app (unless the app's CSS resets it).
 // A page shown alone, without the app layout that would space it, gets the same inset as a
 // component frame, so its content doesn't touch the frame's edge.
-const FRAME_STYLE = `html,body:not(.dt-page-body){margin:0}
+// A component's frame starts at the window's top left corner, whatever the app's own page does
+// (Vite's starter centres #root).
+export const FRAME_STYLE = `html,body:not(.dt-page-body){margin:0}
+html body:not(.dt-page-body){display:block;margin:0;padding:0}html body:not(.dt-page-body)>#root{max-width:none;margin:0;padding:0}
 .dt-page-alone .dt-page{padding:24px;box-sizing:border-box}
 .dt-grid{display:flex;flex-wrap:wrap;gap:24px 28px;padding:24px;align-items:flex-start;width:max-content;max-width:1100px;box-sizing:border-box}
 html[data-device="tablet"] .dt-grid,html[data-device="mobile"] .dt-grid{width:100%;max-width:100%}
 .dt-example{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:100%}
 .dt-example figcaption{font:11px/1.3 ui-sans-serif,system-ui,sans-serif;opacity:.55}
+[data-dt-gap]{margin-top:16px!important}
 .dt-page{width:var(--dt-page-w,1280px);min-height:var(--dt-page-h,800px)}
 .dt-error{margin:0;padding:12px;color:#b42318;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;max-width:440px}`;
 
@@ -87,11 +91,16 @@ function errorPage(message: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${FRAME_STYLE}</style></head><body><div id="root"><pre class="dt-error">${text}</pre></div><script>parent.postMessage(${report}, "*")</script></body></html>`;
 }
 
-function entryFor(
+/**
+ * The module that mounts a component in a frame. `usage` is the URL of a module whose default
+ * export renders in its place, with the same styles and providers.
+ */
+export function entryFor(
   info: ProjectInfo,
   c: LiveComponent,
   build: LiveBuild,
   inShell = false,
+  usage?: string,
 ): string | undefined {
   const project = info.root;
   const adapter = LIVE_ADAPTERS[c.framework];
@@ -99,7 +108,7 @@ function entryFor(
   return adapter.entry({
     project: info,
     module: (name) => frameModule(name),
-    target: urlOf(project, c.stories ?? c.file),
+    target: usage ?? urlOf(project, c.stories ?? c.file),
     stories: Boolean(c.stories),
     ...(inShell && c.shell ? { shell: urlOf(project, c.shell) } : {}),
     ...(build.preview && c.framework === "react" ? { preview: urlOf(project, build.preview) } : {}),
@@ -257,6 +266,42 @@ async function dependencies(project: string): Promise<Set<string>> {
   }
 }
 
+/**
+ * How a project's source compiles, for the live server and for bundles: its framework's plugins,
+ * the CSS plugins and aliases from its own vite.config, and stand-ins for app-only modules.
+ */
+export async function projectSetup(project: string, index: LiveBuild) {
+  const info: ProjectInfo = { root: project, deps: await dependencies(project) };
+  // Only the frameworks the project has: a framework's plugin may need its compiler installed.
+  const jsx = jsxFrameworkOf(index.components);
+  const adapters = (Object.entries(LIVE_ADAPTERS) as [Framework, LiveAdapter][])
+    .filter(([framework, a]) => !a.jsx || framework === jsx)
+    .filter(([framework, a]) => !a.needsFramework || !unsupported(project, framework))
+    .map(([, a]) => a);
+  const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();
+  // CSS and asset plugins and aliases from the project's own vite.config (Tailwind v4's plugin).
+  const extras = await projectViteExtras(project);
+  return {
+    info,
+    adapters,
+    plugins: [stubPlugin(info.deps), ...extras.plugins, ...plugins],
+    define: extras.define,
+    resolve: {
+      // Always include "browser" so packages with browser-specific entrypoints (such as
+      // svelte/internal/init-operations in Svelte 5.61+) resolve to their client implementation
+      // rather than falling back to the server no-op "default" export.
+      conditions: ["browser", "module", "development", "import", "default"],
+      // One copy of each framework, even when a library brings its own.
+      dedupe: adapters.flatMap((a) => a.dedupe ?? []),
+      alias: [
+        ...adapters.flatMap((a) => a.aliases?.(info) ?? []),
+        ...extras.aliases,
+        ...(await tsconfigAliases(project)),
+      ],
+    },
+  };
+}
+
 /** Start Vite for the project's frames. `index` gives what to render. */
 export async function startLiveServer(options: {
   project: string;
@@ -272,17 +317,8 @@ export async function startLiveServer(options: {
   const port = (http.address() as AddressInfo).port;
   const origin = `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
 
-  const info: ProjectInfo = { root: project, deps: await dependencies(project) };
-  // Only the frameworks the project has: a framework's plugin may need its compiler installed.
   const first = await options.index();
-  const jsx = jsxFrameworkOf(first.components);
-  const adapters = (Object.entries(LIVE_ADAPTERS) as [Framework, LiveAdapter][])
-    .filter(([framework, a]) => !a.jsx || framework === jsx)
-    .filter(([framework, a]) => !a.needsFramework || !unsupported(project, framework))
-    .map(([, a]) => a);
-  const plugins = (await Promise.all(adapters.map((a) => a.plugins()))).flat();
-  // CSS and asset plugins and aliases from the project's own vite.config (Tailwind v4's plugin).
-  const extras = await projectViteExtras(project);
+  const { info, adapters, plugins, define, resolve } = await projectSetup(project, first);
   // Each project gets its own cache, outside the project, so nothing is written there.
   const cacheDir = join(tmpdir(), "diatomic-vite", hash(project));
 
@@ -297,26 +333,9 @@ export async function startLiveServer(options: {
       customLogger: log.logger,
       clearScreen: false,
       cacheDir,
-      plugins: [
-        framesPlugin(info, options.index, log.recent),
-        stubPlugin(info.deps),
-        ...extras.plugins,
-        ...plugins,
-      ],
-      define: extras.define,
-      resolve: {
-        // Always include "browser" so packages with browser-specific entrypoints (such as
-        // svelte/internal/init-operations in Svelte 5.61+) resolve to their client implementation
-        // rather than falling back to the server no-op "default" export.
-        conditions: ["browser", "module", "development", "import", "default"],
-        // One copy of each framework, even when a library brings its own.
-        dedupe: adapters.flatMap((a) => a.dedupe ?? []),
-        alias: [
-          ...adapters.flatMap((a) => a.aliases?.(info) ?? []),
-          ...extras.aliases,
-          ...(await tsconfigAliases(project)),
-        ],
-      },
+      plugins: [framesPlugin(info, options.index, log.recent), ...plugins],
+      define,
+      resolve,
       optimizeDeps: {
         // Crawl only the files the canvas shows (and their stories), so every library they
         // import is pre-bundled before the first frame loads. A library found later makes Vite

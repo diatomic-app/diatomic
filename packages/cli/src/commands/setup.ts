@@ -12,7 +12,7 @@ import { dirname, join, relative } from "node:path";
 import { setupWorkspace } from "@diatomic-app/design";
 import { summarizeImport } from "./preview.js";
 
-export const AGENTS = ["claude", "codex", "opencode", "gemini", "pi", "antigravity"] as const;
+export const AGENTS = ["claude", "codex", "opencode", "gemini", "antigravity", "pi"] as const;
 export type AgentName = (typeof AGENTS)[number];
 
 /** How an agent starts the server: npx, so nothing has to be installed globally. */
@@ -39,8 +39,8 @@ export const LABEL: Record<AgentName, string> = {
   codex: "Codex",
   opencode: "OpenCode",
   gemini: "Gemini CLI",
-  pi: "Pi",
   antigravity: "Antigravity",
+  pi: "Pi",
 };
 
 /** "Claude Code, Codex or Pi", for messages. */
@@ -55,8 +55,8 @@ export const CONFIG_FILE: Record<AgentName, string> = {
   codex: ".codex/config.toml",
   opencode: "opencode.json",
   gemini: ".gemini/settings.json",
-  pi: ".pi/mcp.json",
   antigravity: ".agents/mcp_config.json",
+  pi: ".pi/mcp.json",
 };
 
 /**
@@ -86,6 +86,8 @@ and the person can see every change as you make it.
    the docs that set rules, and any saved brand guidelines (\`diatomic/brand.md\`), and reuse the
    project's components and tokens.
 2. Edit the component's source file. Its frame in the preview opens and updates by itself.
+   To show it in the chat, call \`component_show\` with its name or file, and again after a
+   change. For one that needs composing (a dialog, select or tabs), pass \`usage\`.
 3. If a frame says a component needs a provider (theme, router, data client), write
    \`diatomic/preview.tsx\`: a default-export component that wraps \`children\` in the providers the
    app's entry sets up, with an in-memory router and sample data instead of network calls.
@@ -145,19 +147,19 @@ from an existing codebase, audit brand consistency, or design new components in 
 3. Run \`component_check\` on specs and inspect the live preview for accessibility errors or brand-guideline warnings; resolve them before finishing.
 `;
 
+/** The command each agent runs as, where it isn't the agent's name. */
+const COMMAND: Partial<Record<AgentName, string>> = { antigravity: "agy" };
+
 /** Which agents' commands are on the PATH. */
 export function detectAgents(): AgentName[] {
   const which = process.platform === "win32" ? "where" : "which";
   return AGENTS.filter((name) => {
-    const bins = name === "antigravity" ? ["agy", "antigravity"] : [name];
-    return bins.some((bin) => {
-      try {
-        execFileSync(which, [bin], { stdio: "ignore" });
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    try {
+      execFileSync(which, [COMMAND[name] ?? name], { stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
   });
 }
 
@@ -258,7 +260,7 @@ export async function setupAgent(
   return changes;
 }
 
-/** `diatomic setup [claude|codex|opencode|gemini|pi|all]`. `root` is the diatomic/ workspace to create. */
+/** `diatomic setup [claude|codex|opencode|gemini|antigravity|pi|all]`. `root` is the diatomic/ workspace to create. */
 export async function setup(
   project: string,
   which: string | undefined,
@@ -304,6 +306,10 @@ export async function setup(
   out("The live preview opens at http://127.0.0.1:4800 when your agent starts Diatomic.");
   if (agents.includes("codex"))
     out("Codex only reads .codex/config.toml in projects you've marked as trusted.");
+  if (agents.includes("antigravity"))
+    out(
+      `The Antigravity CLI and IDE read .agents/mcp_config.json. For the app, add the same entry to ~/.gemini/config/mcp_config.json, with "-C", ${JSON.stringify(project)} at the end of its args.`,
+    );
   const asks = agents.filter((a) => a === "gemini" || a === "pi").map((a) => LABEL[a]);
   if (asks.length)
     out(

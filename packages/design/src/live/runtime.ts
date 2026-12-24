@@ -8,6 +8,7 @@
  * runtime share one copy. Reporting to the canvas is shared with every framework (frame-core).
  */
 
+import { type Composition, compose } from "./compose.js";
 import {
   type FrameExample,
   type ShellModule,
@@ -109,7 +110,23 @@ export function previewFailed(reason: string): string {
 
 interface Example {
   title: string;
-  render: (withChildren: boolean) => unknown;
+  /** How much to pass the component: its parts, then plain text, then nothing. */
+  render: (level: number) => unknown;
+}
+const PARTS = 2;
+
+/** Elements with no size of their own: they take their container's width. */
+const FILLS_WIDTH = /(separator|skeleton|progress|slider|aspectratio)$/i;
+
+/** Errors from props that hold the app's data and weren't passed. */
+const NEEDS_DATA =
+  /of undefined \(reading|undefined or null to object|undefined is not (iterable|an object)|is not iterable/i;
+
+/** What to do when a component needs data. */
+export function dataHint(message: string): string | undefined {
+  return NEEDS_DATA.test(message)
+    ? "This component needs data in its props. Ask your agent to add an example for it (component_data, then component_examples_save)."
+    : undefined;
 }
 
 /** Elements that can't take children: render them bare from the start. */
@@ -160,6 +177,7 @@ function examplesFromProps(
   props: Record<string, string[]>,
   label: string,
   name: string,
+  parts: Composition | undefined,
 ): Example[] {
   // The first variant-like prop across, sizes down: one example per pair.
   const keys = Object.keys(props);
@@ -176,10 +194,14 @@ function examplesFromProps(
       const title = [main, size].filter((v) => v !== undefined).join(" · ") || name;
       out.push({
         title,
-        render: (withChildren) =>
-          withChildren
-            ? React.createElement(component, p, size && /icon/.test(size) ? "★" : label)
-            : React.createElement(component, { "aria-label": label, placeholder: label, ...p }),
+        render: (level) =>
+          level === PARTS && parts
+            ? parts.wrap(
+                React.createElement(component, { ...parts.props, ...p }, ...parts.children),
+              )
+            : level
+              ? React.createElement(component, p, size && /icon/.test(size) ? "★" : label)
+              : React.createElement(component, { "aria-label": label, placeholder: label, ...p }),
       });
     }
   }
@@ -192,12 +214,12 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
   const notes: string[] = [];
 
   // One error boundary per example: a component that throws shows its error and nothing else
-  // breaks. If it threw with children, it gets one more try without (inputs and the like).
+  // breaks. Each time it throws it gets one more try with less (inputs take no children).
   class Boundary extends React.Component {
     // biome-ignore lint/suspicious/noExplicitAny: React class component props.
     constructor(props: any) {
       super(props);
-      this.state = { error: null, bare: !props.children };
+      this.state = { error: null, level: props.level };
     }
     static getDerivedStateFromError(error: Error) {
       return { error };
@@ -205,23 +227,24 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
     componentDidCatch(error: Error) {
       // biome-ignore lint/suspicious/noExplicitAny: React class component state.
       const self = this as any;
-      if (!self.state.bare) {
-        self.setState({ error: null, bare: true });
+      if (self.state.level > 0) {
+        self.setState({ error: null, level: self.state.level - 1 });
         if (self.props.shell) notes.push(shellFallback(error.message));
       } else {
         errors.push(`${self.props.title}: ${error.message}`);
-        const hint = providerHint(error.message, Boolean(config.preview));
+        const hint =
+          providerHint(error.message, Boolean(config.preview)) ?? dataHint(error.message);
         if (hint && !notes.includes(hint)) notes.push(hint);
       }
     }
     render() {
       // biome-ignore lint/suspicious/noExplicitAny: React class component.
       const self = this as any;
-      if (self.state.error && self.state.bare)
+      if (self.state.error && self.state.level === 0)
         return React.createElement("pre", { className: "dt-error" }, String(self.state.error));
-      // It threw with children: render nothing until componentDidCatch retries it bare.
+      // It threw: render nothing until componentDidCatch retries it with less.
       if (self.state.error) return null;
-      return self.props.example.render(!self.state.bare);
+      return self.props.example.render(self.state.level);
     }
   }
 
@@ -246,12 +269,12 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
         ? React.createElement(Boundary, {
             example: {
               title: config.label,
-              render: (withShell: boolean) =>
-                withShell && Shell ? inShell() : React.createElement(Page, pageProps),
+              render: (level: number) =>
+                level && Shell ? inShell() : React.createElement(Page, pageProps),
             },
             title: config.label,
             shell: Boolean(Shell),
-            children: Shell ? true : null,
+            level: Shell ? 1 : 0,
           })
         : React.createElement(
             "pre",
@@ -265,15 +288,27 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
     return;
   }
   const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
+  const parts =
+    exampleComponent && config.module
+      ? compose(React.createElement, config.module, config.name ?? "")
+      : undefined;
   if (config.examples?.length && exampleComponent) {
     examples = config.examples.map((ex) => ({
       title: ex.name,
-      render: (withChildren: boolean) =>
-        React.createElement(
-          exampleComponent,
-          ex.props ?? {},
-          withChildren ? (ex.children ?? config.label) : undefined,
-        ),
+      render: (level: number) =>
+        level === PARTS && parts && ex.children === undefined
+          ? parts.wrap(
+              React.createElement(
+                exampleComponent,
+                { ...parts.props, ...ex.props },
+                ...parts.children,
+              ),
+            )
+          : React.createElement(
+              exampleComponent,
+              ex.props ?? {},
+              level ? (ex.children ?? config.label) : undefined,
+            ),
     }));
   } else if (config.stories) {
     examples = examplesFromStories(React, config.stories, config.label);
@@ -287,6 +322,7 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
         config.props ?? {},
         config.label,
         config.name ?? "",
+        parts,
       );
   }
 
@@ -301,11 +337,14 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
             { key: i, className: "dt-example" },
             React.createElement(
               "div",
-              { className: "dt-slot" },
+              {
+                className: "dt-slot",
+                ...(FILLS_WIDTH.test(config.name ?? "") ? { style: { width: 240 } } : {}),
+              },
               React.createElement(Boundary, {
                 example: ex,
                 title: ex.title,
-                children: VOID_NAME.test(config.name ?? "") ? null : true,
+                level: parts ? PARTS : VOID_NAME.test(config.name ?? "") ? 0 : 1,
               }),
             ),
             React.createElement("figcaption", null, ex.title),

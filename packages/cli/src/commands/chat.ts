@@ -2,12 +2,11 @@ import { createInterface } from "node:readline";
 import {
   Agent,
   type AgentEvent,
-  AnthropicProvider,
   createDefaultTools,
   defaultSystemPrompt,
-  type ModelProvider,
-  OpenAICompatibleProvider,
+  withToolSearch,
 } from "@diatomic-app/agent";
+import { createProvider } from "../agents/builtin.js";
 import { createApprover } from "../approval.js";
 import { type CliOptions, HELP } from "../args.js";
 import { loadConfig, resolveAuth } from "../config.js";
@@ -64,10 +63,23 @@ export async function chat(
           agentStatus: () => ({
             connected: Boolean(agent) && !closed,
             busy: Boolean(agent?.isRunning || runningPreviewPrompt),
+            canStop: Boolean(agent?.isRunning),
           }),
-          onPrompt: async ({ prompt }) => {
+          onStop: () => agent?.abort(),
+          onPrompt: async ({ prompt, shown, name, fresh }) => {
             if (!agent || closed) return;
-            pushUserMessage(prompt);
+            // A comment starts a new conversation, unless there's one to steer.
+            if (fresh && !agent.isRunning && !runningPreviewPrompt) {
+              agent.reset();
+              preview.pushChat({
+                id: nextId("n"),
+                role: "note",
+                text: name ? `New chat about ${name}` : "New chat",
+                fresh: true,
+                createdAt: new Date().toISOString(),
+              });
+            }
+            pushUserMessage(shown ?? prompt);
             void appendHistory(prompt).catch(() => {});
             if (agent.isRunning) {
               agent.steer(prompt);
@@ -104,27 +116,17 @@ export async function chat(
   });
   if (options.preview && options.prompt === undefined && workspaceExists(root))
     await preview.ensure();
-  const tools = createDefaultTools({
-    cwd,
-    allowOutsideCwd: options.allowOutsideCwd,
-    workspace: root,
-    projectRoot: cwd,
-    previewUrl: preview.url,
-    ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
-  });
-  const provider: ModelProvider =
-    auth.provider === "anthropic"
-      ? new AnthropicProvider({
-          model: auth.model,
-          effort: options.effort,
-          ...(auth.source === "saved" && auth.apiKey ? { apiKey: auth.apiKey } : {}),
-        })
-      : new OpenAICompatibleProvider({
-          name: auth.provider,
-          baseUrl: auth.baseUrl,
-          model: auth.model,
-          ...(auth.apiKey ? { apiKey: auth.apiKey } : {}),
-        });
+  const tools = withToolSearch(
+    createDefaultTools({
+      cwd,
+      allowOutsideCwd: options.allowOutsideCwd,
+      workspace: root,
+      projectRoot: cwd,
+      previewUrl: preview.url,
+      ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
+    }),
+  );
+  const provider = createProvider(auth, auth.model, options.effort);
   // The preview lights up the frames the agent is changing and streams the live chat transcript.
   const running = new Map<string, { tool: string; args: unknown }>();
   let assistantId = "";

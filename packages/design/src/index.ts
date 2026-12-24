@@ -13,13 +13,16 @@ export {
   type BrandStudyInput,
   type BrandStudyResult,
   checkBrandCompliance,
+  describeBrand,
   inferBrand,
   loadBrand,
+  mergeBrand,
   normalizeBrand,
   renderBrandMarkdown,
   saveBrand,
   studyBrandSource,
 } from "./brand.js";
+export { changeSource, describeEdits, type SourceChange, type SourceEdit } from "./change.js";
 export {
   describeContext,
   type ProjectContext,
@@ -65,10 +68,17 @@ export {
   type TokenKind,
 } from "./infer.js";
 export { installed, PREVIEW_FILES, previewFile, unsupported } from "./live/build.js";
+export { type BundleOptions, bundleComponent, type ComponentBundle } from "./live/bundle.js";
+export { frameDocument } from "./live/frame-document.js";
 export { projectViteExtras } from "./live/project-config.js";
 export {
   type AgentChatMessage,
+  type AgentChoice,
+  type AgentChoices,
+  type AgentMode,
+  type AgentPicker,
   type AgentPrompt,
+  type AgentSelection,
   type AgentStatus,
   type PreviewOptions,
   type PreviewServer,

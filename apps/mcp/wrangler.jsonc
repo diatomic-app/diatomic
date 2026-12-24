@@ -13,8 +13,9 @@
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "4801", "simple": { "limit": 60, "period": 60 } }
   ],
-  // Serve at https://mcp.diatomic.app once deployed (Lukundu's call):
+  // Not deployed: the MCP server is local only for v1. To host it later, add:
   // "routes": [{ "pattern": "mcp.diatomic.app", "custom_domain": true }],
+  "workers_dev": false,
   "vars": {
     // OpenAI's domain verification token, set before submitting to ChatGPT. Empty: 404.
     "OPENAI_APPS_CHALLENGE": ""

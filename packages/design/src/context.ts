@@ -88,6 +88,8 @@ export function pageOf(file: string): ProjectPage | undefined {
 const DOC_NAME =
   /^(readme|contributing|design|style-?guide|brand|agents|claude|guidelines|architecture)(\.[\w-]+)?\.(md|mdx|txt)$/i;
 const MAX_DOC_FILES = 60;
+/** The docs described with their first lines. They come top level first; the rest get a title. */
+const EXCERPTS = 8;
 
 function isDoc(file: string): boolean {
   if (
@@ -153,7 +155,18 @@ export async function scanContext(root: string): Promise<ProjectContext> {
 }
 
 /** The context as text for the agent. */
-export function describeContext(context: ProjectContext): string {
+export function describeContext(context: ProjectContext, search?: string): string {
+  const wanted = search?.trim().toLowerCase();
+  if (wanted) {
+    const has = (...parts: string[]) => parts.join(" ").toLowerCase().includes(wanted);
+    context = {
+      ...context,
+      pages: context.pages.filter((p) => has(p.route, p.file)),
+      docs: context.docs.filter((d) => has(d.file, d.title, d.excerpt)),
+    };
+    if (!context.pages.length && !context.docs.length)
+      return `No page or doc matches ${JSON.stringify(search)}.`;
+  }
   const lines: string[] = [];
   lines.push(
     context.frameworks.length
@@ -163,16 +176,19 @@ export function describeContext(context: ProjectContext): string {
   );
   if (context.pages.length) {
     lines.push(`Pages (${context.pages.length}):`);
-    for (const p of context.pages.slice(0, 80)) lines.push(`  ${p.route}  ${p.file}`);
-    if (context.pages.length > 80) lines.push(`  and ${context.pages.length - 80} more`);
+    for (const p of context.pages.slice(0, 50)) lines.push(`  ${p.route}  ${p.file}`);
+    if (context.pages.length > 50)
+      lines.push(`  and ${context.pages.length - 50} more: pass search to find one`);
   } else
     lines.push(
       "Pages: none found (Next.js app/ or pages/, Nuxt pages/, SvelteKit routes/, or a routes/ folder).",
     );
   if (context.docs.length) {
     lines.push("", `Docs (${context.docs.length}):`);
-    for (const d of context.docs)
-      lines.push(`  ${d.file}: ${d.title}${d.excerpt ? ` | ${d.excerpt}` : ""}`);
+    for (const [i, d] of context.docs.entries()) {
+      const start = i < EXCERPTS ? d.excerpt.slice(0, 160) : "";
+      lines.push(`  ${d.file}: ${d.title}${start ? ` | ${start}` : ""}`);
+    }
   } else lines.push("", "Docs: none found.");
   return lines.join("\n");
 }

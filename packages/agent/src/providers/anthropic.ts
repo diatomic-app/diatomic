@@ -6,6 +6,7 @@ import type {
   BetaMessageParam,
   BetaTool,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import { loadedTools } from "../tool-search.js";
 import type {
   AgentTool,
   AssistantMessage,
@@ -39,6 +40,9 @@ export interface AnthropicProviderOptions {
   client?: Anthropic;
 }
 
+/** Models from before Claude 4.5, whose API can't load tools on demand. */
+const NO_TOOL_SEARCH = /claude-(?:[23]|instant|(?:opus|sonnet)-4(?:-[01])?(?:-\d{8})?$)/;
+
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 /**
@@ -49,6 +53,8 @@ const FALLBACK_BETA = "server-side-fallback-2026-07-01";
  *   model the API picks instead of ending the run.
  * - Tool inputs stream as they are generated (`eager_input_streaming`); the agent loop
  *   validates every input against its schema before a tool runs.
+ * - Tools loaded on demand are sent with `defer_loading`, which keeps them out of the prompt until
+ *   tool_search's result refers to them. The prompt's start stays the same, and so does its cache.
  * - Thinking blocks are kept as-is and sent back unchanged, as the API requires.
  */
 export class AnthropicProvider implements ModelProvider {
@@ -57,9 +63,12 @@ export class AnthropicProvider implements ModelProvider {
   private readonly client: Anthropic;
   private readonly effort: Effort;
   private readonly maxTokens: number;
+  /** Whether the API loads tools on demand. If not, every tool is listed from the start. */
+  private loadsTools: boolean;
 
   constructor(options: AnthropicProviderOptions = {}) {
     this.model = options.model ?? DEFAULT_ANTHROPIC_MODEL;
+    this.loadsTools = !NO_TOOL_SEARCH.test(this.model);
     this.effort = options.effort ?? "high";
     this.maxTokens = options.maxTokens ?? 64_000;
     this.client =
@@ -81,6 +90,15 @@ export class AnthropicProvider implements ModelProvider {
         return toAssistantMessage(final, this.name);
       } catch (error) {
         if (signal?.aborted) return this.failed("aborted", "Request aborted");
+        // A gateway in front of the API may not know this yet.
+        if (
+          this.loadsTools &&
+          error instanceof Anthropic.BadRequestError &&
+          /defer_loading|tool_reference/.test(error.message)
+        ) {
+          this.loadsTools = false;
+          continue;
+        }
         if (
           error instanceof Anthropic.APIError ||
           error instanceof Anthropic.CredentialsError ||
@@ -100,9 +118,21 @@ export class AnthropicProvider implements ModelProvider {
       {
         model: this.model,
         max_tokens: this.maxTokens,
-        system: request.systemPrompt,
-        messages: toAnthropicMessages(request.messages),
-        tools: request.tools.map(toAnthropicTool),
+        // Two cache breakpoints: here, so a new conversation still reads the tools and system
+        // prompt from the last one, and the top-level one, which moves along with the transcript.
+        ...(request.systemPrompt
+          ? {
+              system: [
+                {
+                  type: "text" as const,
+                  text: request.systemPrompt,
+                  cache_control: { type: "ephemeral" as const },
+                },
+              ],
+            }
+          : {}),
+        messages: toAnthropicMessages(request.messages, this.loadsTools),
+        tools: request.tools.map((tool) => toAnthropicTool(tool, this.loadsTools)),
         thinking: { type: "adaptive", display: "summarized" },
         output_config: { effort: this.effort },
         cache_control: { type: "ephemeral" },
@@ -194,9 +224,13 @@ function toStopReason(reason: BetaMessage["stop_reason"]): StopReason {
 /**
  * Turn the transcript into Messages API turns. Failed or aborted assistant messages are left
  * out, and consecutive turns of the same role are merged, so all tool results for one
- * assistant message travel in a single user message.
+ * assistant message travel in a single user message. With `loadsTools`, tool_search's results are
+ * references the API turns into the tools' definitions.
  */
-export function toAnthropicMessages(messages: readonly Message[]): BetaMessageParam[] {
+export function toAnthropicMessages(
+  messages: readonly Message[],
+  loadsTools = false,
+): BetaMessageParam[] {
   const out: BetaMessageParam[] = [];
   const push = (role: "user" | "assistant", blocks: BetaContentBlockParam[]) => {
     if (blocks.length === 0) return;
@@ -234,30 +268,33 @@ export function toAnthropicMessages(messages: readonly Message[]): BetaMessagePa
         }
         break;
       }
-      case "toolResult":
+      case "toolResult": {
+        const loaded = loadsTools ? loadedTools(message) : [];
         push("user", [
           {
             type: "tool_result",
             tool_use_id: message.toolCallId,
-            content:
-              message.content.length > 0
+            content: loaded.length
+              ? loaded.map((name) => ({ type: "tool_reference" as const, tool_name: name }))
+              : message.content.length > 0
                 ? message.content
                 : [{ type: "text", text: "(no output)" }],
             is_error: message.isError,
           },
         ]);
         break;
+      }
     }
   }
   return out;
 }
 
-function toAnthropicTool(tool: AgentTool): BetaTool {
+function toAnthropicTool(tool: AgentTool, loadsTools: boolean): BetaTool {
   return {
     name: tool.name,
     description: tool.description,
     input_schema: tool.parameters as BetaTool.InputSchema,
-    eager_input_streaming: true,
+    ...(tool.deferred && loadsTools ? { defer_loading: true } : { eager_input_streaming: true }),
   };
 }
 

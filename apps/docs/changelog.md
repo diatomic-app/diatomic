@@ -10,6 +10,44 @@
   words.
 -->
 
+## 0.15.0 · 2026-12-22
+
+The left menu goes where you click, and your agent does more with fewer tokens.
+
+- **The left menu works every time:** clicking a component brings it into view, even while others are still loading.
+- **One call, many files:** the new `source_change` tool changes a colour, a class or any text across your project at once.
+- **Know before you update:** `source_change` is on by default, so an agent connected through the local MCP can now edit your project's files without `--with-file-tools`. In the preview's Ask mode and the terminal, you're asked first. In other apps, their own tool permissions decide.
+- **Fewer tokens:** Diatomic's own agent starts with 9 tools and loads the rest when it needs them, and scans return short lists. It also stops repeating calls that keep failing.
+
+## 0.14.0 · 2026-12-22
+
+Point at the thing you want changed, decide how much your agent does by itself, and see components at their real size.
+
+- **Select and comment:** press V or right-click to select a component inside a frame, then comment on it or ask your agent about it. **Send to AI** starts a fresh chat from a comment.
+- **Auto and Ask:** in Auto, the default, your agent changes files itself and you can undo each turn. In Ask, you see each change first and allow it, decline it or say what to do instead. Pi only works in Auto.
+- **Components at their real size:** each one runs in a browser-sized window, so layouts no longer fold and cards are no longer cut off. Zooming over a frame zooms only the canvas.
+- **Fewer tokens:** Diatomic's tools and its own agent send much less to the model, and Claude through OpenRouter is now cached.
+- Clicking the problem count on a frame opens the Component panel at its checks.
+
+## 0.13.1 · 2026-12-22
+
+More room for the chat, and fixes from using the preview on a real project.
+
+- The right side is now a strip of icons that opens the selected component or the chat, each at full height.
+- A frame pulses while your agent updates it, so you can see what's changing.
+- The agent's replies show bold, lists, code, tables and links properly, and the chat opens at the newest message.
+- New components open on the canvas by themselves, and frames say "Updated" when a stylesheet or component they use changes.
+
+## 0.13.0 · 2026-12-22
+
+Your project's own components now show up right in the chat, and the preview can work with the coding agent you already use.
+
+- **Components in the chat:** ask your agent to show a component and it runs live in chat apps that support MCP Apps. Other clients, including terminals, get a picture.
+- **Chat with your own agent:** the preview finds Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi and Grok Build on your computer. Pick the agent, model and effort, stop a turn, or undo the files it changed.
+- **Working examples:** dialogs, menus, tabs, selects and other components made of parts show a real example by default. This works for React only for now.
+- **A calmer preview:** the canvas opens on the Diatomic mark, then zoom, panels and frames move smoothly. Large projects open much faster.
+- `diatomic setup antigravity` connects Antigravity.
+
 ## 0.12.1 · 2026-12-21
 
 Gemini tool-call `thought_signature` replay, first-click frame centering after async compilation, and mocked harness demos on the site and docs.

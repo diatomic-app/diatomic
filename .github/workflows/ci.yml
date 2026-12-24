@@ -20,6 +20,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm versions
+      - run: node scripts/plugin.mjs check
+      - run: node scripts/openai-plugin.mjs check
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm typecheck

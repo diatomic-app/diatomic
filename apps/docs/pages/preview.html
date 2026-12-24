@@ -61,7 +61,9 @@ diatomic preview</code></pre>
     <tr><td>Zoom</td><td><kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll</td></tr>
     <tr><td>Move a frame</td><td>Drag it by its name. Positions save to <code>diatomic/layout.json</code>.</td></tr>
     <tr><td>Inspect</td><td>Select a frame to see its source file, variants and checks.</td></tr>
-    <tr><td>Comment</td><td>Press <kbd>C</kbd> or pick the Comment tool, then click a frame. Comments save to <code>diatomic/comments.json</code>.</td></tr>
+    <tr><td>Select inside a frame</td><td>Press <kbd>V</kbd> or pick the Select tool, then click a component. Click it again with the tool to go to the element inside, or choose <strong>Parent</strong> to go out. You can also right-click it (hold <kbd>Shift</kbd> for the browser's own menu).</td></tr>
+    <tr><td>Ask about it</td><td>Choose <strong>Ask</strong> on what you selected. Your next chat message is about it.</td></tr>
+    <tr><td>Comment</td><td>Press <kbd>C</kbd> or pick the Comment tool, then click what it's about. Comments save to <code>diatomic/comments.json</code>.</td></tr>
     <tr><td>Export</td><td><strong>Export</strong> in the header downloads design tokens (DTCG JSON), CSS variables and component CSS.</td></tr>
   </tbody>
 </table>
@@ -75,6 +77,7 @@ diatomic preview</code></pre>
 <ul>
   <li>While the agent changes a component, its frame lights up in the agent's colour and the header says what it's editing.</li>
   <li>A frame whose source changes for any other reason, such as your own edit, flashes "Updated".</li>
+  <li><strong>Send to AI</strong> (<kbd>⌘↵</kbd>) on a comment starts a new chat with it. The agent makes the change, then replies to the comment.</li>
   <li>The agent can read your comments with <code>comments_list</code>, act on them, then reply and resolve them with <code>comment_reply</code>.</li>
 </ul>
 <section class="demo-card" aria-label="Mocked preview comment workflow">
@@ -94,6 +97,35 @@ diatomic preview</code></pre>
   </div>
 </section>
 
+<h2 id="agents">Prompting from the preview</h2>
+<p>
+  With <code>diatomic preview</code>, the chat icon on the right opens a panel that sends your prompt to a coding agent
+  on your computer, along with the frame you're looking at. Click the agent's name to choose the
+  agent, its model and how hard it thinks. Your choice is kept for next time.
+</p>
+<table>
+  <thead><tr><th>Agent</th><th>Needs on your PATH</th></tr></thead>
+  <tbody>
+    <tr><td>Claude Code</td><td><code>claude</code></td></tr>
+    <tr><td>Antigravity</td><td><code>agy</code></td></tr>
+    <tr><td>Codex</td><td><code>codex</code></td></tr>
+    <tr><td>OpenCode</td><td><code>opencode</code></td></tr>
+    <tr><td>Gemini CLI</td><td><code>gemini</code></td></tr>
+    <tr><td>Pi</td><td><code>pi-acp</code></td></tr>
+    <tr><td>Grok Build</td><td><code>grok</code></td></tr>
+    <tr><td>Diatomic</td><td>A key saved with <code>diatomic login</code></td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Diatomic runs the agent you installed and signed in to. It never sees that sign-in, and your usage counts against that agent's plan.</li>
+  <li>The agent can read and change files in the project and use Diatomic's tools. Anything else follows the agent's own settings. Where it would stop to ask you, the answer in Auto is no, unless you start with <code>--yolo</code>. Files outside the project are off limits in Ask too.</li>
+  <li><strong>Auto</strong> lets the agent change files in your project itself. This is the default.</li>
+  <li><strong>Ask</strong> shows you each change before it's made. Allow it, allow all edits in that turn, decline it, or type what to do instead. Commands you already allow in the agent's own settings run without asking; it asks about the rest. Pi has no way to ask, so it only works in Auto.</li>
+  <li><strong>Stop</strong> ends the turn. A prompt you send while the agent works runs next.</li>
+  <li><strong>Undo</strong> puts back the files a turn changed, except ones that changed again since. It needs a git project, never touches your commits or staged changes, and doesn't cover files git ignores.</li>
+  <li>The box only works on your own computer: with <code>--host</code> on another address, it copies the prompt instead.</li>
+  <li>On Windows, agents installed as a <code>.cmd</code> file aren't found yet.</li>
+</ul>
 <h2>Accessibility checks</h2>
 <p>
   Frames run in a sandbox with your app's background, and each one checks its text contrast against

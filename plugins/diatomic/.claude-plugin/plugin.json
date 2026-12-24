@@ -1,0 +1,27 @@
+{
+  "name": "diatomic",
+  "displayName": "Diatomic",
+  "version": "0.15.0",
+  "description": "Design with your own components: a live preview of your project's real UI, accessibility checks, spacing and type scales, brand guidelines and token export.",
+  "author": {
+    "name": "Diatomic",
+    "url": "https://diatomic.app"
+  },
+  "homepage": "https://diatomic.app",
+  "repository": "https://github.com/diatomic-app/diatomic",
+  "license": "MIT",
+  "keywords": [
+    "design",
+    "design-system",
+    "components",
+    "preview",
+    "accessibility",
+    "tokens",
+    "brand"
+  ],
+  "icon": "./icon.png",
+  "documentationUrl": "https://doc.diatomic.app",
+  "supportUrl": "https://diatomic.app/support",
+  "privacyPolicyUrl": "https://diatomic.app/privacy",
+  "termsOfServiceUrl": "https://diatomic.app/terms"
+}

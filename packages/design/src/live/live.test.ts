@@ -136,7 +136,7 @@ describe("live rendering", () => {
     try {
       const page = await fetch("/");
       // The starter specs already use "button", so the project's Button gets its own slug.
-      expect(page.body).toContain('class="frame app" data-slug="button-app"');
+      expect(page.body).toContain('class="frame app" hidden data-slug="button-app"');
       expect(page.body).toContain('sandbox="allow-scripts allow-same-origin"');
       expect(page.body).toContain('data-kind="page"');
       const src = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\/button-app\?v=\w+"/.exec(
@@ -187,6 +187,35 @@ describe("live rendering", () => {
       });
       expect(events).toContain('"slugs":["button-app"]');
       expect(events).toContain('"done":false');
+
+      // An open frame also says so when a file it uses changes, here the global stylesheet. A new
+      // component is named, for the page to open.
+      const changes = (path: string, content: string) =>
+        new Promise<string>((done) => {
+          get(new URL("/events", preview.url), (res) => {
+            let text = "";
+            res.on("data", (d) => {
+              text += d;
+              const event = /event: changed\ndata: (.*)\n/.exec(text)?.[1];
+              if (event === undefined) return;
+              res.destroy();
+              done(event);
+            });
+            setTimeout(() => void writeFile(join(root, path), content), 50);
+          });
+        });
+      expect(JSON.parse(await changes("src/app/globals.css", "body { color: red }"))).toEqual({
+        slugs: [],
+        also: ["button-app"],
+      });
+      expect(
+        JSON.parse(
+          await changes(
+            "src/components/fresh.tsx",
+            "export function Fresh() { return <p>Fresh</p> }",
+          ),
+        ),
+      ).toEqual({ slugs: ["fresh"], also: [] });
     } finally {
       await preview.close();
     }
@@ -405,6 +434,52 @@ describe("frame sizing", () => {
     ).toEqual({ width: 504, height: 384, shiftX: 0, shiftY: 0 });
   });
 
+  it("runs a component in a browser-sized window, and fits the window to a dialog", async () => {
+    const { componentWindow, contentSize, setDevice } = await import("./frame-core.js");
+    const box = (left: number, top: number, width: number, height: number) => ({
+      left,
+      top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+    });
+    const el = { hasAttribute: () => false, style: { top: "", transform: "" } } as never;
+    const browser = { width: 1280, height: 800 };
+    const small = { width: 240, height: 100 };
+    // However small the component, media queries and vh see a real window.
+    expect(componentWindow(small, [], browser)).toEqual(browser);
+    expect(componentWindow({ width: 1100, height: 2000 }, [], browser)).toEqual({
+      width: 1280,
+      height: 2000,
+    });
+    // A menu under its trigger stays where it is, so the window does too.
+    const menu = { box: box(24, 60, 320, 236), position: "absolute", el };
+    expect(componentWindow(small, [menu], browser)).toEqual(browser);
+    // A backdrop is as big as any window; the dialog on it is centred in the window.
+    const backdrop = { box: box(0, 0, 1280, 800), position: "fixed", el };
+    expect(componentWindow(small, [backdrop], browser)).toEqual(browser);
+    const dialog = { box: box(440, 250, 400, 300), position: "modal", el };
+    expect(componentWindow(small, [backdrop, dialog], browser)).toEqual(small);
+    // A side panel as tall as the window has a real window's height, whatever the frame's is.
+    for (const height of [800, 300]) {
+      const panel = { box: box(1000, 0, 280, height), position: "fixed", el };
+      expect(contentSize(box(0, 0, 200, 40), [panel], { width: 1280, height })).toEqual({
+        width: 344,
+        height: 800,
+      });
+    }
+    try {
+      setDevice({ width: 390, height: 844 }, "mobile");
+      expect(componentWindow({ width: 390, height: 100 }, [], browser)).toEqual({
+        width: 390,
+        height: 844,
+      });
+    } finally {
+      setDevice(browser, "desktop");
+    }
+  });
+
   it("stops a width feedback loop when a full-width component grows with the viewport", async () => {
     const { resetStableHeight, stableSize } = await import("./frame-core.js");
     resetStableHeight();
@@ -501,7 +576,7 @@ describe("pages in their app layout", () => {
       expect(await text(`${origin}/__diatomic/frame/page-home`)).toContain(
         '<body class="dt-page-body dt-page-alone">',
       );
-      // Per-frame viewport and light/dark controls live in the audit panel, plus Diatomic's own dark interface toggle.
+      // Per-frame viewport and light/dark controls live in the component panel, plus Diatomic's own dark interface toggle.
       expect(after).toContain("data-device=mobile");
       expect(after).toContain("data-mode=dark");
       expect(after).toContain(".frame.app[data-mode=dark]");

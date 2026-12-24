@@ -4,6 +4,77 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+### Added
+
+- `source_change`: a new MCP tool that sets a CSS variable or replaces text across the project in one call. All the changes apply or none do, `dryRun: true` shows them first, and it skips hidden files, packages and lockfiles.
+- `brand_infer` and `brand_study` can save their guidelines themselves with `save: true`, and `brand_write` can change single rules with `merge`.
+
+### Changed
+
+- **Agents connected through the local MCP server can now edit your project's own source files by default**, with `source_change`. Before, that needed `--with-file-tools`, which is still needed for `read`, `write`, `edit` and `bash`. `source_change` isn't served over HTTP. The preview's Ask mode and the terminal agent ask before it runs; in other apps, their own tool permissions decide.
+- Diatomic's own agent starts with 9 tools and a search, and loads the rest when they're needed. This was tested against stand-in model APIs, not the real ones. If an API refuses it, every tool is listed as before.
+- Diatomic's own agent doesn't run the same call a third time after it failed twice, until something changes. It stops after 8 steps in a row where every call failed, and doesn't send an unchanged long result again.
+- `project_scan`, `project_context` and `brand_get` return short lists unless more is asked for. Long command output loses its middle.
+
+### Fixed
+
+- Clicking a component in the preview's left list always brings it into view. Before, it could stay off screen while it loaded, or be pushed away by a slower component.
+
+## [0.14.0] - 2026-12-22
+
+### Added
+
+- Select a component inside a frame with the Select tool (V) or a right-click, then comment on it or ask your agent about it.
+- "Send to AI" on a comment starts a new chat with it. `comments_list` says which component or element a comment is about.
+- Auto and Ask modes in the preview's chat. In Auto, the default, your agent changes the project's files itself. In Ask, it shows you each change first, to allow, decline or answer with what to do instead. Pi can't ask, so it only works in Auto.
+- `design_export` can save its files itself with `save: true`, and `project_scan` can search.
+
+### Changed
+
+- Diatomic's MCP tools and its own agent send the model less: results no longer carry their data twice, pictures are smaller, and tool definitions are shorter. `component_render` no longer returns CSS as text; use `design_export` for it.
+- Diatomic's own agent caches Claude on OpenRouter and reuses the cached prompt between conversations.
+
+### Fixed
+
+- Components in the preview run in a browser-sized window, so they use their desktop layout, heights in `vh` no longer cut cards off, and menus open without moving their button. Cards a component stacks have a gap between them.
+- Pinching or Ctrl/Cmd+scrolling over a frame zooms the canvas instead of the whole browser page, and so do Ctrl/Cmd and `+` or `-`.
+- Clicking the problem count on a frame opens the Component panel at its checks.
+- The agent's token count no longer adds cached tokens twice.
+- `component_show` waits longer for a browser that is slow to start, instead of giving no picture.
+
+## [0.13.1] - 2026-12-22
+
+### Changed
+
+- The preview's right side is a strip of icons that opens the selected component or the chat, one at a time and at full height.
+- A frame pulses while the agent updates it, and so does its name in the frames panel.
+- The agent in the preview's own chat no longer gets live components for its replies: the canvas shows them. Desktop coding agents still do.
+
+### Fixed
+
+- The agent's replies in the preview chat are formatted: bold, lists, quotes, code, tables and links no longer show as raw Markdown. The chat opens at the newest message, and stays put when you scroll up to read.
+- A component created while the preview is open now opens on the canvas by itself, and frames say "Updated" when a stylesheet or component they use changes.
+- The agent no longer says a live preview is shown "above" when there isn't one.
+
+## [0.13.0] - 2026-12-22
+
+### Added
+
+- `component_show`: a new MCP tool that shows your project's own components and pages in the chat. They run live in clients with MCP Apps, and other clients get a picture.
+- `diatomic setup antigravity` connects Antigravity, and `diatomic mcp -C` finds Tailwind classes in the project's folder.
+- The preview's chat works with the coding agents installed on your computer: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Pi and Grok Build, each with its own sign-in, or your saved API key. Choose the agent, model and effort in the side panel, stop a turn, and undo the files it changed. `diatomic status` lists the agents it found.
+- Components made of parts (dialogs, popovers, menus, tabs, selects, tables and other shadcn/ui-style components) show a working example by default, put together from the parts they export. React only for now; stories and saved examples still come first.
+- The preview's zoom, panels, frame sizes, menus and theme ease between states, and changes are instant under reduced motion. `[` and `]` also work after a click inside a frame.
+
+### Fixed
+
+- The preview canvas opens on the Diatomic mark and shows its frames once they're placed and rendered, instead of an empty frame with a heavy dark shadow in the corner. That was every frame in the project, piled up before the page arranged them.
+- Projects with many components open much faster: a component's iframe is only created once its frame is opened.
+- Cards and forms built with container queries get a sensible width in their frame, and charts no longer make their frame thousands of pixels tall.
+- An open dialog or menu is no longer reported as "Renders nothing on its own".
+
 ## [0.12.1] - 2026-12-21
 
 ### Added

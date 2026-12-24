@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exportComponentCss, exportDtcg } from "./export.js";
 import { renderGallery } from "./gallery.js";
+import type { LiveBuild, LiveComponent } from "./live/build.js";
 import { startPreview } from "./preview.js";
 import { normalizeSpec } from "./spec.js";
 import { tokensFor } from "./theme.js";
@@ -50,7 +51,7 @@ function post(
 }
 
 describe("canvas page", () => {
-  it("has the frames panel, the audit panel and a frame per component", async () => {
+  it("has the frames panel, the component panel and a frame per component", async () => {
     const root = await workspace();
     await addComment(root, { slug: "button", x: 10, y: 20, text: "Too <b>bold</b>" });
     const html = renderGallery(await loadWorkspace(root), { live: true });
@@ -59,8 +60,11 @@ describe("canvas page", () => {
     expect(html).toContain('data-select="icon-button"');
     expect(html).toContain('<span id="status" data-spec-errors="0" data-total="5">5 frames</span>');
     expect(html).toContain('id="inspector"');
+    // One icon per right-hand panel: the component and the chat.
+    expect(html).toMatch(/data-dock="component" aria-controls="inspector"/);
+    expect(html).toMatch(/data-dock="ask" aria-controls="ask-panel"/);
     expect(html).toContain('id="stepper"');
-    // With nothing selected, the audit panel shows a link to Brand, comments and layout (colour/font controls live on the Brand page).
+    // With nothing selected, the component panel shows a link to Brand, comments and layout (colour/font controls live on the Brand page).
     const overview = html.slice(html.indexOf('<template id="overview">'));
     for (const part of ["<h3>Brand</h3>", "<h3>Comments", "<h3>Layout</h3>", "data-arrange"])
       expect(overview).toContain(part);
@@ -85,6 +89,27 @@ describe("canvas page", () => {
     expect(renderGallery(ws)).not.toContain('class="proj-name"');
   });
 
+  it("opens on the opening screen, with the project's frames closed and their iframes not created", async () => {
+    const ws = await loadWorkspace(await workspace());
+    const card: LiveComponent = {
+      slug: "card",
+      name: "Card",
+      file: "src/card.tsx",
+      props: {},
+      parts: [],
+      framework: "react",
+    };
+    const html = renderGallery(ws, {
+      projectName: "<acme>",
+      project: { components: [card], styles: [], version: 1 } as unknown as LiveBuild,
+      frameOrigin: "http://127.0.0.1:4801",
+    });
+    expect(html).toContain('<main class="canvas opening"');
+    expect(html).toContain("<span>Opening &#60;acme&#62;</span>");
+    expect(html).toContain('<div class="frame app" hidden data-slug="card"');
+    expect(html).toContain('<template data-live><iframe class="live-frame"');
+  });
+
   it("renders agent connection status in the ask box and accepts valid script syntax", async () => {
     const ws = await loadWorkspace(await workspace());
     const offlineHtml = renderGallery(ws);
@@ -98,15 +123,30 @@ describe("canvas page", () => {
     expect(connectedHtml).toContain('"agent":{"connected":true,"busy":false}');
   });
 
+  it("takes every duration from the motion tokens, which reduced motion sets to zero", async () => {
+    const html = renderGallery(await loadWorkspace(await workspace()));
+    expect(html).toContain(
+      "@media (prefers-reduced-motion:reduce){:root{--m-small:0s;--m-frame:0s;--m-view:0s}}",
+    );
+    const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+    // The pulsing dots have their own reduced-motion rule.
+    const timed = [...css.matchAll(/transition(?:-duration)?:([^;}]*)/g)].map((m) => m[1]);
+    expect(timed.length).toBeGreaterThan(5);
+    for (const value of timed) expect(value).not.toMatch(/(?<![\w-])(?!0s)[\d.]+m?s\b/);
+  });
+
   it("keeps the side menu displayed on focus and avoids title/panel overlap", async () => {
     const html = renderGallery(await loadWorkspace(await workspace()));
     expect(html).toContain("function focusFrame(slug)");
     expect(html).not.toContain('if (panels.side) setPanel("side", false)');
     expect(html).toContain("if (!awaitingSize) fit([f], 1, true)");
+    // A frame opened far off screen still loads, and the view follows it when others push it.
+    expect(html).toContain('iframe.loading = "eager"');
+    expect(html).toContain("followFocus();");
     expect(html).toContain("layout.frames[lastDragged] = pos(drag.frame)");
     expect(html).toContain("x0 < b.x + b.w + 24");
     expect(html).toContain(
-      "html.no-side .side,html.no-inspector .inspector{visibility:hidden;overflow:hidden;border:0;padding:0;pointer-events:none}",
+      'html.no-side .side,html[data-dock=""] .dock{visibility:hidden;pointer-events:none;',
     );
     expect(html).toContain("@media (max-width:960px)");
     expect(html).toContain("overflow:hidden;overflow:clip");
@@ -205,9 +245,15 @@ describe("preview API", () => {
         x: 1,
         y: 2,
         text: "Hi",
+        target: { kind: "component", name: " Button ", file: "src/Button.tsx", line: 0, evil: 1 },
       });
       const comment = JSON.parse(made.text);
       expect(comment).toMatchObject({ slug: "card", text: "Hi", author: "you" });
+      expect(comment.target).toEqual({
+        kind: "component",
+        name: "Button",
+        file: "src/Button.tsx",
+      });
       const resolved = await post(server.url, `/api/comments/${comment.id}`, { resolved: true });
       expect(JSON.parse(resolved.text).resolved).toBe(true);
 
@@ -309,6 +355,47 @@ describe("preview API", () => {
         id: list[0]?.id,
       });
       expect(JSON.parse(removed.text)).toHaveLength(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("offers agents, stop and undo to the preview page only", async () => {
+    const root = await workspace();
+    const calls: unknown[] = [];
+    const offer = { agents: [{ id: "a", name: "A" }], models: [], efforts: [], customModel: true };
+    const server = await startPreview({
+      root,
+      port: 0,
+      onPrompt: () => {},
+      agents: {
+        describe: async (id) => ({ ...offer, ...(id ? { shown: id } : {}) }),
+        select: async (selection) => {
+          if (selection.agent !== "a") throw new Error("That agent isn't installed.");
+          calls.push(selection);
+          return { ...offer, active: selection.agent };
+        },
+      },
+      onStop: () => calls.push("stop"),
+      onUndo: async (id) => {
+        calls.push(id);
+        return { restored: ["a.txt"], skipped: [] };
+      },
+    });
+    try {
+      const list = await fetch(new URL("/api/agents?agent=a", server.url));
+      expect(await list.json()).toMatchObject({ shown: "a", agents: [{ id: "a" }] });
+      const elsewhere = await fetch(new URL("/api/agents", server.url), {
+        headers: { origin: "http://example.com" },
+      });
+      expect(elsewhere.status).toBe(403);
+      await post(server.url, "/api/agents", { agent: "a", model: " m ", effort: "" });
+      await post(server.url, "/api/prompt/stop", {});
+      const undo = await post(server.url, "/api/prompt/undo", { id: "c1" });
+      expect(JSON.parse(undo.text)).toEqual({ restored: ["a.txt"], skipped: [] });
+      expect(calls).toEqual([{ agent: "a", model: "m", effort: "" }, "stop", "c1"]);
+      expect((await post(server.url, "/api/agents", { agent: "b" })).status).toBe(400);
+      expect((await post(server.url, "/api/prompt/undo", {})).status).toBe(400);
     } finally {
       await server.close();
     }

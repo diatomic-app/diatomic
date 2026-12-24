@@ -1,5 +1,60 @@
 # @diatomic-app/agent
 
+## 0.15.0
+
+### Minor Changes
+
+- 49339db: Diatomic uses fewer tokens again. Its own agent starts with the tools most work needs and loads the rest on demand, stops repeating calls that keep failing, and doesn't send the same result twice. The new `source_change` tool sets a CSS variable or replaces text across the project in one call. `project_scan`, `project_context` and `brand_get` return only what's asked for, and `brand_infer` and `brand_study` can save their guidelines themselves with `save: true`.
+
+### Patch Changes
+
+- Updated dependencies [791b3c0]
+- Updated dependencies [49339db]
+  - @diatomic-app/design@0.15.0
+
+## 0.14.0
+
+### Minor Changes
+
+- 21c6ab6: The preview's chat has an Auto and an Ask mode. In Auto, the default, your agent changes the project's files itself. In Ask, it shows you each change first, to allow, decline or answer with what to do instead.
+- 5995423: Diatomic's tools use fewer tokens. Results no longer carry their data twice, which also means Claude Code's model now reads the text instead of raw data. `component_render` and the pictures from `component_show` are smaller, tool definitions are shorter, `design_export` can save its files itself with `save: true`, and `project_scan` can search. Diatomic's own agent caches Claude on OpenRouter and reuses the cached prompt between conversations, and its token count no longer adds cached tokens twice.
+- b9f6ba4: Select a component inside a frame with the Select tool (V) or a right-click, then comment on it or ask your agent about it. "Send to AI" on a comment starts a new chat with it. `comments_list` says which component or element a comment is about.
+  
+  Clicking the problem count on a frame opens the Component panel at its checks.
+
+### Patch Changes
+
+- Updated dependencies [21c6ab6]
+- Updated dependencies [47dd14b]
+- Updated dependencies [5995423]
+- Updated dependencies [b9f6ba4]
+  - @diatomic-app/design@0.14.0
+
+## 0.13.1
+
+### Patch Changes
+
+- Updated dependencies [fe4857b]
+- Updated dependencies [54a98f9]
+- Updated dependencies [4cc82ee]
+  - @diatomic-app/design@0.13.1
+
+## 0.13.0
+
+### Minor Changes
+
+- 616e278: Show your project's own components in the chat: the new `component_show` MCP tool runs a component or page live in clients with MCP Apps, and gives other clients a picture. `diatomic setup antigravity` connects Antigravity. `diatomic mcp -C` now finds Tailwind classes in the project's folder.
+
+### Patch Changes
+
+- Updated dependencies [1e5b865]
+- Updated dependencies [6405739]
+- Updated dependencies [4d83f07]
+- Updated dependencies [e28ffee]
+- Updated dependencies [616e278]
+- Updated dependencies [427e083]
+  - @diatomic-app/design@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes

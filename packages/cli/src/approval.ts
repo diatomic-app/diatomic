@@ -1,7 +1,7 @@
 import type { BeforeToolCallContext, BeforeToolCallResult } from "@diatomic-app/agent";
 
-/** Tools that change files or run commands, and so need the user's yes unless --yolo. */
-export const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
+/** Tools that change source files or run commands, and so need the user's yes unless --yolo. */
+export const MUTATING_TOOLS = new Set(["write", "edit", "bash", "source_change"]);
 
 export type Answer = "yes" | "no" | "always";
 export type Ask = (question: string) => Promise<string>;
@@ -14,7 +14,7 @@ export function parseAnswer(raw: string): Answer {
 }
 
 /**
- * A beforeToolCall hook that asks before write, edit and bash. "always" approves that tool for
+ * A beforeToolCall hook that asks before the tools in MUTATING_TOOLS. "always" approves that tool for
  * the rest of the session. With no way to ask (one-shot mode), mutating calls are refused.
  */
 export function createApprover(options: {
@@ -25,6 +25,7 @@ export function createApprover(options: {
   const always = new Set<string>();
   return async (ctx: BeforeToolCallContext): Promise<BeforeToolCallResult | undefined> => {
     const name = ctx.tool.name;
+    if (name === "source_change" && ctx.args.dryRun === true) return undefined;
     if (options.yolo || !MUTATING_TOOLS.has(name) || always.has(name)) return undefined;
     if (!options.ask) {
       return {

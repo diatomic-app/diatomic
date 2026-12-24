@@ -14,6 +14,7 @@ import {
   scanContext,
   scanProject,
 } from "@diatomic-app/design";
+import { type InstalledAgent, installedAgents } from "../agents/registry.js";
 import { loadConfig, type ResolvedAuth, resolveAuth } from "../config.js";
 import { agentConfigured, probePreview } from "./doctor.js";
 import { AGENTS, LABEL } from "./setup.js";
@@ -32,6 +33,8 @@ export interface StatusSnapshot {
   auth: ResolvedAuth;
   savedProviders: ProviderId[];
   codingAgents: string[];
+  /** Agents on this computer that the preview's chat can use. */
+  previewAgents: Array<{ label: string; version?: string }>;
   preview: { running: boolean; url: string };
 }
 
@@ -97,7 +100,10 @@ export async function collectStatus(
   }
 
   const codingAgents = AGENTS.filter((a) => agentConfigured(project, a)).map((a) => LABEL[a]);
-  const preview = await probePreview(options.host, options.port);
+  const [preview, installed] = await Promise.all([
+    probePreview(options.host, options.port),
+    installedAgents(options.env),
+  ]);
 
   return {
     project,
@@ -113,6 +119,10 @@ export async function collectStatus(
     auth,
     savedProviders: [...savedProviders],
     codingAgents,
+    previewAgents: installed.map(({ agent, version }: InstalledAgent) => ({
+      label: agent.label,
+      ...(version ? { version } : {}),
+    })),
     preview,
   };
 }
@@ -152,6 +162,10 @@ export async function status(
   // Coding agents wired via MCP
   out(
     `Coding agents:  ${s.codingAgents.length ? s.codingAgents.join(", ") : "none configured (run `diatomic setup`)"}`,
+  );
+
+  out(
+    `Preview chat:   ${s.previewAgents.length ? s.previewAgents.map((a) => (a.version ? `${a.label} ${a.version}` : a.label)).join(", ") : "no agents installed that it can use"}`,
   );
 
   // Live preview server

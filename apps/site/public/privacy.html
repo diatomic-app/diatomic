@@ -16,36 +16,25 @@
         <span class="name">diatomic</span>
       </a>
       <h1>Privacy policy</h1>
-      <p class="updated">Last updated 14 December 2026</p>
+      <p class="updated">Last updated 22 December 2026</p>
 
       <p>
         Diatomic is free, open source software for designing with your own components. This policy
-        covers the Diatomic CLI and MCP server, the hosted Diatomic MCP server at
-        <code>mcp.diatomic.app</code>, and the websites <code>diatomic.app</code> and
-        <code>doc.diatomic.app</code>. The short version: Diatomic doesn't collect your code, your
-        designs or your prompts, and doesn't track you.
+        covers the Diatomic CLI and MCP server, which run on your computer, and the websites
+        <code>diatomic.app</code> and <code>doc.diatomic.app</code>. The short version: Diatomic
+        doesn't collect your code, your designs or your prompts, and doesn't track you.
       </p>
 
-      <h2>The CLI and the local MCP server</h2>
+      <h2>The CLI and the MCP server</h2>
       <ul>
         <li>They run on your computer. Your project's files, the <code>diatomic/</code> workspace, the live preview and its comments stay there. Diatomic has no telemetry and sends nothing to us.</li>
         <li>When you chat with Diatomic's own agent, your messages and the files it reads are sent to the model provider you configure (Anthropic by default), with your own API key, under that provider's terms and privacy policy. We never see them.</li>
+        <li>When you chat in the preview with a coding agent installed on your computer (such as Claude Code or Codex), Diatomic starts that agent for you. It uses its own sign-in, which Diatomic doesn't read, and its provider handles the conversation under its own policy.</li>
         <li>An API key you save with <code>diatomic login</code> is stored on your computer, readable only by your user account. <code>diatomic logout</code> deletes it.</li>
         <li>When you use Diatomic through another agent (Claude, Codex, ChatGPT, OpenCode and others), that agent's provider handles your conversation under its own policy. Diatomic only answers the tool calls the agent makes.</li>
+        <li>When you ask Diatomic to study brand guidelines at a web address, your computer fetches that page directly.</li>
+        <li>The live preview may load a sample picture from <code>picsum.photos</code> when a component needs an image and your project gives none.</li>
         <li>Installing with npm contacts the npm registry, under npm's terms.</li>
-      </ul>
-
-      <h2>The hosted MCP server</h2>
-      <p>
-        The hosted server offers Diatomic's design tools, which compute results from the arguments
-        sent to them (a component spec, a theme, a color). It has no accounts and doesn't read
-        your files.
-      </p>
-      <ul>
-        <li><strong>What it receives:</strong> the tool name and arguments your agent sends, and standard request data such as the IP address and time.</li>
-        <li><strong>How it's used:</strong> only to answer that request. Tool arguments and results are not stored or logged.</li>
-        <li><strong>Logs:</strong> the time, tool name, response status and duration of each request, and a short-lived counter per IP address for rate limiting. Logs are kept for at most 30 days, then deleted.</li>
-        <li><strong>No cookies, profiles or advertising.</strong></li>
       </ul>
 
       <h2>The websites</h2>
@@ -59,16 +48,14 @@
 
       <h2>Who we share data with</h2>
       <p>
-        We don't sell or rent data, and we don't share it for advertising. The hosted server and
-        the websites run on Cloudflare, which processes requests on our behalf under its own
-        privacy policy. We'll disclose data only if the law requires it.
+        We don't sell or rent data, and we don't share it for advertising. The websites
+        run on Cloudflare, which processes requests on our behalf under its own privacy policy. We'll disclose data only if the law requires it.
       </p>
 
       <h2>Your choices</h2>
       <ul>
         <li>Everything the CLI keeps is in your project's <code>diatomic/</code> folder and in Diatomic's config folder. Delete them to remove it.</li>
-        <li>You can use Diatomic entirely offline from us: run the MCP server locally instead of the hosted one.</li>
-        <li>To ask about, or ask us to delete, any log tied to you, email us at the address below.</li>
+        <li>To ask about, or ask us to delete, any website log tied to you, email us at the address below.</li>
       </ul>
 
       <h2>Children</h2>

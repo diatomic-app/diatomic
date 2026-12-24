@@ -101,6 +101,8 @@ export interface JsonSchema {
 export interface ToolResult<TDetails = unknown> {
   content: TextContent[];
   details?: TDetails;
+  /** Data for the tool's view (uiResource) that the model doesn't need. */
+  viewData?: Record<string, unknown>;
   /** Set by a tool that failed in a way the model should see as an error. */
   isError?: boolean;
 }
@@ -129,6 +131,8 @@ export interface AgentTool<TArgs = Record<string, unknown>, TDetails = unknown> 
   annotations: ToolAnnotations;
   /** URI of the MCP App view that shows this tool's result, in clients that support one. */
   uiResource?: string;
+  /** Loaded on demand: the model knows its name, and asks tool_search for the rest. */
+  deferred?: boolean;
   /** Run this tool alone, never in parallel with other calls from the same message. */
   executionMode?: "parallel" | "sequential";
   execute(

@@ -1,3 +1,4 @@
+import { TOOL_RUN_DEFINITION } from "../tool-search.js";
 import type {
   AgentTool,
   AssistantMessage,
@@ -142,7 +143,7 @@ interface StreamChunk {
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
-    prompt_tokens_details?: { cached_tokens?: number };
+    prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
   };
   error?: { message?: string };
 }
@@ -191,8 +192,12 @@ export class OpenAICompatibleProvider implements ModelProvider {
       stream: true,
       stream_options: { include_usage: true },
     };
+    // OpenAI and Gemini cache a repeated prefix by themselves. Claude only does when asked, and
+    // OpenRouter passes this on to it: https://openrouter.ai/docs/guides/best-practices/prompt-caching
+    if (this.baseUrl.includes("openrouter.ai") && /^~?anthropic\//.test(this.model))
+      body.cache_control = { type: "ephemeral" };
     if (this.maxTokens !== undefined) body.max_tokens = this.maxTokens;
-    if (request.tools.length > 0) body.tools = request.tools.map(toOpenAITool);
+    if (request.tools.length > 0) body.tools = toOpenAITools(request.tools);
 
     let res: Response;
     try {
@@ -455,7 +460,18 @@ export function toOpenAIMessages(systemPrompt: string, messages: Message[]): Ope
   return out;
 }
 
-export function toOpenAITool(tool: AgentTool): OpenAITool {
+/**
+ * The tools a request lists. Those loaded on demand stay out, even once loaded: the list opens
+ * the prompt, so adding to it would undo the provider's cache for the whole conversation.
+ */
+export function toOpenAITools(tools: readonly AgentTool[]): OpenAITool[] {
+  const listed = tools.filter((t) => !t.deferred).map(toOpenAITool);
+  return listed.length < tools.length ? [...listed, toOpenAITool(TOOL_RUN_DEFINITION)] : listed;
+}
+
+export function toOpenAITool(
+  tool: Pick<AgentTool, "name" | "description" | "parameters">,
+): OpenAITool {
   return {
     type: "function",
     function: {
@@ -479,11 +495,17 @@ function parseToolArguments(raw: string): Record<string, unknown> {
 }
 
 function applyUsage(target: Usage, source: NonNullable<StreamChunk["usage"]>): void {
-  if (typeof source.prompt_tokens === "number") target.inputTokens = source.prompt_tokens;
+  const cached = source.prompt_tokens_details;
+  if (typeof cached?.cached_tokens === "number") target.cacheReadTokens = cached.cached_tokens;
+  if (typeof cached?.cache_write_tokens === "number")
+    target.cacheWriteTokens = cached.cache_write_tokens;
+  // prompt_tokens counts the cached ones too. Usage keeps them apart, as Anthropic's API does.
+  if (typeof source.prompt_tokens === "number")
+    target.inputTokens = Math.max(
+      0,
+      source.prompt_tokens - target.cacheReadTokens - target.cacheWriteTokens,
+    );
   if (typeof source.completion_tokens === "number") target.outputTokens = source.completion_tokens;
-  if (typeof source.prompt_tokens_details?.cached_tokens === "number") {
-    target.cacheReadTokens = source.prompt_tokens_details.cached_tokens;
-  }
 }
 
 function mapFinishReason(reason: string | null, hasToolCalls: boolean): StopReason {
