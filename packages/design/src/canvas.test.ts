@@ -360,6 +360,63 @@ describe("preview API", () => {
     }
   });
 
+  it("saves canvas drawings, includes them in prompts, and clears them", async () => {
+    const root = await workspace();
+    const received: { prompt: string }[] = [];
+    const server = await startPreview({
+      root,
+      port: 0,
+      onPrompt: (input) => {
+        received.push(input);
+      },
+    });
+    try {
+      const added = await post(server.url, "/api/drawings", {
+        action: "add",
+        drawing: {
+          slug: "button",
+          frameName: "Button",
+          frameFile: "src/Button.tsx",
+          width: 320,
+          height: 200,
+          note: "Move this badge right",
+          strokes: [
+            {
+              color: "#ef4444",
+              width: 3,
+              points: [
+                { x: 10, y: 20 },
+                { x: 40, y: 50 },
+              ],
+            },
+          ],
+        },
+      });
+      expect(added.status).toBe(200);
+      const list = JSON.parse(added.text) as { id: string; note?: string }[];
+      expect(list).toHaveLength(1);
+      expect(list[0]?.note).toBe("Move this badge right");
+
+      const got = await fetch(new URL("/api/drawings?slug=button", server.url));
+      expect(got.status).toBe(200);
+      expect(await got.json()).toHaveLength(1);
+
+      const asked = await post(server.url, "/api/prompt", { prompt: "Adjust per my sketch" });
+      expect(asked.status).toBe(202);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(received[0]?.prompt).toContain("<canvas_drawings>");
+      expect(received[0]?.prompt).toContain("Move this badge right");
+
+      const cleared = await fetch(new URL("/api/drawings?slug=button", server.url), {
+        method: "DELETE",
+      });
+      expect(cleared.status).toBe(200);
+      expect(await cleared.json()).toHaveLength(0);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("offers agents, stop and undo to the preview page only", async () => {
     const root = await workspace();
     const calls: unknown[] = [];

@@ -3,8 +3,18 @@
  * run it live in the conversation (live-view.ts); the others get a picture of it.
  */
 
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentTool } from "@diatomic-app/agent";
-import { bundleComponent, type ComponentBundle, frameDocument } from "@diatomic-app/design";
+import {
+  bundleComponent,
+  type CanvasDrawing,
+  type ComponentBundle,
+  clearDrawings,
+  frameDocument,
+  loadDrawings,
+} from "@diatomic-app/design";
 import { FRAME_META, FRAME_TOOL } from "./live-view.js";
 import { LIVE_VIEW_URI, type McpToolResult } from "./mcp-core.js";
 import { findChrome, screenshot } from "./screenshot.js";
@@ -125,16 +135,23 @@ export function createShowTools(options: ShowOptions): AgentTool[] {
             page: bundle.route !== undefined,
           });
           const problems = [...shot.errors, ...shot.findings];
+          let snapshotPath: string | undefined;
+          try {
+            const dir = join(tmpdir(), "diatomic-snapshots");
+            await mkdir(dir, { recursive: true });
+            snapshotPath = join(dir, `${id}.png`);
+            await writeFile(snapshotPath, Buffer.from(shot.data, "base64"));
+          } catch {
+            snapshotPath = undefined;
+          }
+          const notes = [
+            ...(snapshotPath ? [`Snapshot: ${snapshotPath}`] : []),
+            ...(snapshotPath && url ? [`Snapshot URL: ${url}api/snapshots/${id}.png`] : []),
+            ...(problems.length ? [`Found while rendering:\n${problems.join("\n")}`] : []),
+          ];
           return [
             { type: "image", data: shot.data, mimeType: shot.mimeType },
-            ...(problems.length
-              ? [
-                  {
-                    type: "text" as const,
-                    text: `Found while rendering:\n${problems.join("\n")}`,
-                  },
-                ]
-              : []),
+            ...(notes.length ? [{ type: "text" as const, text: notes.join("\n") }] : []),
           ];
         } catch (error) {
           return [{ type: "text", text: `No picture: ${(error as Error).message}` }];
@@ -167,15 +184,109 @@ export function createShowTools(options: ShowOptions): AgentTool[] {
           ...(JSON.stringify(html).length <= MAX_META ? { meta: { [FRAME_META]: { html } } } : {}),
         },
         noView:
-          "This app shows no live view, and the user may not see this picture. Say what it looks like, and don't say it's shown above.",
+          "This app shows no live view, and the user may not see this picture. Say what it looks like (or share the Snapshot file / Snapshot URL if the host can display it), and don't say it's shown above.",
         picture,
         ...(args.image ? { alwaysPicture: true } : {}),
       };
     },
   };
-  if (options.canvas) return [show] as unknown as AgentTool[];
+  const drawingsGet = {
+    name: "drawings_get",
+    label: "Get canvas drawings",
+    description:
+      "Read the user's freehand drawings/sketches pinned to component frames in the live preview, and render a composite screenshot of each component with its drawing overlaid so you can see what the user sketched or circled.",
+    annotations: READ_ONLY,
+    parameters: {
+      type: "object" as const,
+      properties: {
+        component: {
+          type: "string" as const,
+          description: "Optional component name, slug, or file to filter drawings.",
+        },
+        clear: {
+          type: "boolean" as const,
+          description: "Clear matching drawings after reading (default false).",
+        },
+      },
+      additionalProperties: false,
+    },
+    async execute(
+      _id: string,
+      args: { component?: string; clear?: boolean },
+    ): Promise<McpToolResult> {
+      const all = await loadDrawings(options.workspace);
+      const q = args.component?.trim().toLowerCase();
+      const matched = q
+        ? all.filter(
+            (d) =>
+              d.slug.toLowerCase() === q ||
+              d.frameName?.toLowerCase() === q ||
+              d.frameFile?.toLowerCase().includes(q),
+          )
+        : all;
+      if (!matched.length) {
+        return {
+          content: [{ type: "text", text: "No drawings on the canvas." }],
+          details: { drawings: [] },
+        };
+      }
+      const recent = matched.slice(-3);
+      const chrome = findChrome();
+      const url = options.previewUrl?.();
+      const content: McpToolResult["content"] = [];
+      const summaryLines: string[] = [];
+
+      for (const d of recent) {
+        const lines = [
+          `[${d.id}] ${d.frameName || d.slug} (${d.slug}) — ${d.strokes.length} stroke(s), ${d.width}x${d.height}`,
+          ...(d.frameFile ? [`  file: ${d.frameFile}`] : []),
+          ...(d.note ? [`  note: "${d.note}"`] : []),
+          ...(url ? [`  preview: ${url}#${d.slug}`] : []),
+        ];
+        if (chrome) {
+          try {
+            const { bundle, html } = await build({ component: d.slug });
+            const overlay = renderDrawingSvg(d);
+            const annotated = html.includes("</body>")
+              ? html.replace("</body>", `${overlay}</body>`)
+              : `${html}${overlay}`;
+            const shot = await screenshot(chrome, annotated, {
+              page: bundle.route !== undefined,
+            });
+            let snapshotPath: string | undefined;
+            try {
+              const dir = join(tmpdir(), "diatomic-snapshots");
+              await mkdir(dir, { recursive: true });
+              snapshotPath = join(dir, `${d.id}.png`);
+              await writeFile(snapshotPath, Buffer.from(shot.data, "base64"));
+            } catch {
+              snapshotPath = undefined;
+            }
+            if (snapshotPath) lines.push(`  snapshot: ${snapshotPath}`);
+            if (snapshotPath && url) lines.push(`  snapshotUrl: ${url}api/snapshots/${d.id}.png`);
+            content.push({ type: "image", data: shot.data, mimeType: shot.mimeType });
+          } catch (error) {
+            lines.push(`  screenshotError: ${(error as Error).message}`);
+          }
+        }
+        summaryLines.push(lines.join("\n"));
+      }
+      if (args.clear) {
+        const slugs = new Set(matched.map((d) => d.slug));
+        for (const slug of slugs) await clearDrawings(options.workspace, slug);
+      }
+      content.unshift({ type: "text", text: summaryLines.join("\n\n") });
+      return {
+        content,
+        details: { drawings: recent },
+      };
+    },
+  };
+
+  if (options.canvas) return [show, drawingsGet] as unknown as AgentTool[];
   return [
     show,
+    drawingsGet,
     {
       name: FRAME_TOOL,
       label: "Load component",
@@ -196,4 +307,18 @@ export function createShowTools(options: ShowOptions): AgentTool[] {
       },
     } as AgentTool<never> & { viewOnly: true },
   ] as unknown as AgentTool[];
+}
+
+function renderDrawingSvg(d: CanvasDrawing): string {
+  const escAttr = (v: string) =>
+    v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const paths = d.strokes
+    .map((s) => {
+      const path = s.points
+        .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+        .join(" ");
+      return `<path d="${path}" fill="none" stroke="${escAttr(s.color || "#ef4444")}" stroke-width="${s.width || 3}" stroke-linecap="round" stroke-linejoin="round" />`;
+    })
+    .join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${d.width} ${d.height}" preserveAspectRatio="none" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483647">${paths}</svg>`;
 }

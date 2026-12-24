@@ -37,6 +37,7 @@ const DESIGN_TOOLS = [
   "brand_infer",
   "brand_write",
   "component_show",
+  "drawings_get",
 ];
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
