@@ -10,6 +10,13 @@
   words.
 -->
 
+## 0.16.0 · 2026-12-23
+
+Talk directly to your agent in the live preview, and let external MCP clients read your selected subcomponents.
+
+- **Voice-to-text & spoken replies:** Dictate prompts straight into the preview's Ask box with the new microphone button (Web Speech API) and toggle spoken replies (`speechSynthesis`) to hear concise agent answers hands-free.
+- **`selection_get` MCP tool:** Persists picked elements in `diatomic/selections.json` via `/api/selections` and exposes `selection_get` over MCP so external agents can inspect the exact targeted subcomponents.
+
 ## 0.15.0 · 2026-12-22
 
 The left menu goes where you click, and your agent does more with fewer tokens.

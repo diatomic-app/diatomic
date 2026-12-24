@@ -1,5 +1,16 @@
 # @diatomic-app/agent
 
+## 0.16.0
+
+### Minor Changes
+
+- 4ced73e: Add click-to-select element picking (`Select` / `D` + `selection_get`), `component_show` for project components, `diatomic setup antigravity`, and voice-to-text + spoken replies in the live preview.
+
+### Patch Changes
+
+- Updated dependencies [4ced73e]
+  - @diatomic-app/design@0.16.0
+
 ## 0.15.0
 
 ### Minor Changes
