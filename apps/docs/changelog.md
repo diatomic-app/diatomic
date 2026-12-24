@@ -10,6 +10,14 @@
   words.
 -->
 
+## 0.17.0 · 2026-12-24
+
+Sketch directly over components for your agent to see, and get embeddable component snapshots in any MCP host.
+
+- **Canvas Draw tool (`D`):** Draw freehand strokes on any frame with color swatches, optional notes, and Undo/Clear/Save/Ask controls. Drawings save to `diatomic/drawings.json` and automatically attach to Ask prompts.
+- **`drawings_get` MCP tool:** Reads saved drawings and renders composite PNG screenshots with your sketch overlaid on the component so agents can see exactly what you circled or pointed to.
+- **Broad `component_show` snapshots:** Saves rendered PNGs to `/tmp/diatomic-snapshots/<id>.png` and serves `/api/snapshots/:id.png` from the preview server for hosts without MCP Apps support (like Pi Roam).
+
 ## 0.16.0 · 2026-12-23
 
 Talk directly to your agent in the live preview, and let external MCP clients read your selected subcomponents.
