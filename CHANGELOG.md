@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-24
+
+### Added
+
+- **Canvas Draw tool (`D`) & `drawings_get` MCP tool**: Draw freehand strokes directly over any component frame with color swatches, optional notes, and Undo/Clear/Save/Ask controls. Drawings persist in `diatomic/drawings.json` (`/api/drawings`), attach to Ask prompts, and `drawings_get` renders composite PNG screenshots with the user's sketch overlaid on the component.
+- **Snapshot file & preview URLs in `component_show`**: Saves rendered PNG snapshots to `/tmp/diatomic-snapshots/<id>.png` and exposes `GET /api/snapshots/:id.png` on the preview server so non-MCP-Apps hosts (like Pi Roam) can display or reference rendered previews.
+
+### Changed
+
+- Shortened and updated `README.md` for `0.16.0+`.
+
 ## [0.16.0] - 2026-12-23
 
 ### Added
