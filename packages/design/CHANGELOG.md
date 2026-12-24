@@ -1,5 +1,11 @@
 # @diatomic-app/design
 
+## 0.17.0
+
+### Minor Changes
+
+- 799b829: Add canvas Draw tool (`D`) with color swatches, optional notes, and `drawings_get` MCP tool for composite component+drawing screenshots; expose saved snapshot paths and `/api/snapshots/:id.png` URLs in `component_show` for non-MCP-Apps hosts.
+
 ## 0.16.0
 
 ### Minor Changes
