@@ -434,6 +434,13 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 .canvas.grab{cursor:grab}.canvas.panning{cursor:grabbing}.canvas.commenting .frame-body{cursor:crosshair}
 /* While commenting or selecting, a cover over each live frame takes the click, which the frame would keep. */
 .canvas.picking .frame-body{cursor:default}:is(.canvas.commenting,.canvas.picking) .frame.app .frame-body::after{content:"";position:absolute;inset:0;z-index:1}
+.pick-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;align-items:center}
+.pick-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 7px;border-radius:6px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent-ink);font:500 11px/1.3 var(--mono)}
+.pick-chip .pick-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:185px;cursor:pointer}
+.pick-chip .pick-del{border:0;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:13px;line-height:1;opacity:.75}
+.pick-chip .pick-del:hover{opacity:1}
+.pick-clear{border:0;background:transparent;color:var(--mute);font:500 11px/1 var(--sans);cursor:pointer;padding:2px 4px}
+.pick-clear:hover{color:var(--ink)}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 /* The opening screen: the mark, until the first frames are placed and rendered. It waits a moment
    before showing, so a canvas that's ready at once doesn't flash it. */
@@ -538,6 +545,10 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .ask-status[data-busy=true] i{background:var(--accent);animation:dt-pulse 1s ease-in-out infinite}
 .send{all:unset;box-sizing:border-box;width:26px;height:26px;border-radius:7px;background:var(--btn);color:var(--btn-ink);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}.send:hover{background:var(--btn-hover)}
 .send:disabled{opacity:.45;cursor:default}.send[hidden]{display:none}.send.stop{background:var(--accent-tint);color:var(--accent-ink)}.send.stop:hover{background:var(--hover)}
+.ask-actions{display:inline-flex;align-items:center;gap:6px;flex:none}
+.voice-btn{all:unset;box-sizing:border-box;width:26px;height:26px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--mute);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.voice-btn:hover{color:var(--ink);border-color:var(--line2)}
+.voice-btn[aria-pressed="true"]{color:var(--accent-ink);border-color:var(--accent);background:var(--accent-soft)}
 button.ask-status{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;margin:-4px auto -4px -8px;padding:5px 8px;border-radius:7px;cursor:pointer}button.ask-status:hover{background:#14141e0d;color:var(--ink)}html[data-ui=dark] button.ask-status:hover{background:#ffffff14}button.ask-status .chev{flex:none}
 .ask-card{display:flex;flex-direction:column;gap:6px;padding:12px;background:var(--field);white-space:normal}.ask-card p{margin:0}.ask-title{font-weight:600}.ask-what{font:12px/17px var(--mono);color:var(--ink2);overflow-wrap:anywhere;max-height:120px;overflow:auto}
 .ask-diff{margin:2px 0 0;padding:8px 0;max-height:220px;overflow:auto;border-radius:8px;background:var(--panel);font:11px/16px var(--mono);overflow-wrap:normal}.ask-diff span{display:block;width:max-content;min-width:100%;box-sizing:border-box;padding:0 10px;white-space:pre}.ask-diff .add{background:#16a34a1f}.ask-diff .del{background:#dc26261c}

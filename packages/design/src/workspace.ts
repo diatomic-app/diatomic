@@ -216,6 +216,105 @@ export async function updateComment(
   });
 }
 
+/** A component or subcomponent picked from a preview frame (diatomic/selections.json). */
+export interface SelectedElement {
+  id: string;
+  slug: string;
+  frameName?: string;
+  frameFile?: string;
+  tag: string;
+  component?: string;
+  label?: string;
+  selector: string;
+  variant?: string;
+  html?: string;
+  styles?: Record<string, string>;
+  rect?: { x: number; y: number; width: number; height: number };
+  source?: { fileName: string; lineNumber?: number; columnNumber?: number };
+  note?: string;
+  createdAt: string;
+}
+
+const MAX_SELECTIONS = 12;
+
+export async function loadSelections(root: string): Promise<SelectedElement[]> {
+  const raw = await readJson(join(root, "selections.json"));
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (s) => s && typeof s.id === "string" && typeof s.slug === "string",
+  ) as SelectedElement[];
+}
+
+async function writeSelections(root: string, selections: SelectedElement[]): Promise<void> {
+  await mkdir(root, { recursive: true });
+  await writeJson(join(root, "selections.json"), selections);
+}
+
+export async function addSelection(
+  root: string,
+  input: Omit<SelectedElement, "id" | "createdAt">,
+): Promise<SelectedElement[]> {
+  if (typeof input.slug !== "string" || !/^[a-z0-9-]{1,60}$/.test(input.slug))
+    throw new Error("slug must name a component");
+  if (typeof input.tag !== "string" || !input.tag.trim()) throw new Error("tag is required");
+  if (typeof input.selector !== "string" || !input.selector.trim())
+    throw new Error("selector is required");
+  return serialized(join(root, "selections.json"), async () => {
+    const existing = await loadSelections(root);
+    const filtered = existing.filter(
+      (s) => !(s.slug === input.slug && s.selector === input.selector),
+    );
+    const item: SelectedElement = {
+      ...input,
+      id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    const next = [...filtered, item].slice(-MAX_SELECTIONS);
+    await writeSelections(root, next);
+    return next;
+  });
+}
+
+export async function removeSelection(root: string, id: string): Promise<SelectedElement[]> {
+  return serialized(join(root, "selections.json"), async () => {
+    const next = (await loadSelections(root)).filter((s) => s.id !== id);
+    await writeSelections(root, next);
+    return next;
+  });
+}
+
+export async function clearSelections(root: string): Promise<SelectedElement[]> {
+  return serialized(join(root, "selections.json"), async () => {
+    await writeSelections(root, []);
+    return [];
+  });
+}
+
+export function formatSelectionsContext(selections: SelectedElement[]): string {
+  if (!selections.length) return "";
+  const lines = ["<selected_elements>"];
+  selections.forEach((s, i) => {
+    const title = s.component ? `${s.component} <${s.tag}>` : `<${s.tag}>`;
+    const head = `[${i + 1}] ${s.frameName || s.slug}: ${title}${s.label ? ` "${s.label}"` : ""}`;
+    lines.push(head);
+    if (s.frameFile) lines.push(`  frameFile: ${s.frameFile}`);
+    if (s.source?.fileName) {
+      const loc = s.source.lineNumber
+        ? `${s.source.fileName}:${s.source.lineNumber}`
+        : s.source.fileName;
+      lines.push(`  source: ${loc}`);
+    }
+    if (s.variant) lines.push(`  variant: ${s.variant}`);
+    lines.push(`  selector: ${s.selector}`);
+    if (s.rect)
+      lines.push(`  rect: ${s.rect.width}x${s.rect.height} at (${s.rect.x}, ${s.rect.y})`);
+    if (s.note) lines.push(`  note: ${s.note}`);
+  });
+  lines.push("</selected_elements>");
+  return lines.join("\n");
+}
+
 /** How frames sit on the preview canvas. Saved in diatomic/layout.json. */
 export interface Layout {
   /** Where frames without a saved position go. */

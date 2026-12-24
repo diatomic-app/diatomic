@@ -20,7 +20,13 @@ import { slugify } from "./spec.js";
 import type { Theme } from "./theme.js";
 import {
   addComment,
+  addSelection,
+  clearSelections,
+  formatSelectionsContext,
+  loadSelections,
   loadWorkspace,
+  removeSelection,
+  type SelectedElement,
   saveComponent,
   saveLayout,
   saveTheme,
@@ -32,6 +38,7 @@ export interface AgentPrompt {
   slug?: string;
   name?: string;
   file?: string;
+  selections?: SelectedElement[];
   /** What the person typed, without the context the preview adds for the agent. */
   shown?: string;
   /** Start a new conversation with this prompt, such as one for a comment. */
@@ -297,17 +304,56 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           });
           return send(res, 200, "application/json", JSON.stringify(comment));
         }
+        if (url.pathname === "/api/selections") {
+          const b = (body ?? {}) as {
+            action?: unknown;
+            id?: unknown;
+            element?: Record<string, unknown>;
+          };
+          let next: SelectedElement[];
+          if (b.action === "clear") {
+            next = await clearSelections(options.root);
+          } else if (b.action === "remove" && typeof b.id === "string") {
+            next = await removeSelection(options.root, b.id);
+          } else {
+            const el = (b.element ?? b) as Record<string, unknown>;
+            next = await addSelection(options.root, {
+              slug: typeof el.slug === "string" ? el.slug : "",
+              ...(typeof el.frameName === "string" ? { frameName: el.frameName } : {}),
+              ...(typeof el.frameFile === "string" ? { frameFile: el.frameFile } : {}),
+              tag: typeof el.tag === "string" ? el.tag : "",
+              ...(typeof el.component === "string" ? { component: el.component } : {}),
+              ...(typeof el.label === "string" ? { label: el.label } : {}),
+              selector: typeof el.selector === "string" ? el.selector : "",
+              ...(typeof el.variant === "string" ? { variant: el.variant } : {}),
+              ...(typeof el.html === "string" ? { html: el.html } : {}),
+              ...(el.styles && typeof el.styles === "object"
+                ? { styles: el.styles as Record<string, string> }
+                : {}),
+              ...(el.rect && typeof el.rect === "object"
+                ? { rect: el.rect as NonNullable<SelectedElement["rect"]> }
+                : {}),
+              ...(el.source && typeof el.source === "object"
+                ? { source: el.source as NonNullable<SelectedElement["source"]> }
+                : {}),
+              ...(typeof el.note === "string" ? { note: el.note } : {}),
+            });
+          }
+          emit("selections", next);
+          return send(res, 200, "application/json", JSON.stringify(next));
+        }
         if (url.pathname === "/api/prompt") {
           const b = (body ?? {}) as {
             prompt?: unknown;
             slug?: unknown;
             name?: unknown;
             file?: unknown;
+            selections?: unknown;
             shown?: unknown;
             fresh?: unknown;
           };
-          const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
-          if (!prompt) throw new BadRequest("Prompt must be a non-empty string");
+          const rawPrompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
+          if (!rawPrompt) throw new BadRequest("Prompt must be a non-empty string");
           if (!options.onPrompt) {
             return send(
               res,
@@ -316,11 +362,17 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
               JSON.stringify({ error: "No agent is connected" }),
             );
           }
+          const selections = Array.isArray(b.selections)
+            ? (b.selections as SelectedElement[])
+            : await loadSelections(options.root);
+          const selectionCtx = formatSelectionsContext(selections);
+          const prompt = selectionCtx ? `${rawPrompt}\n\n${selectionCtx}` : rawPrompt;
           const input: AgentPrompt = {
             prompt,
             ...(typeof b.slug === "string" && b.slug ? { slug: b.slug } : {}),
             ...(typeof b.name === "string" && b.name ? { name: b.name } : {}),
             ...(typeof b.file === "string" && b.file ? { file: b.file } : {}),
+            ...(selections.length ? { selections } : {}),
             ...(typeof b.shown === "string" && b.shown.trim() ? { shown: b.shown.trim() } : {}),
             ...(b.fresh === true ? { fresh: true } : {}),
           };
@@ -365,6 +417,11 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           return send(res, 200, "application/json", JSON.stringify(await options.onUndo(id)));
         }
         return send(res, 404, "text/plain", "Not found");
+      }
+      if (req.method === "DELETE" && url.pathname === "/api/selections") {
+        const next = await clearSelections(options.root);
+        emit("selections", next);
+        return send(res, 200, "application/json", JSON.stringify(next));
       }
       switch (url.pathname) {
         case "/":
@@ -411,6 +468,13 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         }
         case "/api/chat":
           return send(res, 200, "application/json", JSON.stringify(chatHistory));
+        case "/api/selections":
+          return send(
+            res,
+            200,
+            "application/json",
+            JSON.stringify(await loadSelections(options.root)),
+          );
         case "/api/workspace": {
           const ws = await loadWorkspace(options.root);
           return send(

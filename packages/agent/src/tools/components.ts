@@ -19,6 +19,7 @@ import {
   inferDataNeeds,
   loadBrand,
   loadRules,
+  loadSelections,
   loadWorkspace,
   mergeBrand,
   type SourceChange,
@@ -442,6 +443,22 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
               replies: c.replies,
             }));
           return json({ comments }, previewLine(options));
+        },
+      } as AgentTool<never>,
+      {
+        name: "selection_get",
+        label: "Get selected elements",
+        description:
+          "Read the components and subcomponents the user clicked/selected in the live preview, with their frame file, component name, DOM selector, variant, computed styles, and source location.",
+        annotations: READ_ONLY,
+        parameters: {
+          type: "object",
+          properties: {},
+          additionalProperties: false,
+        },
+        async execute() {
+          const selections = await loadSelections(root);
+          return json({ selections }, previewLine(options));
         },
       } as AgentTool<never>,
       {

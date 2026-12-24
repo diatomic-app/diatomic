@@ -29,6 +29,7 @@ const DESIGN_TOOLS = [
   "component_data",
   "component_examples_save",
   "comments_list",
+  "selection_get",
   "comment_reply",
   "theme_set",
   "brand_get",
