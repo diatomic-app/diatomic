@@ -1,5 +1,7 @@
 # Diatomic
 
+[![npm downloads](https://img.shields.io/npm/dm/@diatomic-app/cli)](https://www.npmjs.com/package/@diatomic-app/cli)
+
 A design-driven coding agent and live component preview for frontend projects.
 
 Diatomic brings visual editing, live component previews, and design awareness to coding agents — both in its own CLI/chat and via MCP in **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, **Antigravity**, and **Pi**.
@@ -13,6 +15,9 @@ Docs: [doc.diatomic.app](https://doc.diatomic.app)
 ```bash
 # Install the MCP server, skills, and project setup in one pass
 npx @diatomic-app/cli setup
+
+# Or install the CLI globally with Homebrew (macOS & Linux)
+brew install diatomic-app/tap/diatomic
 ```
 
 `setup` configures your agent's MCP entry (`claude`, `codex`, `opencode`, `gemini`, `antigravity`, or `pi`), installs skills, and runs `diatomic init` to inspect your repo and generate `diatomic/`.

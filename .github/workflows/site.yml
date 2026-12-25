@@ -1,11 +1,14 @@
 name: Site
 
-# Deploys apps/site to Cloudflare when it changes on main. Needs CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID repository secrets; without them it builds and stops.
+# Deploys apps/site to Cloudflare when it changes on main, and daily to refresh the build-time
+# npm download count. Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets;
+# without them it builds and stops.
 on:
   push:
     branches: [main]
     paths: ["apps/site/**", "packages/cli/package.json", ".github/workflows/site.yml"]
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch:
 
 permissions:

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Writes the Homebrew formula for a published version of the CLI, from npm's tarball.
 //   node scripts/homebrew-formula.mjs [version]     default: the version in packages/cli
-// The formula goes to packaging/homebrew/diatomic.rb. Copy it into the tap repository
-// (github.com/diatomic-app/homebrew-tap, Formula/diatomic.rb) after each npm release.
+// The formula goes to packaging/homebrew/diatomic.rb. Run `node scripts/homebrew-publish.mjs`
+// to publish it to github.com/diatomic-app/homebrew-tap (Formula/diatomic.rb) after each release.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -48,6 +48,7 @@ main {
 
 .brand {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 3rem;
@@ -84,6 +85,7 @@ main {
   border-radius: 999px;
   padding: 0.25rem 0.55rem;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .version:hover {
