@@ -26,9 +26,20 @@ function runGitWithAuth(gitArgs, authHeader, errorMessage) {
   try {
     execFileSync("git", ["-c", `http.https://github.com/.extraheader=${authHeader}`, ...gitArgs], {
       stdio: "inherit",
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });
   } catch {
     throw new Error(errorMessage);
+  }
+}
+
+function hasGitIdentity(dir) {
+  try {
+    execFileSync("git", ["-C", dir, "config", "user.name"], { stdio: "ignore" });
+    execFileSync("git", ["-C", dir, "config", "user.email"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -110,15 +121,7 @@ async function main() {
       // Staged changes present; proceed to commit and push.
     }
 
-    let hasUser = false;
-    try {
-      execFileSync("git", ["-C", tapDir, "config", "user.name"], { stdio: "ignore" });
-      hasUser = true;
-    } catch {
-      hasUser = false;
-    }
-
-    const commitArgs = hasUser
+    const commitArgs = hasGitIdentity(tapDir)
       ? ["-C", tapDir, "commit", "-m", `diatomic ${version}`]
       : [
           "-C",
