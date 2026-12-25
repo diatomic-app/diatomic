@@ -6,6 +6,9 @@ name: Release
 #    ticked, on main. It uses npm trusted publishing (OIDC), so no npm token is stored anywhere.
 #    Set it up once per package on npmjs.com: Settings > Trusted publishing > GitHub Actions,
 #    repository diatomic-app/diatomic, workflow release.yml.
+# 3. If HOMEBREW_TAP_TOKEN (fine-grained PAT with Contents: Read and write on
+#    diatomic-app/homebrew-tap) is set as a secret, publishing also updates the Homebrew tap.
+#    You can also run it independently via workflow_dispatch with "homebrew" ticked.
 on:
   push:
     branches: [main]
@@ -13,6 +16,10 @@ on:
     inputs:
       publish:
         description: "Publish the current versions to npm"
+        type: boolean
+        default: false
+      homebrew:
+        description: "Update the Homebrew tap for the current version"
         type: boolean
         default: false
 
@@ -84,3 +91,33 @@ jobs:
           version=$(node -p "require('./packages/cli/package.json').version")
           git tag "v$version"
           git push origin "v$version"
+      - name: Update Homebrew tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "No HOMEBREW_TAP_TOKEN secret: skipped Homebrew tap update."
+            exit 0
+          fi
+          node scripts/homebrew-publish.mjs --wait
+
+  homebrew:
+    if: github.event_name == 'workflow_dispatch' && inputs.homebrew && !inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Update Homebrew tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "Missing HOMEBREW_TAP_TOKEN secret (Contents: Read and write on diatomic-app/homebrew-tap)."
+            exit 1
+          fi
+          node scripts/homebrew-publish.mjs
