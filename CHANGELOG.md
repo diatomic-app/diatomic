@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-27
+
+### Added
+
+- **Model picker in `diatomic login`**: Fetches and lists all available models from the selected provider (`/v1/models` for Anthropic; `/models` for Gemini, OpenAI, OpenRouter, and Custom) right after entering credentials, with numbered selection and manual fallback.
+- **Prototypes section & `prototype_flag` MCP tool**: Persists prototype flags in `diatomic/prototypes.json` (`/api/prototypes`), adds a frame menu toggle and `Prototype` badge, and groups flagged components in a dedicated **Prototypes** section in the left sidebar.
+- **Recently modified section**: Shows components recently updated by the agent or saved in the session at the top of the left sidebar, with deduplicated stepper order.
+- **`design_export` `outDir` option**: Writes exported React TSX, CSS, and `tokens.css` directly into a chosen project directory (e.g. `src/components`) to build prototyped components into the project.
+
+### Fixed
+
+- **Live-frame responsive oscillation**: Skips `opacity: 0` fixed overlays in `overlaysIn()` so hidden floating elements no longer cause desktop↔phone viewport oscillation loops.
+
 ## [0.17.0] - 2026-12-24
 
 ### Added
