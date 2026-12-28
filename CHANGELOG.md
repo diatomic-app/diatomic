@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-28
+
+### Added
+
+- **`component_focus` tool & auto-focus**: Opens a component or page frame in the live preview and moves the canvas into focus on it. Newly created frames added by the agent also auto-focus once rendered (`focusArriving`).
+
+### Changed
+
+- **Upfront mock data & focus tools**: `component_data`, `component_examples_save`, and `component_focus` are now exposed upfront in the agent's initial toolset alongside updated system and preview instructions so all models can generate mock data and focus frames without extra tool discovery.
+
+### Fixed
+
+- **Homebrew formula installation**: Strips `--min-release-age` from `std_npm_args` in the generated Homebrew formula so fresh releases install immediately.
+
 ## [0.18.0] - 2026-12-27
 
 ### Added

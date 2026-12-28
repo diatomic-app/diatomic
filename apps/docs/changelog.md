@@ -10,6 +10,14 @@
   words.
 -->
 
+## 0.18.1 · 2026-12-28
+
+Agents can now focus components on the canvas directly, generate mock data without extra tool discovery, and install fresh Homebrew releases right away.
+
+- **`component_focus` & auto-focus:** Agents can call `component_focus` to open a component or page frame in the live preview and move the canvas into focus on it. Newly created frames added by the agent also auto-focus once they finish rendering.
+- **Upfront mock data & focus tools:** `component_data`, `component_examples_save`, and `component_focus` are now included in the initial toolset with clearer instructions, so all models can populate realistic mock data in `diatomic/examples/` and focus frames right away.
+- **Immediate Homebrew installs:** Stripped `--min-release-age` from `std_npm_args` in the Homebrew formula so newly published releases install immediately.
+
 ## 0.18.0 · 2026-12-27
 
 Pick your model right after login, keep prototypes separate from production components, and spot what your agent just updated at a glance.
