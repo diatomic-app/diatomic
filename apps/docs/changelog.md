@@ -10,6 +10,16 @@
   words.
 -->
 
+## 0.18.0 · 2026-12-27
+
+Pick your model right after login, keep prototypes separate from production components, and spot what your agent just updated at a glance.
+
+- **Model picker in `diatomic login`:** Fetches and lists all available models from your provider right after entering credentials, with numbered selection, `Enter` for the default, or manual model ID entry.
+- **Prototypes section & `prototype_flag` MCP tool:** Agents (and the frame menu) can flag exploratory components as prototypes so they appear in a dedicated **Prototypes** section in the left sidebar with a `Prototype` badge, separate from production components.
+- **Recently modified section:** Surfaces components recently edited by your agent or saved in the session at the top of the left sidebar.
+- **Build prototypes into your project (`design_export` `outDir`):** Export React TSX, CSS, and `tokens.css` directly into a project directory (e.g. `src/components`) instead of only `diatomic/export/`.
+- **Fixed live-frame responsive oscillation:** Hidden `opacity: 0` fixed overlays (such as floating pills) no longer trigger desktop/phone viewport oscillation loops.
+
 ## 0.17.0 · 2026-12-24
 
 Sketch directly over components for your agent to see, and get embeddable component snapshots in any MCP host.
