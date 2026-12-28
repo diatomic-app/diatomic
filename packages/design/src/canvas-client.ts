@@ -144,12 +144,19 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   // Frames asked for before the page has them: a component that was just created.
   let arriving = [];
+  let focusArriving = "";
   function openArrived() {
     const here = arriving.filter((slug) => allFrames().some((f) => f.dataset.slug === slug));
     if (!here.length) return;
     arriving = arriving.filter((slug) => here.indexOf(slug) < 0);
     openFrames(here);
     markEditing(here, "New", 3000);
+    if (focusArriving && here.indexOf(focusArriving) >= 0) {
+      const target = focusArriving;
+      focusArriving = "";
+      select(target, true);
+      return;
+    }
     // Bring them into view next to what was open.
     autoFit = true;
     fit(frames(), 1, true);
@@ -2532,7 +2539,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // ---- Live editing --------------------------------------------------------------------------
   // Frames the agent is changing, or whose files just changed, light up in the agent's colour.
   const editing = new Map();
-  const WRITERS = ["write", "edit", "component_save", "theme_set", "comment_reply", "project_import"];
+  const WRITERS = ["write", "edit", "component_save", "component_examples_save", "theme_set", "comment_reply", "project_import"];
   function markEditing(slugs, label, ms) {
     const until = ms ? Date.now() + ms : Infinity;
     for (const slug of slugs || []) editing.set(slug, { label: label, until: until });
@@ -2667,7 +2674,15 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       es.addEventListener("drawings", (e) => { const list = JSON.parse(e.data); if (Array.isArray(list)) { drawings = list; renderDrawings(); } });
       es.addEventListener("changed", (e) => { const d = JSON.parse(e.data); openFrames(d.slugs); markEditing(d.slugs.concat(d.also || []), "Updated", 3600); });
       // EventSource fires its own "open" event, with no data, when it connects.
-      es.addEventListener("open", (e) => { if (!e.data) return; const slugs = JSON.parse(e.data).slugs || []; openFrames(slugs); if (slugs[0]) select(slugs[0], true); });
+      es.addEventListener("open", (e) => {
+        if (!e.data) return;
+        const slugs = JSON.parse(e.data).slugs || [];
+        openFrames(slugs);
+        if (slugs[0]) {
+          if (frameOf(slugs[0])) select(slugs[0], true);
+          else focusArriving = slugs[0];
+        }
+      });
       es.onerror = () => { if (agentState.connected) { agentState = { connected: false }; syncAskStatus(); syncChatFeed(); } es.close(); setTimeout(connect, 1000); };
     };
     connect();

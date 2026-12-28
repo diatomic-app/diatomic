@@ -75,6 +75,9 @@ describe("loading tools on demand", () => {
     const search = tools.find((t) => t.name === "tool_search");
     for (const t of tools.filter((t) => t.deferred)) expect(search?.description).toContain(t.name);
     expect(tools.find((t) => t.name === "edit")?.deferred).toBeUndefined();
+    for (const name of ["component_data", "component_examples_save", "component_focus"]) {
+      expect(tools.find((t) => t.name === name)?.deferred).toBeUndefined();
+    }
   });
 
   it("gives other models the definition as text and runs it through tool_run", async () => {

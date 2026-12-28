@@ -123,7 +123,7 @@ export async function chat(
       workspace: root,
       projectRoot: cwd,
       previewUrl: preview.url,
-      ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
+      ...(options.preview ? { onWorkspaceChange: preview.ensure, onFocus: preview.focus } : {}),
     }),
   );
   const provider = createProvider(auth, auth.model, options.effort);

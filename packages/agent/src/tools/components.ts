@@ -54,6 +54,12 @@ export interface DesignToolOptions {
   projectRoot?: string;
   /** Called after a tool changes the workspace, e.g. to start the preview the first time. */
   onWorkspaceChange?: () => Promise<void> | void;
+  /** Open and focus one or more component frames in the live preview canvas. */
+  onFocus?: (target: {
+    slug?: string;
+    file?: string;
+    component?: string;
+  }) => Promise<string[] | undefined> | string[] | undefined;
 }
 
 function slugify(file: string, component?: string): string {
@@ -526,6 +532,48 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             { saved: path, removed, component: set.file, examples: set.examples.length },
             previewLine(options, slugify(set.file, set.component)),
           );
+        },
+      } as AgentTool<never>,
+      {
+        name: "component_focus",
+        label: "Focus component on canvas",
+        description:
+          "Open a component or page frame in the live preview and move the canvas into focus on it. Use after creating a new component, making a change you want the user to see, or when asked to focus or show a component on the canvas. Pass its file (e.g. src/components/Card.tsx), component name, or slug.",
+        annotations: READ_ONLY,
+        parameters: {
+          type: "object",
+          properties: {
+            file: {
+              type: "string",
+              description: "Component or page file, relative to the project root.",
+            },
+            component: {
+              type: "string",
+              description: "Component name (e.g. FlowChart or Primary button).",
+            },
+            slug: {
+              type: "string",
+              description: "Frame slug on the canvas, if known.",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { file?: string; component?: string; slug?: string }) {
+          if (!args.file && !args.component && !args.slug) {
+            throw new Error("Pass file, component, or slug to focus.");
+          }
+          const slugs = (await options.onFocus?.(args)) ?? [];
+          if (slugs.length) {
+            return json({ focused: slugs[0], slugs }, previewLine(options, slugs[0]));
+          }
+          const fallback =
+            args.slug ??
+            (args.component
+              ? specSlugify(args.component)
+              : args.file
+                ? slugify(args.file)
+                : undefined);
+          return json({ focused: fallback ?? null, slugs }, previewLine(options, fallback));
         },
       } as AgentTool<never>,
       {

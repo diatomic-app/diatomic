@@ -25,6 +25,9 @@ const UPFRONT = new Set([
   "project_context",
   "source_change",
   "brand_get",
+  "component_data",
+  "component_examples_save",
+  "component_focus",
 ]);
 const MAX_FOUND = 5;
 
@@ -86,7 +89,7 @@ export function withToolSearch(tools: readonly AgentTool[]): AgentTool[] {
         if (!found.length) throw new Error(`No tool matches. There are: ${names}`);
         return {
           ...text(
-            `Call these by name, or through ${TOOL_RUN} if you have it.\n${found.map(definition).join("\n")}`,
+            `Call these by name if your client loaded them, or through ${TOOL_RUN}({ name, arguments }) if they are not in your tool list.\n${found.map(definition).join("\n")}`,
           ),
           details: { tools: found.map((t) => t.name) },
         };

@@ -61,7 +61,13 @@ export async function preview(options: CliOptions, cwd: string, root: string): P
     agents.push({
       id: "diatomic",
       label: "Diatomic",
-      open: () => builtinSession(auth, { ...ctx, root, previewUrl: () => server?.url() }),
+      open: () =>
+        builtinSession(auth, {
+          ...ctx,
+          root,
+          previewUrl: () => server?.url(),
+          onFocus: (target) => server?.focus(target),
+        }),
     });
   // Whoever opens the page can prompt the agent, so it isn't offered to other computers.
   const local = ["127.0.0.1", "localhost", "::1"].includes(options.host);

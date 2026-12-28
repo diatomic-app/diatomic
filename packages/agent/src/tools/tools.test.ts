@@ -378,4 +378,28 @@ describe("comment tools", () => {
       replies: [{ author: "Diatomic", text: "Fixed the padding" }],
     });
   });
+
+  it("focuses a component on the canvas via onFocus", async () => {
+    const workspace = join(cwd, "diatomic");
+    const calls: unknown[] = [];
+    const tools = createComponentTools({
+      workspace,
+      previewUrl: () => "http://127.0.0.1:4800/",
+      onFocus: async (target) => {
+        calls.push(target);
+        return ["flow-chart"];
+      },
+    });
+    const focus = tools.find((t) => t.name === "component_focus");
+    if (!focus) throw new Error("missing component_focus");
+    await expect(focus.execute("1", {}, undefined)).rejects.toThrow(/file, component, or slug/);
+    const res = await focus.execute(
+      "2",
+      { file: "src/lib/components/FlowChart.svelte" },
+      undefined,
+    );
+    expect(calls).toEqual([{ file: "src/lib/components/FlowChart.svelte" }]);
+    expect(res.content[0]?.text).toContain('"focused":"flow-chart"');
+    expect(res.content[0]?.text).toContain("http://127.0.0.1:4800/#flow-chart");
+  });
 });

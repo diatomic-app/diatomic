@@ -48,7 +48,7 @@ export async function mcp(
     workspace: root,
     projectRoot: cwd,
     previewUrl: preview.url,
-    ...(options.preview ? { onWorkspaceChange: preview.ensure } : {}),
+    ...(options.preview ? { onWorkspaceChange: preview.ensure, onFocus: preview.focus } : {}),
   };
   await serveStdio({
     version,

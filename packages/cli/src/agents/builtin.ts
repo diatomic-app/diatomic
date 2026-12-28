@@ -64,7 +64,15 @@ async function builtinQuestion(
 /** Diatomic's own agent on an API key, for when no other agent is installed or wanted. */
 export function builtinSession(
   auth: ResolvedAuth,
-  ctx: SessionContext & { root: string; previewUrl: () => string | undefined },
+  ctx: SessionContext & {
+    root: string;
+    previewUrl: () => string | undefined;
+    onFocus?: (target: {
+      slug?: string;
+      file?: string;
+      component?: string;
+    }) => Promise<string[] | undefined> | string[] | undefined;
+  },
 ): AgentSession {
   const tools = withToolSearch(
     createDefaultTools({
@@ -73,6 +81,7 @@ export function builtinSession(
       workspace: ctx.root,
       projectRoot: ctx.cwd,
       previewUrl: ctx.previewUrl,
+      ...(ctx.onFocus ? { onFocus: ctx.onFocus } : {}),
     }),
   );
   let agent: Agent | undefined;

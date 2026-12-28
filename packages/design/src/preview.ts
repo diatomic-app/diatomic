@@ -177,6 +177,8 @@ export interface PreviewServer {
   pushChat(message: AgentChatMessage): void;
   /** Clear the chat transcript shown in open preview pages. */
   clearChat(): void;
+  /** Open and focus one or more component frames in open preview pages. */
+  focus(target: { slug?: string; file?: string; component?: string }): Promise<string[]>;
   close(): Promise<void>;
 }
 
@@ -224,6 +226,9 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     return [...out];
   };
   const projectRoot = options.project === undefined ? dirname(options.root) : options.project;
+  const projectPath = projectRoot || dirname(options.root);
+  let knownSlugs: Set<string> | undefined;
+  const recentAgentFiles = new Map<string, number>();
   const live: LiveProject | undefined = projectRoot
     ? liveProject(projectRoot, {
         host: host === "0.0.0.0" ? "127.0.0.1" : host,
@@ -234,7 +239,13 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
               c.spec ? [c.spec.slug] : [],
             ),
           ),
-        onBuild: (_build, changed) => {
+        onBuild: (build, changed) => {
+          const prev = knownSlugs;
+          knownSlugs = new Set(build.components.map((c) => c.slug));
+          const now = Date.now();
+          for (const [f, at] of recentAgentFiles) {
+            if (now - at > 10_000) recentAgentFiles.delete(f);
+          }
           void Promise.all([
             slugsFor(changed),
             live?.dependents(changed).catch(() => []) ?? [],
@@ -245,6 +256,11 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             // too, but don't open for it.
             const also = using.filter((s) => !slugs.includes(s));
             if (slugs.length || also.length) emit("changed", { slugs, also });
+            if (prev) {
+              const agentTouched = changed.some((f) => recentAgentFiles.has(f));
+              const added = slugs.filter((s) => !prev.has(s));
+              if (agentTouched && added.length) emit("open", { slugs: added });
+            }
           });
         },
       })
@@ -706,20 +722,27 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     }
   }
   const actual = (server.address() as AddressInfo).port;
-  const projectPath = projectRoot || dirname(options.root);
   return {
     url: `http://${host === "0.0.0.0" ? "localhost" : host}:${actual}/`,
     agentActivity({ tool, args, done }) {
       const a = (args ?? {}) as Record<string, unknown>;
       const files: string[] = [];
-      if (typeof a.path === "string") {
-        const abs = isAbsolute(a.path) ? a.path : join(projectPath, a.path);
-        files.push(relative(projectPath, abs).split(sep).join("/"));
+      for (const raw of [a.path, a.file]) {
+        if (typeof raw === "string") {
+          const abs = isAbsolute(raw) ? raw : join(projectPath, raw);
+          files.push(relative(projectPath, abs).split(sep).join("/"));
+        }
       }
       const name =
         (a.spec as { name?: unknown } | undefined)?.name ?? a.name ?? a.component ?? undefined;
       if (typeof name === "string") files.push(`components/${slugify(name)}.json`);
-      const isWrite = /^(write|edit|component_save|prototype_flag)$/.test(tool);
+      const isWrite = /^(write|edit|component_save|component_examples_save|prototype_flag)$/.test(
+        tool,
+      );
+      if (isWrite) {
+        const now = Date.now();
+        for (const f of files) recentAgentFiles.set(f, now);
+      }
       void slugsFor(files).then((slugs) => {
         if (isWrite && slugs.length) {
           recordRecent(slugs, "agent");
@@ -727,6 +750,50 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         }
         emit("agent", { tool, slugs, done });
       });
+    },
+    async focus(target) {
+      const out = new Set<string>();
+      const build = live ? await live.current() : undefined;
+      const ws = await loadWorkspace(options.root);
+      if (target.slug) {
+        if (
+          build?.components.some((c) => c.slug === target.slug) ||
+          ws.components.some((c) => c.spec?.slug === target.slug)
+        ) {
+          out.add(target.slug);
+        }
+      }
+      if (target.file) {
+        const abs = isAbsolute(target.file) ? target.file : join(projectPath, target.file);
+        const rel = relative(projectPath, abs).split(sep).join("/");
+        let found = await slugsFor([rel]);
+        if (!found.length && live) {
+          await live.rebuild();
+          found = await slugsFor([rel]);
+        }
+        for (const s of found) out.add(s);
+      }
+      if (target.component && !out.size) {
+        const want = target.component.trim().toLowerCase();
+        const wantSlug = slugify(target.component);
+        for (const c of build?.components ?? []) {
+          if (
+            c.slug === wantSlug ||
+            c.name.toLowerCase() === want ||
+            c.file.toLowerCase().endsWith(`/${want}`)
+          ) {
+            out.add(c.slug);
+          }
+        }
+        for (const c of ws.components) {
+          if (c.spec && (c.spec.slug === wantSlug || c.spec.name.toLowerCase() === want)) {
+            out.add(c.spec.slug);
+          }
+        }
+      }
+      const slugs = [...out];
+      if (slugs.length) emit("open", { slugs });
+      return slugs;
     },
     setAgentStatus(next) {
       status = next;

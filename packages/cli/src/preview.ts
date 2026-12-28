@@ -21,6 +21,8 @@ export interface PreviewManager {
   pushChat(message: AgentChatMessage): void;
   /** Clear the preview UI's chat history. */
   clearChat(): void;
+  /** Open and focus one or more component frames in the preview canvas. */
+  focus(target: { slug?: string; file?: string; component?: string }): Promise<string[]>;
   close(): Promise<void>;
 }
 
@@ -86,6 +88,10 @@ export function createPreviewManager(options: {
     },
     activity(activity) {
       server?.agentActivity(activity);
+    },
+    async focus(target) {
+      await manager.ensure();
+      return (await server?.focus(target)) ?? [];
     },
     setAgentStatus(status) {
       latestStatus = status;

@@ -141,6 +141,8 @@ describe("canvas page", () => {
   it("keeps the side menu displayed on focus and avoids title/panel overlap", async () => {
     const html = renderGallery(await loadWorkspace(await workspace()));
     expect(html).toContain("function focusFrame(slug)");
+    expect(html).toContain("let focusArriving");
+    expect(html).toContain("component_examples_save");
     expect(html).not.toContain('if (panels.side) setPanel("side", false)');
     expect(html).toContain("if (!awaitingSize) fit([f], 1, true)");
     // A frame opened far off screen still loads, and the view follows it when others push it.

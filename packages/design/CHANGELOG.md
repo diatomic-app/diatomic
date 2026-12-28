@@ -1,5 +1,11 @@
 # @diatomic-app/design
 
+## 0.18.1
+
+### Patch Changes
+
+- Expose `component_data` and `component_examples_save` upfront with clear system prompt instructions so all models can generate mock data, and add `component_focus` (plus auto-focus for newly created frames) so agents can bring new or changed components into focus on the canvas.
+
 ## 0.18.0
 
 ### Minor Changes
