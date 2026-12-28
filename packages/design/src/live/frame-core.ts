@@ -490,6 +490,15 @@ function modalBox(el: Element, rect: Box): Box {
   };
 }
 
+/** Whether a computed style hides an overlay visually (so it shouldn't resize or constrain the frame). */
+export function isHiddenOverlayStyle(
+  style: Pick<CSSStyleDeclaration, "display" | "visibility" | "opacity">,
+): boolean {
+  if (style.display === "none" || style.visibility === "hidden") return true;
+  const opacity = Number.parseFloat(style.opacity);
+  return Number.isFinite(opacity) && opacity <= 0;
+}
+
 /** Overlays shown in the frame right now: anything positioned out of the normal flow. */
 function overlaysIn(
   root: HTMLElement,
@@ -509,7 +518,7 @@ function overlaysIn(
       continue;
     const style = getComputedStyle(el);
     if (style.position !== "fixed" && style.position !== "absolute") continue;
-    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (isHiddenOverlayStyle(style)) continue;
     // Inside something that clips it (a carousel, a scroll area), a bigger frame wouldn't show
     // it anyway.
     if (style.position === "absolute" && clipped(el)) continue;
@@ -522,7 +531,7 @@ function overlaysIn(
       for (const child of Array.from(el.children)) {
         if (child.tagName === "SCRIPT" || child.tagName === "STYLE") continue;
         const cStyle = getComputedStyle(child);
-        if (cStyle.display === "none" || cStyle.visibility === "hidden") continue;
+        if (isHiddenOverlayStyle(cStyle)) continue;
         const cRect = child.getBoundingClientRect();
         if (cRect.width < 1 || cRect.height < 1 || isFullViewport(cRect, viewport)) continue;
         found.push({ box: modalBox(child, cRect), position: "modal", el: child });

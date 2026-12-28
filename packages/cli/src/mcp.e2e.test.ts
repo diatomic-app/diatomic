@@ -25,6 +25,7 @@ const DESIGN_TOOLS = [
   "project_import",
   "source_change",
   "component_list",
+  "prototype_flag",
   "component_save",
   "component_data",
   "component_examples_save",

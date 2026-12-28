@@ -14,7 +14,7 @@ import { promisify } from "node:util";
 import { inferBrand, renderBrandMarkdown, saveBrand, studyBrandSource } from "./brand.js";
 import { EXAMPLES_DIR, loadExamples } from "./examples.js";
 import { exportComponentCss, exportCssVariables, exportDtcg } from "./export.js";
-import { renderGallery } from "./gallery.js";
+import { type RecentEdit, renderGallery } from "./gallery.js";
 import type { LiveBuild } from "./live/build.js";
 import { type LiveProject, liveProject } from "./live/project.js";
 import { slugify } from "./spec.js";
@@ -27,9 +27,11 @@ import {
   type CanvasStroke,
   clearDrawings,
   clearSelections,
+  flagPrototype,
   formatDrawingsContext,
   formatSelectionsContext,
   loadDrawings,
+  loadPrototypes,
   loadSelections,
   loadWorkspace,
   removeDrawing,
@@ -38,6 +40,7 @@ import {
   saveComponent,
   saveLayout,
   saveTheme,
+  unflagPrototype,
   updateComment,
 } from "./workspace.js";
 
@@ -185,6 +188,22 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const clients = new Set<ServerResponse>();
   let status: AgentStatus = options.agentStatus?.() ?? { connected: Boolean(options.onPrompt) };
   let chatHistory: AgentChatMessage[] = [];
+  const recentEdits = new Map<string, { at: number; by: "agent" | "file" }>();
+  const recordRecent = (slugs: readonly string[], by: "agent" | "file") => {
+    const now = Date.now();
+    for (const slug of slugs) {
+      if (!slug) continue;
+      const prev = recentEdits.get(slug);
+      // Keep "agent" attribution when the file watcher fires right after an agent tool write.
+      const nextBy = prev && prev.by === "agent" && now - prev.at < 10_000 ? "agent" : by;
+      recentEdits.set(slug, { at: now, by: nextBy });
+    }
+  };
+  const orderedRecentEdits = (): RecentEdit[] =>
+    [...recentEdits.entries()]
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, 5)
+      .map(([slug, info]) => ({ slug, by: info.by }));
   const currentStatus = (): AgentStatus => options.agentStatus?.() ?? status;
   const notify = () => {
     for (const client of clients) client.write("data: changed\n\n");
@@ -216,11 +235,12 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             ),
           ),
         onBuild: (_build, changed) => {
-          notify();
           void Promise.all([
             slugsFor(changed),
             live?.dependents(changed).catch(() => []) ?? [],
           ]).then(([slugs, using]) => {
+            if (slugs.length) recordRecent(slugs, "file");
+            notify();
             // The frames that only use a changed file (a stylesheet, a child) say they changed
             // too, but don't open for it.
             const also = using.filter((s) => !slugs.includes(s));
@@ -311,6 +331,28 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             ...(b.resolved !== undefined ? { resolved: b.resolved } : {}),
           });
           return send(res, 200, "application/json", JSON.stringify(comment));
+        }
+        if (url.pathname === "/api/prototypes") {
+          const b = (body ?? {}) as {
+            action?: unknown;
+            slug?: unknown;
+            file?: unknown;
+            name?: unknown;
+            note?: unknown;
+          };
+          const slug = typeof b.slug === "string" ? b.slug.trim() : "";
+          if (!slug) throw new BadRequest("Prototype slug is required");
+          const next =
+            b.action === "unflag"
+              ? (await unflagPrototype(options.root, slug)).prototypes
+              : await flagPrototype(options.root, {
+                  slug,
+                  ...(typeof b.file === "string" && b.file.trim() ? { file: b.file.trim() } : {}),
+                  ...(typeof b.name === "string" && b.name.trim() ? { name: b.name.trim() } : {}),
+                  ...(typeof b.note === "string" && b.note.trim() ? { note: b.note.trim() } : {}),
+                });
+          notify();
+          return send(res, 200, "application/json", JSON.stringify(next));
         }
         if (url.pathname === "/api/selections") {
           const b = (body ?? {}) as {
@@ -494,6 +536,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             renderGallery(await loadWorkspace(options.root), {
               live: true,
               ...(live ? await liveOptions(live, projectRoot || dirname(options.root)) : {}),
+              recentEdits: orderedRecentEdits(),
               projectName: info.name,
               projectKey: projectRoot || dirname(options.root),
               ...(info.branch ? { branch: info.branch } : {}),
@@ -528,6 +571,13 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         }
         case "/api/chat":
           return send(res, 200, "application/json", JSON.stringify(chatHistory));
+        case "/api/prototypes":
+          return send(
+            res,
+            200,
+            "application/json",
+            JSON.stringify(await loadPrototypes(options.root)),
+          );
         case "/api/selections":
           return send(
             res,
@@ -615,14 +665,17 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     if (file) touched.add(file.toString().split(sep).join("/"));
     clearTimeout(timer);
     timer = setTimeout(() => {
-      notify();
       const files = [...touched].filter((f) => /^components\/[^/]+\.json$/.test(f));
+      const examplesTouched = [...touched].filter((f) => new RegExp(`^${EXAMPLES_DIR}/`).test(f));
       touched = new Set();
       void slugsFor(files).then((slugs) => {
-        if (slugs.length) emit("changed", { slugs });
+        if (slugs.length) {
+          recordRecent(slugs, "file");
+          emit("changed", { slugs });
+        }
+        notify();
       });
       // Examples files are per-component, not slugs; refresh all frames.
-      const examplesTouched = [...touched].filter((f) => new RegExp(`^${EXAMPLES_DIR}/`).test(f));
       if (examplesTouched.length) emit("changed", { slugs: [] });
     }, 80);
   });
@@ -666,7 +719,14 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
       const name =
         (a.spec as { name?: unknown } | undefined)?.name ?? a.name ?? a.component ?? undefined;
       if (typeof name === "string") files.push(`components/${slugify(name)}.json`);
-      void slugsFor(files).then((slugs) => emit("agent", { tool, slugs, done }));
+      const isWrite = /^(write|edit|component_save|prototype_flag)$/.test(tool);
+      void slugsFor(files).then((slugs) => {
+        if (isWrite && slugs.length) {
+          recordRecent(slugs, "agent");
+          if (done) notify();
+        }
+        emit("agent", { tool, slugs, done });
+      });
     },
     setAgentStatus(next) {
       status = next;

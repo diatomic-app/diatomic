@@ -237,6 +237,52 @@ describe("component tools", () => {
     );
     expect(saved).toMatchObject({ name: "Primary button", kind: "button" });
   });
+
+  it("flags and unflags prototypes and exports a prototyped component directly into the project", async () => {
+    const workspace = join(cwd, "diatomic");
+    const tools = createComponentTools({ workspace, projectRoot: cwd });
+    const save = tools.find((t) => t.name === "component_save");
+    const proto = tools.find((t) => t.name === "prototype_flag");
+    const exportTool = tools.find((t) => t.name === "design_export");
+
+    await save?.execute(
+      "1",
+      { spec: { name: "Promo badge", kind: "badge", label: "Beta" } },
+      undefined,
+    );
+    const flagged = await proto?.execute(
+      "2",
+      { component: "Promo badge", note: "Testing new pill contrast" },
+      undefined,
+    );
+    expect(out(flagged as { content: { text: string }[] })).toContain('"prototype":true');
+
+    const exported = await exportTool?.execute(
+      "3",
+      { name: "Promo badge", react: true, outDir: "src/components" },
+      undefined,
+    );
+    expect(out(exported as { content: { text: string }[] })).toContain(
+      "src/components/promo-badge.tsx",
+    );
+    const tsx = await readFile(join(cwd, "src/components/promo-badge.tsx"), "utf8");
+    expect(tsx).toContain("export function PromoBadge");
+
+    await expect(
+      exportTool?.execute(
+        "4",
+        { name: "Promo badge", react: true, outDir: "../outside" },
+        undefined,
+      ),
+    ).rejects.toThrow(/outDir must be inside the project/);
+
+    const unflagged = await proto?.execute(
+      "5",
+      { component: "Promo badge", prototype: false },
+      undefined,
+    );
+    expect(out(unflagged as { content: { text: string }[] })).toContain('"removed":true');
+  });
 });
 
 describe("project tools", () => {
