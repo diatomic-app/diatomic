@@ -2,14 +2,17 @@
 class Diatomic < Formula
   desc "Design with an agent, with your real components previewed live"
   homepage "https://diatomic.app"
-  url "https://registry.npmjs.org/@diatomic-app/cli/-/cli-0.17.0.tgz"
-  sha256 "835b1372af9750d1f2cf8b6fc7dc271301741fc3797437d0eee723fe70a98065"
+  url "https://registry.npmjs.org/@diatomic-app/cli/-/cli-0.18.0.tgz"
+  sha256 "26a390bc71beb2e42ef12ce8d31a0a746165a7580b32ce8dd3d47a0560219871"
   license "MIT"
 
   depends_on "node"
 
   def install
-    system "npm", "install", *std_npm_args
+    # Homebrew's std_npm_args enforces a 24h --min-release-age cooldown, which blocks installing
+    # newly published @diatomic-app/agent and @diatomic-app/design right after a release.
+    npm_args = std_npm_args.reject { |arg| arg.start_with?("--min-release-age") }
+    system "npm", "install", *npm_args
     # DIATOMIC_LAUNCHER makes `diatomic setup` point agents at this command instead of npx.
     (bin/"diatomic").write_env_script libexec/"bin/diatomic", DIATOMIC_LAUNCHER: opt_bin/"diatomic"
   end
