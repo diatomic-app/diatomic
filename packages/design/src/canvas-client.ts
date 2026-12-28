@@ -1227,6 +1227,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     } else if (!frame || !frame.classList.contains("app")) {
       items.push({ label: expanded ? "Show live components" : "Show all states", run: () => toggleExpanded(slug) });
     }
+    const isProto = Boolean(frame && frame.dataset.prototype === "true");
+    items.push({
+      label: isProto ? "Remove prototype flag" : "Mark as prototype",
+      run: () => togglePrototype(slug, frame, !isProto),
+    });
     openMenu(items.concat([
       { label: "Zoom to frame", run: () => select(slug, true) },
       ...(frame && frame.classList.contains("app") ? [{ label: "Hide frame", run: () => hideFrame(slug) }] : []),
@@ -2005,9 +2010,25 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // ---- Stepper -------------------------------------------------------------------------------
   // Steps through the frames in the frames panel's order. While you look at one frame at a
   // time, stepping swaps it for the next; with more open, it adds the next one.
+  function togglePrototype(slug, frame, on) {
+    post("/api/prototypes", {
+      action: on ? "flag" : "unflag",
+      slug: slug,
+      ...(frame && frame.dataset.file ? { file: frame.dataset.file } : {}),
+      ...(frame && frame.dataset.name ? { name: frame.dataset.name } : {}),
+    })
+      .then(() => { toast(on ? "Marked as prototype" : "Removed prototype flag", true); reload(); })
+      .catch(saveFailed);
+  }
+
   function order() {
     const have = new Set(allFrames().map((f) => f.dataset.slug));
-    return $$("#side [data-select]").map((b) => b.dataset.select).filter((s) => have.has(s));
+    const seen = new Set();
+    return $$("#side [data-select]").map((b) => b.dataset.select).filter((s) => {
+      if (!have.has(s) || seen.has(s)) return false;
+      seen.add(s);
+      return true;
+    });
   }
   function step(d) {
     const o = order();
@@ -2461,9 +2482,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (ol) ol.innerHTML = list.map((f) => "<li class=error>" + esc(f) + "</li>").join("");
     const n = frame.querySelector("[data-live-count]");
     if (n) { n.hidden = list.length === 0; n.textContent = String(list.length); n.setAttribute("aria-label", "Show " + list.length + (list.length === 1 ? " problem" : " problems")); }
-    const row = $$("#side [data-select]").find((b) => b.dataset.select === frame.dataset.slug);
-    const badge = row && row.querySelector(".badge");
-    if (badge && frame.classList.contains("app") && badge.textContent !== "!") { badge.hidden = list.length === 0; badge.textContent = String(list.length); }
+    for (const row of $$("#side [data-select]")) {
+      if (row.dataset.select !== frame.dataset.slug) continue;
+      const badge = row.querySelector(".badge");
+      if (badge && frame.classList.contains("app") && badge.textContent !== "!") { badge.hidden = list.length === 0; badge.textContent = String(list.length); }
+    }
     updateStatus();
   }
 

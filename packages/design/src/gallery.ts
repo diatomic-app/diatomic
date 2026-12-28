@@ -13,7 +13,13 @@ import type { AgentStatus } from "./preview.js";
 import { escapeHtml, instancesOf, renderInstance } from "./render.js";
 import { KIND_RULES, type NormalizedSpec } from "./spec.js";
 import { EASINGS } from "./theme.js";
-import type { Comment, LoadedComponent, Workspace } from "./workspace.js";
+import {
+  type Comment,
+  type LoadedComponent,
+  matchPrototype,
+  type PrototypeEntry,
+  type Workspace,
+} from "./workspace.js";
 
 /** Switches page frames between window sizes; the sizes are frame-core's DEVICES. */
 
@@ -33,7 +39,12 @@ function slugOf(comp: LoadedComponent): string {
   return comp.spec?.slug ?? comp.file.replace(/\.json$/, "").replace(/[^a-z0-9-]/gi, "-");
 }
 
-function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): string {
+function frame(
+  comp: LoadedComponent,
+  ws: Workspace,
+  comments: Comment[],
+  prototype?: PrototypeEntry,
+): string {
   const slug = slugOf(comp);
   const open = comments.filter((c) => !c.resolved);
   const commentPins = open
@@ -127,7 +138,10 @@ function frame(comp: LoadedComponent, ws: Workspace, comments: Comment[]): strin
   const source = spec.source
     ? `<p class="src">From <code>${escapeHtml(spec.source.file)}</code>${sourceProps(spec)}</p>`
     : "";
-  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"><div class="frame-title"><span class="fname">${escapeHtml(spec.name)}</span>${spec.source ? `<code class="path">${escapeHtml(spec.source.file)}</code>` : ""}${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<button type="button" class="count" data-action="show-problems" title="Show the problems" aria-label="Show ${errorsOf(comp)} problems">${errorsOf(comp)}</button>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
+  const protoTag = prototype
+    ? `<span class="tag proto"${prototype.note ? ` title="${escapeHtml(prototype.note)}"` : ""}>Prototype</span>`
+    : "";
+  return `<div class="frame" data-slug="${escapeHtml(slug)}" data-name="${escapeHtml(spec.name)}" data-kind="${spec.kind}" data-expanded="${expanded}"${prototype ? ' data-prototype="true"' : ""}${prototype?.note ? ` data-prototype-note="${escapeHtml(prototype.note)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(spec.name)}</span>${spec.source ? `<code class="path">${escapeHtml(spec.source.file)}</code>` : ""}${protoTag}${expanded ? '<span class="tag">All states</span>' : ""}${errorsOf(comp) ? `<button type="button" class="count" data-action="show-problems" title="Show the problems" aria-label="Show ${errorsOf(comp)} problems">${errorsOf(comp)}</button>` : ""}<button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${source}${table}${list}${commentPins}</div></div>`;
 }
 
 /**
@@ -140,6 +154,7 @@ function liveFrame(
   comments: Comment[],
   frames: { origin?: string; error?: string },
   inShell = false,
+  prototype?: PrototypeEntry,
 ): string {
   const shell = inShell && Boolean(c.shell);
   const pins = comments
@@ -159,7 +174,10 @@ function liveFrame(
     : `<template data-live><iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe></template><ol class="findings" data-live-findings></ol>`;
   // Hidden until the canvas script opens it: a project can have a thousand of these, and before
   // the script places them they would all pile up in the canvas's corner.
-  return `<div class="frame app" hidden data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${shell ? '<span class="tag">In layout</span>' : ""}<button type="button" class="count" data-action="show-problems" title="Show the problems" data-live-count hidden></button><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
+  const protoTag = prototype
+    ? `<span class="tag proto"${prototype.note ? ` title="${escapeHtml(prototype.note)}"` : ""}>Prototype</span>`
+    : "";
+  return `<div class="frame app" hidden data-slug="${escapeHtml(c.slug)}" data-name="${escapeHtml(c.name)}" data-kind="${c.route ? "page" : c.stories ? "stories" : "component"}" data-file="${escapeHtml(c.file)}"${c.shell ? ` data-shell="${escapeHtml(c.shell)}"` : ""}${prototype ? ' data-prototype="true"' : ""}${prototype?.note ? ` data-prototype-note="${escapeHtml(prototype.note)}"` : ""}><div class="frame-title"><span class="fname">${escapeHtml(c.name)}</span><code class="path">${escapeHtml(c.file)}</code>${protoTag}${shell ? '<span class="tag">In layout</span>' : ""}<button type="button" class="count" data-action="show-problems" title="Show the problems" data-live-count hidden></button><button class="kebab" data-action="frame-menu" aria-label="Frame options" title="Options">⋯</button></div><div class="frame-body">${body}${pins}</div></div>`;
 }
 
 /** Compact summary in the default right sidemenu; full colour, font and brand controls live on the Brand page. */
@@ -205,6 +223,8 @@ interface Row {
   title?: string;
   /** A problem count known before the frame renders, or "!" for a broken one. */
   badge?: string;
+  /** Subtle indicator dot: "agent" for recently edited by an agent, "proto" for prototypes. */
+  dot?: "agent" | "proto";
 }
 
 /** A group in the frames panel. Rows past the limit fold under "N more". */
@@ -213,7 +233,7 @@ function group(id: string, title: string, rows: Row[], limit: number, mono = fal
   const items = rows
     .map(
       (r, i) =>
-        `<li${i >= limit ? ' class="extra"' : ""}><button class="frow" data-select="${escapeHtml(r.slug)}"${r.title ? ` title="${escapeHtml(r.title)}"` : ""}><span class="name${mono ? " mono" : ""}">${escapeHtml(r.name)}</span><span class="slot"><b class="badge"${r.badge ? "" : " hidden"}>${escapeHtml(r.badge ?? "")}</b></span></button></li>`,
+        `<li${i >= limit ? ' class="extra"' : ""}><button class="frow" data-select="${escapeHtml(r.slug)}"${r.title ? ` title="${escapeHtml(r.title)}"` : ""}>${r.dot ? `<i class="rdot ${r.dot}" aria-hidden="true"></i>` : ""}<span class="name${mono ? " mono" : ""}">${escapeHtml(r.name)}</span><span class="slot"><b class="badge"${r.badge ? "" : " hidden"}>${escapeHtml(r.badge ?? "")}</b></span></button></li>`,
     )
     .join("");
   const extra = rows.length - limit;
@@ -222,6 +242,11 @@ function group(id: string, title: string, rows: Row[], limit: number, mono = fal
       ? `<button class="more" data-action="more" data-more="${limit ? `${extra} more` : `Show ${extra}`}">${limit ? `${extra} more` : `Show ${extra}`}</button>`
       : "";
   return `<section class="group" data-group="${id}"><h2><span>${title}</span><span class="n">${rows.length}</span></h2><ul>${items}</ul>${more}</section>`;
+}
+
+export interface RecentEdit {
+  slug: string;
+  by: "agent" | "file";
 }
 
 export function renderGallery(
@@ -237,6 +262,8 @@ export function renderGallery(
     branch?: string;
     /** The project's frames, most recently changed first; the first is shown by default. */
     recent?: string[];
+    /** Frames recently modified by the agent or saved in this session, newest first. */
+    recentEdits?: RecentEdit[];
     /** Keeps which frames are open apart per project. */
     projectKey?: string;
     /** Whether a live agent is connected to accept prompts directly from the preview. */
@@ -249,26 +276,93 @@ export function renderGallery(
   const project = options.project?.components ?? [];
   const t = ws.tokens;
   const c = t.color;
+  const prototypes = ws.prototypes ?? [];
+  const protoBySlug = new Map<string, PrototypeEntry>();
+  for (const comp of project) {
+    const match = matchPrototype({ slug: comp.slug, file: comp.file, name: comp.name }, prototypes);
+    if (match) protoBySlug.set(comp.slug, match);
+  }
+  for (const comp of ws.components) {
+    const slug = slugOf(comp);
+    const match = matchPrototype(
+      {
+        slug,
+        ...(comp.spec?.source?.file ? { file: comp.spec.source.file } : {}),
+        name: comp.spec?.name ?? comp.file,
+      },
+      prototypes,
+    );
+    if (match) protoBySlug.set(slug, match);
+  }
   const appRow = (comp: LiveComponent): Row => ({
     slug: comp.slug,
     name: comp.name,
     title: comp.file,
     ...(comp.error ? { badge: "!" } : {}),
   });
-  const pageRows = project.filter((x) => x.route).map(appRow);
-  const appRows = project.filter((x) => !x.route).map(appRow);
-  const specRows: Row[] = ws.components.map((comp) => {
+  const specRow = (comp: LoadedComponent): Row => {
     const n = errorsOf(comp);
     return {
       slug: slugOf(comp),
       name: comp.spec?.name ?? comp.file,
       ...(n ? { badge: String(n) } : comp.error ? { badge: "!" } : {}),
     };
-  });
+  };
+  const allRowsBySlug = new Map<string, Row>();
+  for (const comp of project) allRowsBySlug.set(comp.slug, appRow(comp));
+  for (const comp of ws.components) allRowsBySlug.set(slugOf(comp), specRow(comp));
+
+  const prototypeRows: Row[] = [];
+  const pageRows: Row[] = [];
+  const appRows: Row[] = [];
+  const specRows: Row[] = [];
+  for (const comp of project) {
+    const proto = protoBySlug.get(comp.slug);
+    if (proto) {
+      prototypeRows.push({
+        ...appRow(comp),
+        ...(proto.note ? { title: `${comp.file} — ${proto.note}` } : {}),
+        dot: "proto",
+      });
+    } else if (comp.route) {
+      pageRows.push(appRow(comp));
+    } else {
+      appRows.push(appRow(comp));
+    }
+  }
+  for (const comp of ws.components) {
+    const slug = slugOf(comp);
+    const proto = protoBySlug.get(slug);
+    if (proto) {
+      prototypeRows.push({
+        ...specRow(comp),
+        ...(proto.note ? { title: proto.note } : {}),
+        dot: "proto",
+      });
+    } else {
+      specRows.push(specRow(comp));
+    }
+  }
+
+  const recentRows: Row[] = [];
+  const seenRecent = new Set<string>();
+  for (const edit of options.recentEdits ?? []) {
+    if (seenRecent.has(edit.slug)) continue;
+    const base = allRowsBySlug.get(edit.slug);
+    if (!base) continue;
+    seenRecent.add(edit.slug);
+    recentRows.push({
+      ...base,
+      ...(edit.by === "agent" ? { dot: "agent" as const } : {}),
+    });
+    if (recentRows.length >= 5) break;
+  }
+
   const count = ws.components.length + project.length;
   const withErrors = ws.components.filter((comp) => errorsOf(comp) > 0 || comp.error).length;
+  const hasProject = project.length > 0;
   const groups = count
-    ? `${group("pages", "Pages", pageRows, 4, true)}${group("project", "From your project", appRows, 6)}${group(appRows.length || pageRows.length ? "designed" : "components", appRows.length || pageRows.length ? "Designed in Diatomic" : "Components", specRows, appRows.length || pageRows.length ? 0 : 12)}`
+    ? `${group("recent", "Recently modified", recentRows, 5)}${group("prototypes", "Prototypes", prototypeRows, 6)}${group("pages", "Pages", pageRows, 4, true)}${group("project", "From your project", appRows, 6)}${group(hasProject ? "designed" : "components", hasProject ? "Designed in Diatomic" : "Components", specRows, hasProject ? 0 : 12)}`
     : `<p class="hint">No frames yet. Ask your agent to make a component, or add a JSON spec to <code>${escapeHtml(ws.root)}/components/</code>.</p>`;
   const fileErrors = [...ws.fileErrors, ...(options.frameError ? [options.frameError] : [])]
     .map((e) => `<span class="err" title="${escapeHtml(e)}">${escapeHtml(e)}</span>`)
@@ -297,6 +391,7 @@ export function renderGallery(
               ...(options.frameError ? { error: options.frameError } : {}),
             },
             !ws.layout.alone.includes(comp.slug),
+            protoBySlug.get(comp.slug),
           ),
         )
         .join("")
@@ -307,6 +402,7 @@ export function renderGallery(
         comp,
         ws,
         ws.comments.filter((x) => x.slug === slugOf(comp)),
+        protoBySlug.get(slugOf(comp)),
       ),
     )
     .join("");
@@ -334,6 +430,7 @@ export function renderGallery(
     recent: options.recent ?? [],
     layout: ws.layout,
     comments: ws.comments,
+    prototypes,
     specs,
     findings,
     theme: t.theme,
@@ -482,6 +579,8 @@ td.bad{border:1.5px dashed var(--warn)}.cell{position:relative;display:inline-bl
 .dt-input::placeholder{color:var(--ph)}
 .kebab{all:unset;cursor:pointer;padding:0 4px;border-radius:4px;color:var(--mute2);line-height:16px;opacity:0}.frame:hover .kebab,.frame.selected .kebab,.kebab:focus-visible{opacity:1}.kebab:hover{background:var(--hover);color:var(--ink)}
 .tag{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--accent-tint);color:var(--accent-ink)}
+.tag.proto{background:var(--warn-tint);color:var(--warn-ink)}
+.frow .rdot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--accent)}.frow .rdot.proto{background:var(--warn)}
 table.live td{border-style:solid;border-color:transparent}table.live td.bad{border:1.5px dashed var(--warn)}
 .frame.editing .frame-body{box-shadow:0 0 0 2px var(--accent),0 0 0 calc(8px * var(--inv,1)) #9b6bff2e,var(--shadow)}
 /* A ring spreads from the frame while it's being updated, the same size on screen at any zoom. */

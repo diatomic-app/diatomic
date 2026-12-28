@@ -79,10 +79,135 @@ export interface Workspace {
   components: LoadedComponent[];
   layout: Layout;
   comments: Comment[];
+  /** Components flagged as prototypes in diatomic/prototypes.json. */
+  prototypes: PrototypeEntry[];
   /** The team's rule sets from diatomic/rules/, combined into the thresholds the checks use. */
   rules: LoadedRules;
   /** Brand guidelines from diatomic/brand.json, when saved. */
   brand?: BrandGuidelines;
+}
+
+/** A component flagged as a prototype (by an agent or the user). Saved in diatomic/prototypes.json. */
+export interface PrototypeEntry {
+  /** Frame slug, e.g. "pricing-card" or "button". */
+  slug: string;
+  /** Optional relative source file path (e.g. "src/components/PricingCard.tsx"). */
+  file?: string;
+  /** Optional display name. */
+  name?: string;
+  /** Optional short note describing what is being prototyped. */
+  note?: string;
+  flaggedAt: string;
+}
+
+const PROTOTYPES_FILE = "prototypes.json";
+
+function normalizePrototype(raw: unknown): PrototypeEntry | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const slug = typeof r.slug === "string" ? r.slug.trim() : "";
+  if (!slug) return undefined;
+  const file = typeof r.file === "string" && r.file.trim() ? r.file.trim() : undefined;
+  const name = typeof r.name === "string" && r.name.trim() ? r.name.trim() : undefined;
+  const note =
+    typeof r.note === "string" && r.note.trim() ? r.note.trim().slice(0, 280) : undefined;
+  const flaggedAt =
+    typeof r.flaggedAt === "string" && r.flaggedAt.trim()
+      ? r.flaggedAt.trim()
+      : new Date().toISOString();
+  return {
+    slug,
+    ...(file ? { file } : {}),
+    ...(name ? { name } : {}),
+    ...(note ? { note } : {}),
+    flaggedAt,
+  };
+}
+
+/** Prototypes on disk. Throws if prototypes.json exists but is broken, rather than losing it. */
+export async function loadPrototypes(root: string): Promise<PrototypeEntry[]> {
+  const raw = await readJson(join(root, PROTOTYPES_FILE));
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new Error("prototypes.json must be a list of prototypes");
+  return raw.map(normalizePrototype).filter((p): p is PrototypeEntry => p !== undefined);
+}
+
+async function writePrototypes(root: string, entries: PrototypeEntry[]): Promise<void> {
+  await mkdir(root, { recursive: true });
+  await writeJson(join(root, PROTOTYPES_FILE), entries);
+}
+
+/** Match a frame (by slug, file, or name) against the saved prototype list. */
+export function matchPrototype(
+  target: { slug: string; file?: string; name?: string },
+  prototypes: readonly PrototypeEntry[],
+): PrototypeEntry | undefined {
+  const slug = target.slug.toLowerCase();
+  const file = target.file?.replace(/\\/g, "/").toLowerCase();
+  const name = target.name?.toLowerCase();
+  return prototypes.find((p) => {
+    if (p.slug.toLowerCase() === slug) return true;
+    const pFile = p.file?.replace(/\\/g, "/").toLowerCase();
+    if (
+      file &&
+      pFile &&
+      (pFile === file || file.endsWith(`/${pFile}`) || pFile.endsWith(`/${file}`))
+    )
+      return true;
+    if (name && p.name && p.name.toLowerCase() === name) return true;
+    return false;
+  });
+}
+
+/** Flag a component as a prototype (upserts by slug or file). */
+export async function flagPrototype(
+  root: string,
+  input: { slug: string; file?: string; name?: string; note?: string },
+): Promise<PrototypeEntry[]> {
+  const slug = input.slug.trim();
+  if (!slug) throw new Error("Prototype slug is required");
+  return serialized(join(root, PROTOTYPES_FILE), async () => {
+    const existing = await loadPrototypes(root);
+    const file = input.file?.trim().replace(/\\/g, "/") || undefined;
+    const name = input.name?.trim() || undefined;
+    const note = input.note?.trim().slice(0, 280) || undefined;
+    const nextEntry: PrototypeEntry = {
+      slug,
+      ...(file ? { file } : {}),
+      ...(name ? { name } : {}),
+      ...(note ? { note } : {}),
+      flaggedAt: new Date().toISOString(),
+    };
+    const filtered = existing.filter((p) => {
+      if (p.slug.toLowerCase() === slug.toLowerCase()) return false;
+      if (file && p.file?.toLowerCase() === file.toLowerCase()) return false;
+      return true;
+    });
+    const next = [nextEntry, ...filtered];
+    await writePrototypes(root, next);
+    return next;
+  });
+}
+
+/** Remove a component's prototype flag by slug, file path, or name. */
+export async function unflagPrototype(
+  root: string,
+  target: string,
+): Promise<{ prototypes: PrototypeEntry[]; removed: boolean }> {
+  const q = target.trim().replace(/\\/g, "/").toLowerCase();
+  if (!q) return { prototypes: await loadPrototypes(root), removed: false };
+  return serialized(join(root, PROTOTYPES_FILE), async () => {
+    const existing = await loadPrototypes(root);
+    const next = existing.filter((p) => {
+      if (p.slug.toLowerCase() === q) return false;
+      if (p.file && p.file.replace(/\\/g, "/").toLowerCase() === q) return false;
+      if (p.name && p.name.toLowerCase() === q) return false;
+      return true;
+    });
+    const removed = next.length !== existing.length;
+    if (removed) await writePrototypes(root, next);
+    return { prototypes: next, removed };
+  });
 }
 
 /** The component or element inside a frame that a comment is about. */
@@ -542,6 +667,12 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
   } catch (error) {
     fileErrors.push(`comments.json: ${(error as Error).message}`);
   }
+  let prototypes: PrototypeEntry[] = [];
+  try {
+    prototypes = await loadPrototypes(root);
+  } catch (error) {
+    fileErrors.push(`prototypes.json: ${(error as Error).message}`);
+  }
   return {
     root,
     rules,
@@ -551,6 +682,7 @@ export async function loadWorkspace(root: string): Promise<Workspace> {
     components,
     layout,
     comments,
+    prototypes,
     ...(brand ? { brand } : {}),
     ...(themeError ? { themeError } : {}),
   };

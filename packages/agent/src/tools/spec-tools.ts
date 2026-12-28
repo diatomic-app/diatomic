@@ -38,10 +38,11 @@ export interface SpecToolContext {
   /** A line linking to the preview, added to results. */
   previewLine?: (slug?: string) => string;
   /**
-   * Write exported files to the workspace and return where they are, so the model doesn't have
-   * to read them and type them out again. Without it, design_export only returns them.
+   * Write exported files to the workspace (or an explicit project directory `outDir`) and return
+   * where they are, so the model doesn't have to read them and type them out again. Without it,
+   * design_export only returns them.
    */
-  saveExport?: (files: Record<string, string>) => Promise<string[]>;
+  saveExport?: (files: Record<string, string>, outDir?: string) => Promise<string[]>;
 }
 
 const READ_ONLY = {
@@ -178,6 +179,11 @@ export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
                   type: "boolean" as const,
                   description: "Write the files to diatomic/export/ and return their paths",
                 },
+                outDir: {
+                  type: "string" as const,
+                  description:
+                    "Write exported files directly into this project directory (e.g. 'src/components') to build a prototyped component into the project",
+                },
               }
             : {}),
         },
@@ -191,24 +197,28 @@ export function createSpecTools(ctx: SpecToolContext = STATELESS): AgentTool[] {
           theme?: Partial<Theme>;
           react?: boolean;
           save?: boolean;
+          outDir?: string;
         },
       ) {
         const tokens = tokensFor(await themeOf(args.theme));
         const specs = args.spec || args.name ? [await resolveSpec(args)] : await ctx.savedSpecs?.();
         if (args.react && !specs?.length)
           throw new Error("No component to export: pass spec, or save one first");
-        const files: Record<string, string> = {
-          "tokens.json": JSON.stringify(exportDtcg(tokens), null, 2),
-          "tokens.css": exportCssVariables(tokens),
-        };
+        const directToProject = Boolean(args.outDir && ctx.saveExport);
+        const files: Record<string, string> = directToProject
+          ? { "tokens.css": exportCssVariables(tokens) }
+          : {
+              "tokens.json": JSON.stringify(exportDtcg(tokens), null, 2),
+              "tokens.css": exportCssVariables(tokens),
+            };
         if (specs && args.react)
           for (const spec of specs)
             for (const [file, body] of Object.entries(exportReact(spec, tokens)))
-              files[`react/${file}`] = body;
+              files[directToProject ? file : `react/${file}`] = body;
         else if (specs)
           files["components.css"] = specs.map((s) => exportComponentCss(s, tokens)).join("\n\n");
-        if (args.save && ctx.saveExport) {
-          const saved = await ctx.saveExport(files);
+        if ((args.save || args.outDir) && ctx.saveExport) {
+          const saved = await ctx.saveExport(files, args.outDir);
           return { ...text(`Wrote:\n${saved.join("\n")}`), details: { saved } };
         }
         return {

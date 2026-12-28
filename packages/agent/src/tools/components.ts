@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   addComment,
   BRAND_CATEGORIES,
@@ -14,6 +14,7 @@ import {
   describeDataNeeds,
   describeEdits,
   describeScan,
+  flagPrototype,
   importProject,
   inferBrand,
   inferDataNeeds,
@@ -21,6 +22,7 @@ import {
   loadRules,
   loadSelections,
   loadWorkspace,
+  matchPrototype,
   mergeBrand,
   type SourceChange,
   saveBrand,
@@ -29,11 +31,13 @@ import {
   saveTheme,
   scanContext,
   scanProject,
+  slugify as specSlugify,
   studyBrandSource,
   THEME_SCHEMA,
   type Theme,
   type Thresholds,
   tokensFor,
+  unflagPrototype,
   updateComment,
   WCAG_AA,
 } from "@diatomic-app/design";
@@ -115,11 +119,29 @@ async function savedSpec(options: DesignToolOptions, name: string) {
   return found.spec;
 }
 
-/** Write exported files under diatomic/export/. Returns their paths, relative to the project. */
-async function saveExport(root: string, project: string, files: Record<string, string>) {
+/**
+ * Write exported files under diatomic/export/, or directly into a project directory when `outDir`
+ * is given. Returns their paths, relative to the project.
+ */
+async function saveExport(
+  root: string,
+  project: string,
+  files: Record<string, string>,
+  outDir?: string,
+) {
+  let targetRoot = join(root, "export");
+  if (outDir?.trim()) {
+    const resolvedProject = resolve(project);
+    const candidate = resolve(resolvedProject, outDir.trim());
+    const rel = relative(resolvedProject, candidate);
+    if (rel.startsWith("..") || isAbsolute(rel)) {
+      throw new Error(`outDir must be inside the project: ${outDir}`);
+    }
+    targetRoot = candidate;
+  }
   const saved: string[] = [];
   for (const [file, body] of Object.entries(files)) {
-    const path = join(root, "export", file);
+    const path = join(targetRoot, file);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, `${body.trimEnd()}\n`);
     saved.push(relative(project, path));
@@ -139,11 +161,12 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             (await loadWorkspace(options.workspace as string)).components.flatMap((c) =>
               c.spec ? [c.spec] : [],
             ),
-          saveExport: (files) =>
+          saveExport: (files, outDir) =>
             saveExport(
               options.workspace as string,
               options.projectRoot ?? dirname(options.workspace as string),
               files,
+              outDir,
             ),
         }
       : {}),
@@ -299,21 +322,110 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
         parameters: { type: "object", properties: {}, additionalProperties: false },
         async execute() {
           const ws = await loadWorkspace(root);
-          const components = ws.components.map((c) => ({
-            name: c.spec?.name,
-            file: `diatomic/components/${c.file}`,
-            kind: c.spec?.kind,
-            ...(c.error ? { error: c.error } : {}),
-            problems: c.findings.filter((f) => f.severity === "error").length,
-          }));
+          const components = ws.components.map((c) => {
+            const slug = c.spec?.slug ?? c.file.replace(/\.json$/, "");
+            const proto = matchPrototype(
+              {
+                slug,
+                ...(c.spec?.source?.file ? { file: c.spec.source.file } : {}),
+                name: c.spec?.name ?? c.file,
+              },
+              ws.prototypes,
+            );
+            return {
+              name: c.spec?.name,
+              file: `diatomic/components/${c.file}`,
+              kind: c.spec?.kind,
+              ...(proto ? { prototype: true } : {}),
+              ...(c.error ? { error: c.error } : {}),
+              problems: c.findings.filter((f) => f.severity === "error").length,
+            };
+          });
           return json(
             {
               theme: ws.theme,
               ruleSets: ws.rules.sets.map((r) => r.name),
               thresholds: ws.rules.thresholds,
               components,
+              ...(ws.prototypes.length ? { prototypes: ws.prototypes } : {}),
             },
             previewLine(options),
+          );
+        },
+      } as AgentTool<never>,
+      {
+        name: "prototype_flag",
+        label: "Flag prototype",
+        description:
+          "Flag or unflag a component as a prototype so it appears in the preview's Prototypes section, separate from production components. Pass a component name, slug, or relative source file path; set prototype: false to remove the flag once it's ready.",
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: {
+            component: {
+              type: "string",
+              description:
+                "Component name, slug, or relative source file path (e.g. 'PricingCard', 'pricing-card', or 'src/components/PricingCard.tsx').",
+            },
+            prototype: {
+              type: "boolean",
+              description: "True to mark as a prototype (default), false to remove the flag.",
+            },
+            file: {
+              type: "string",
+              description: "Relative source file path, if `component` is a name or slug.",
+            },
+            note: {
+              type: "string",
+              description: "Optional short note describing what is being prototyped.",
+            },
+          },
+          required: ["component"],
+          additionalProperties: false,
+        },
+        async execute(
+          _id,
+          args: { component: string; prototype?: boolean; file?: string; note?: string },
+        ) {
+          const isProto = args.prototype !== false;
+          const raw = args.component.trim();
+          const looksLikeFile = /[\\/]|\.[a-z0-9]{1,5}$/i.test(raw);
+          const file = args.file?.trim() || (looksLikeFile ? raw.replace(/\\/g, "/") : undefined);
+          const baseName = file
+            ? file
+                .split("/")
+                .pop()
+                ?.replace(/\.[^.]+$/, "") || raw
+            : raw;
+          const slug = specSlugify(baseName);
+          if (!isProto) {
+            const { prototypes, removed } = await unflagPrototype(root, raw);
+            const fallback =
+              !removed && slug !== raw.toLowerCase()
+                ? await unflagPrototype(root, slug)
+                : { prototypes, removed };
+            await options.onWorkspaceChange?.();
+            return json(
+              {
+                prototype: false,
+                component: raw,
+                removed: fallback.removed,
+                prototypes: fallback.prototypes,
+              },
+              previewLine(options, slug),
+            );
+          }
+          const prototypes = await flagPrototype(root, {
+            slug,
+            ...(file ? { file } : {}),
+            name: baseName,
+            ...(args.note ? { note: args.note } : {}),
+          });
+          await options.onWorkspaceChange?.();
+          return json(
+            { prototype: true, slug, ...(file ? { file } : {}), prototypes },
+            previewLine(options, slug),
           );
         },
       } as AgentTool<never>,

@@ -480,6 +480,25 @@ describe("frame sizing", () => {
     }
   });
 
+  it("ignores opacity: 0 overlays so hidden fixed pills don't trigger responsive oscillation", async () => {
+    const { isHiddenOverlayStyle } = await import("./frame-core.js");
+    expect(isHiddenOverlayStyle({ display: "none", visibility: "visible", opacity: "1" })).toBe(
+      true,
+    );
+    expect(isHiddenOverlayStyle({ display: "flex", visibility: "hidden", opacity: "1" })).toBe(
+      true,
+    );
+    expect(
+      isHiddenOverlayStyle({ display: "inline-flex", visibility: "visible", opacity: "0" }),
+    ).toBe(true);
+    expect(
+      isHiddenOverlayStyle({ display: "inline-flex", visibility: "visible", opacity: "1" }),
+    ).toBe(false);
+    expect(isHiddenOverlayStyle({ display: "block", visibility: "visible", opacity: "0.5" })).toBe(
+      false,
+    );
+  });
+
   it("stops a width feedback loop when a full-width component grows with the viewport", async () => {
     const { resetStableHeight, stableSize } = await import("./frame-core.js");
     resetStableHeight();

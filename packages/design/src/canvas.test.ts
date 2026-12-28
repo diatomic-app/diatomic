@@ -11,13 +11,16 @@ import { normalizeSpec } from "./spec.js";
 import { tokensFor } from "./theme.js";
 import {
   addComment,
+  flagPrototype,
   initWorkspace,
   loadComments,
   loadLayout,
+  loadPrototypes,
   loadWorkspace,
   normalizeLayout,
   saveLayout,
   saveTheme,
+  unflagPrototype,
   updateComment,
 } from "./workspace.js";
 
@@ -486,6 +489,64 @@ describe("preview API", () => {
     } finally {
       await server.close();
     }
+  });
+
+  it("flags prototypes in its own sidebar section and shows recently modified frames at the top", async () => {
+    const root = await workspace();
+    await flagPrototype(root, {
+      slug: "card",
+      name: "Card",
+      note: "Exploring compact card spacing",
+    });
+    expect(await loadPrototypes(root)).toHaveLength(1);
+
+    const ws = await loadWorkspace(root);
+    const html = renderGallery(ws, {
+      recentEdits: [{ slug: "button", by: "agent" }],
+    });
+    expect(html).toContain('data-group="recent"');
+    expect(html).toContain("Recently modified");
+    expect(html).toContain('data-group="prototypes"');
+    expect(html).toContain("Prototypes");
+    expect(html).toContain('data-prototype="true"');
+    expect(html).toContain(
+      '<span class="tag proto" title="Exploring compact card spacing">Prototype</span>',
+    );
+    // Recently modified comes before Prototypes, which comes before Components.
+    expect(html.indexOf('data-group="recent"')).toBeLessThan(
+      html.indexOf('data-group="prototypes"'),
+    );
+    expect(html.indexOf('data-group="prototypes"')).toBeLessThan(
+      html.indexOf('data-group="components"'),
+    );
+
+    const server = await startPreview({ root, port: 0, project: false });
+    try {
+      const flagged = await post(server.url, "/api/prototypes", {
+        action: "flag",
+        slug: "button",
+        name: "Button",
+      });
+      expect(flagged.status).toBe(200);
+      expect((JSON.parse(flagged.text) as Array<{ slug: string }>).map((p) => p.slug)).toContain(
+        "button",
+      );
+
+      const unflagged = await post(server.url, "/api/prototypes", {
+        action: "unflag",
+        slug: "card",
+      });
+      expect(unflagged.status).toBe(200);
+      expect(
+        (JSON.parse(unflagged.text) as Array<{ slug: string }>).map((p) => p.slug),
+      ).not.toContain("card");
+    } finally {
+      await server.close();
+    }
+
+    const removed = await unflagPrototype(root, "button");
+    expect(removed.removed).toBe(true);
+    expect(await loadPrototypes(root)).toEqual([]);
   });
 });
 
