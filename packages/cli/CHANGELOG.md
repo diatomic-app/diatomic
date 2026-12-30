@@ -1,5 +1,16 @@
 # @diatomic-app/cli
 
+## 0.19.0
+
+### Minor Changes
+
+- fe945b1: Add `--build` flag to `preview`, `setup`, and `mcp`, and expose the `project_build` MCP tool so agents can run `package.json` build scripts when workspace packages or generated assets need to be built before rendering.
+
+### Patch Changes
+
+- @diatomic-app/agent@0.19.0
+  - @diatomic-app/design@0.19.0
+
 ## 0.18.1
 
 ### Patch Changes
