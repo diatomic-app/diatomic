@@ -25,6 +25,8 @@ export interface CliOptions {
   previewPort: number;
   /** Open the preview in the browser when it starts. */
   open: boolean;
+  /** Run the project's package.json build script before starting preview (or add --build in setup). */
+  build: boolean;
   prompt?: string;
   /** diatomic preview <file or name>: the frame to show first. */
   focus?: string;
@@ -97,6 +99,7 @@ More options:
   -m, --model <id>      Model (default per provider, or DIATOMIC_MODEL)
   -e, --effort <level>  low | medium | high | xhigh | max (default high)
   --no-preview          Don't start the preview with a chat or mcp
+  --build               Run the project's build script before preview (or enable it in setup/mcp)
   --preview-port <n>    Preview port (default 4800)
   --allow-outside-cwd   Let file tools reach outside the folder
   --with-file-tools     mcp: also serve read, write, edit and bash (stdio only)
@@ -131,6 +134,7 @@ export function parseArgs(
     inPreview: false,
     previewPort: 4800,
     open: true,
+    build: false,
     ...(envProvider ? { provider: envProvider } : {}),
     ...(env.DIATOMIC_BASE_URL ? { baseUrl: env.DIATOMIC_BASE_URL } : {}),
     model: env.DIATOMIC_MODEL || DEFAULT_ANTHROPIC_MODEL,
@@ -217,6 +221,9 @@ export function parseArgs(
         break;
       case "--no-open":
         options.open = false;
+        break;
+      case "--build":
+        options.build = true;
         break;
       case "--preview-port": {
         const port = Number(value());

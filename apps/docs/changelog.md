@@ -10,6 +10,13 @@
   words.
 -->
 
+## 0.19.0 · 2026-12-30
+
+Run your project's build script automatically before previewing, or let agents trigger builds on demand over MCP.
+
+- **`--build` for `preview`, `setup`, and `mcp`:** Detects your package manager (`pnpm`, `yarn`, `bun`, or `npm`) from the lockfile and runs `package.json`'s `build` script before starting the live preview. Passing `--build` to `diatomic setup` writes it directly into your agent's MCP config.
+- **`project_build` MCP tool:** Agents can run a `package.json` build script (default `"build"`) on demand when components fail to render because workspace packages or generated assets haven't been built yet. Logs go to `stderr` over stdio MCP so JSON-RPC stays clean.
+
 ## 0.18.1 · 2026-12-28
 
 Agents can now focus components on the canvas directly, generate mock data without extra tool discovery, and install fresh Homebrew releases right away.
