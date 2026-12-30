@@ -27,10 +27,13 @@ export const SERVER_COMMAND = ["npx", "-y", "@diatomic-app/cli", "mcp"] as const
 export function serverCommand(
   script = process.argv[1] ?? "",
   launcher = process.env.DIATOMIC_LAUNCHER,
+  options: { build?: boolean } = {},
 ): string[] {
-  if (launcher) return [launcher, "mcp"];
-  if (!script || /[\\/]node_modules[\\/]|[\\/]_npx[\\/]/.test(script)) return [...SERVER_COMMAND];
-  return ["node", script, "mcp"];
+  const extra = options.build ? ["--build"] : [];
+  if (launcher) return [launcher, "mcp", ...extra];
+  if (!script || /[\\/]node_modules[\\/]|[\\/]_npx[\\/]/.test(script))
+    return [...SERVER_COMMAND, ...extra];
+  return ["node", script, "mcp", ...extra];
 }
 
 /** Each agent's name as people know it. */
@@ -102,6 +105,7 @@ and the person can see every change as you make it.
 5. Take spacing and type sizes from \`design_scale\` instead of inventing pixel values.
 6. Check \`comments_list\` for feedback left on the canvas, and answer with \`comment_reply\`.
 7. Fix the accessibility problems and brand-guideline warnings the preview and \`component_check\` report.
+8. If components fail to render because workspace packages or generated assets haven't been built yet, call \`project_build\`.
 
 Change this file to fit how your team works.
 `;
@@ -261,11 +265,12 @@ export async function setupAgent(
   return changes;
 }
 
-/** `diatomic setup [claude|codex|opencode|gemini|antigravity|pi|all]`. `root` is the diatomic/ workspace to create. */
+/** `diatomic setup [claude|codex|opencode|gemini|antigravity|pi|all] [--build]`. `root` is the diatomic/ workspace to create. */
 export async function setup(
   project: string,
   which: string | undefined,
   root?: string,
+  options: { build?: boolean } = {},
 ): Promise<number> {
   const out = (line = "") => process.stdout.write(`${line}\n`);
   let agents: AgentName[];
@@ -286,8 +291,9 @@ export async function setup(
   }
   // Agents share the skills in .agents/skills, so each file is listed once.
   const listed = new Set<string>();
+  const server = serverCommand(undefined, undefined, { build: Boolean(options.build) });
   for (const agent of agents) {
-    const changes = await setupAgent(project, agent, serverCommand());
+    const changes = await setupAgent(project, agent, server);
     for (const c of changes) {
       if (listed.has(c.file)) continue;
       listed.add(c.file);

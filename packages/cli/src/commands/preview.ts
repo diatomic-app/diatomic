@@ -13,6 +13,7 @@ import { installedAgents } from "../agents/registry.js";
 import type { CliOptions } from "../args.js";
 import { loadConfig, resolveAuth, saveConfig } from "../config.js";
 import { createPreviewManager, type PreviewManager } from "../preview.js";
+import { runProjectBuild } from "../project-build.js";
 import { dim } from "../render.js";
 
 /** One short summary of an import. The agent's project_scan tool gives the full detail. */
@@ -100,6 +101,17 @@ export async function preview(options: CliOptions, cwd: string, root: string): P
       : {}),
     log: (line) => process.stdout.write(`${line}\n`),
   });
+  if (options.build) {
+    const built = await runProjectBuild(cwd, {
+      log: (line) => process.stdout.write(`${line}\n`),
+    });
+    if (!built.ok) {
+      process.stderr.write(
+        `Project build failed (exit ${built.exitCode ?? "error"}): ${built.command}\n`,
+      );
+      return 1;
+    }
+  }
   await server.ensure();
   if (!server.url()) return 1;
   if (hub)

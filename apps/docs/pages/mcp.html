@@ -68,14 +68,17 @@ pi mcp list</code></pre>
   <code>component_examples_save</code>, <code>component_focus</code>, <code>comments_list</code>,
   <code>selection_get</code>, <code>comment_reply</code>, <code>theme_set</code>,
   <code>brand_get</code>, <code>brand_study</code>, <code>brand_infer</code>,
-  <code>brand_write</code>, <code>component_show</code> and <code>drawings_get</code>. <code>source_change</code> edits the project's own source. The others work on the <code>diatomic/</code> folder of the directory the server
+  <code>brand_write</code>, <code>component_show</code>, <code>project_build</code> and <code>drawings_get</code>. <code>source_change</code> edits the project's own source. The others work on the <code>diatomic/</code> folder of the directory the server
   starts in, and open the <a href="/preview">live preview</a> when something is saved. See
   <a href="/tools">Tools</a> for what each one does.
 </p>
 <p>
   Add <code>--with-file-tools</code> to also serve <code>read</code>, <code>write</code>,
   <code>edit</code> and <code>bash</code>. Claude Code and Codex don't need them, since they have
-  their own. <code>--no-preview</code> stops the preview from starting.
+  their own. <code>--no-preview</code> stops the preview from starting. Pass <code>--build</code>
+  to <code>diatomic setup</code> or <code>diatomic mcp</code> to run the project's
+  <code>package.json</code> build script before starting the preview (logs go to
+  <code>stderr</code> so stdio MCP stays clean).
 </p>
 
 <h2>Previews in the chat</h2>

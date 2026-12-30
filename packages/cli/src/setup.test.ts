@@ -104,6 +104,15 @@ describe("diatomic setup", () => {
       "/src/diatomic/packages/cli/dist/main.js",
       "mcp",
     ]);
+    expect(serverCommand("/src/diatomic/packages/cli/dist/main.js", "", { build: true })).toEqual([
+      "node",
+      "/src/diatomic/packages/cli/dist/main.js",
+      "mcp",
+      "--build",
+    ]);
+    expect(
+      serverCommand("/usr/lib/node_modules/@diatomic-app/cli/dist/main.js", "", { build: true }),
+    ).toEqual(["npx", "-y", "@diatomic-app/cli", "mcp", "--build"]);
   });
 
   it("leaves a broken config alone", async () => {

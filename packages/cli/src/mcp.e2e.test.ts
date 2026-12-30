@@ -38,6 +38,7 @@ const DESIGN_TOOLS = [
   "brand_study",
   "brand_infer",
   "brand_write",
+  "project_build",
   "component_show",
   "drawings_get",
 ];

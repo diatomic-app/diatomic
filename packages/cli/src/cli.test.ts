@@ -60,6 +60,17 @@ describe("parseArgs", () => {
     const { HELP, HELP_ALL } = await import("./args.js");
     expect(HELP.split("\n").length).toBeLessThanOrEqual(15);
     expect(HELP_ALL).toContain("--with-file-tools");
+    expect(HELP_ALL).toContain("--build");
+    expect(parseArgs(["preview", "--build"], {})).toMatchObject({
+      command: "preview",
+      build: true,
+    });
+    expect(parseArgs(["setup", "claude", "--build"], {})).toMatchObject({
+      command: "setup",
+      agent: "claude",
+      build: true,
+    });
+    expect(parseArgs(["mcp", "--build"], {})).toMatchObject({ command: "mcp", build: true });
     expect(parseArgs(["--help-all"], {})).toMatchObject({ help: true, helpAll: true });
   });
 

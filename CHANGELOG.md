@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-30
+
+### Added
+
+- **`--build` flag for `preview`, `setup`, and `mcp`**: Runs the project's `package.json` `build` script using the detected package manager (`pnpm`, `yarn`, `bun`, or `npm`) before starting the live preview, and writes `--build` into generated MCP server configs during `diatomic setup [agent] --build`.
+- **`project_build` MCP tool**: Lets connected agents run a `package.json` script (default `"build"`) on demand when components fail to render due to unbuilt workspace packages or generated assets. Build output streams to `stderr` over stdio MCP so JSON-RPC stays clean.
+
 ## [0.18.1] - 2026-12-28
 
 ### Added

@@ -57,7 +57,7 @@ async function main(): Promise<number> {
     case "import":
       return importCommand(cwd, root);
     case "setup":
-      return setup(cwd, options.agent, root);
+      return setup(cwd, options.agent, root, { build: options.build });
     case "doctor":
       return doctor(cwd, {
         port: options.previewPort,
