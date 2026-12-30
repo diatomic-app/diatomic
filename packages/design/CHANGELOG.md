@@ -1,9 +1,5 @@
 # @diatomic-app/design
 
-## 0.19.0
-
-No changes in this release.
-
 ## 0.18.1
 
 ### Patch Changes
