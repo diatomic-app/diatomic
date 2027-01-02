@@ -169,6 +169,20 @@ describe("canvas page", () => {
     expect(html).toContain("--line2:");
   });
 
+  it("includes @-mention autocomplete and component reference labels in chat and selection bar", async () => {
+    const html = renderGallery(await loadWorkspace(await workspace()));
+    expect(html).toContain("id=mention-pop");
+    expect(html).toContain("function formatMention(");
+    expect(html).toContain("function referencedComponentsText(");
+    expect(html).toContain("Reference in chat with ");
+    expect(html).toContain("Referenced components: ");
+    expect(html).toContain("@ to reference");
+    expect(html).toContain(".mention-pop{");
+    const scriptStart = html.lastIndexOf("<script>") + "<script>".length;
+    const scriptEnd = html.lastIndexOf("</script>");
+    expect(() => new Function(html.slice(scriptStart, scriptEnd))).not.toThrow();
+  });
+
   it("serves a slim partial HTML payload for live reloads without CSS or client script", async () => {
     const root = await workspace();
     const ws = await loadWorkspace(root);

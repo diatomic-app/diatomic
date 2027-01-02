@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.20.1] - 2027-01-02
+
+### Added
+
+- **Component `@`-mention references in preview chat**: The floating selection bar now clearly displays the component reference (e.g. `@Button` or `@App › div "…"`), clicking **Ask** pre-fills that reference in the chat box, and typing `@` opens an autocomplete menu to insert `@Component` or `@[Component Name]` tokens that resolve to component names and file paths in prompts.
+
+### Fixed
+
+- **Viewport-sized components growing on click**: Keeps viewport-bound loop freezes armed across `pointerdown`/`pointerup` interactions in `stableSize()` so clicking inside components like `min-h-svh` / `100vh` inside `.dt-grid` padding no longer grows the frame or zooms out the canvas.
+
 ## [0.20.0] - 2027-01-02
 
 ### Added

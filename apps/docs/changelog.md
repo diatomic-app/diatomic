@@ -10,6 +10,10 @@
   words.
 -->
 
+## 0.20.1 · 2027-01-02
+
+Fixes viewport-sized components (like `min-h-svh` / `100vh`) growing and zooming out the canvas when clicked, and adds clear `@Component` reference labels in the selection bar plus `@` / `@[component name]` autocomplete in the Ask chat composer.
+
 ## 0.20.0 · 2027-01-02
 
 Set up your AI provider, log in or out, and inspect agent state right inside the live preview — plus a fix for Antigravity CLI MCP tool permissions.

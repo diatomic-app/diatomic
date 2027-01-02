@@ -1,5 +1,11 @@
 # @diatomic-app/design
 
+## 0.20.1
+
+### Patch Changes
+
+- Fix viewport-bound components (e.g. `min-h-svh` / `100vh`) growing and zooming out the canvas when clicked, and add clear `@Component` reference labels in the selection bar plus `@` / `@[component name]` autocomplete and resolution in the Ask chat composer.
+
 ## 0.20.0
 
 ### Minor Changes

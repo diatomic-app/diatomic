@@ -250,6 +250,7 @@ const COMPONENT_VIEWPORT = 480;
 type Size = { width: number; height: number };
 let history: { size: Size; viewport: Size; at: number }[] = [];
 let frozen: Size | undefined;
+let frozenLoop: { h: boolean; w: boolean; offsetH: number; offsetW: number } | undefined;
 /** When the person last clicked, typed or dragged inside the frame. */
 let interactedAt = Number.NEGATIVE_INFINITY;
 /** How long after an interaction a size change counts as the person's doing, not a loop. */
@@ -258,12 +259,15 @@ const INTERACTION_MS = 1500;
 /**
  * The person did something in the frame (opened an accordion, a menu, a dialog). Whatever size
  * the content takes next is theirs, so forget any size the loop guard had settled on: the frame
- * may grow or shrink again.
+ * may grow or shrink again. A viewport-bound loop freeze (e.g. min-h-svh / 100vh inside padding)
+ * stays armed until the content actually moves away from its viewport offset.
  */
 export function noteInteraction(at: number = performance.now()): void {
   interactedAt = at;
-  frozen = undefined;
-  history = [];
+  if (!frozenLoop) {
+    frozen = undefined;
+    history = [];
+  }
 }
 
 /** Whether the person interacted with the frame just now. */
@@ -283,7 +287,25 @@ export function stableSize(
   viewport: Size = { width: window.innerWidth, height: window.innerHeight },
   at: number = performance.now(),
 ): Size {
-  if (frozen) return frozen;
+  if (frozen) {
+    if (frozenLoop && interactedRecently(at)) {
+      const stillH =
+        !frozenLoop.h ||
+        (size.height > viewport.height - 2 &&
+          Math.abs(size.height - viewport.height - frozenLoop.offsetH) <= 2);
+      const stillW =
+        !frozenLoop.w ||
+        (size.width > viewport.width - 2 &&
+          Math.abs(size.width - viewport.width - frozenLoop.offsetW) <= 2);
+      if (!stillH || !stillW) {
+        frozen = undefined;
+        frozenLoop = undefined;
+        history = [{ size, viewport, at }];
+        return size;
+      }
+    }
+    return frozen;
+  }
   const last = history.at(-1);
   const before = history.at(-2);
   history = [...history.slice(-3), { size, viewport, at }];
@@ -302,6 +324,12 @@ export function stableSize(
       width: growsW ? last.viewport.width : size.width,
       height: growsH ? Math.max(viewport.height, COMPONENT_VIEWPORT) : size.height,
     };
+    frozenLoop = {
+      h: growsH,
+      w: growsW,
+      offsetH: size.height - viewport.height,
+      offsetW: size.width - viewport.width,
+    };
     return frozen;
   }
   const same = (a: Size, b: Size) =>
@@ -319,6 +347,7 @@ export function stableSize(
       width: Math.max(size.width, last.size.width),
       height: Math.max(size.height, last.size.height),
     };
+    frozenLoop = undefined;
     return frozen;
   }
   return size;
@@ -333,6 +362,7 @@ export function stableHeight(height: number, viewport = window.innerHeight): num
 export function resetStableHeight(): void {
   history = [];
   frozen = undefined;
+  frozenLoop = undefined;
   interactedAt = Number.NEGATIVE_INFINITY;
 }
 

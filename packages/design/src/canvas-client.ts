@@ -517,8 +517,18 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const bar = $("#pick-bar");
     bar.hidden = !pick || ["#composer", "#thread", "#menu"].some((id) => !$(id).hidden);
     if (!bar.hidden) {
-      $("#pick-name").textContent = pickName(pick);
-      $("#pick-name").title = pickName(pick) + (pick.file ? "\n" + pick.file + (pick.line ? ":" + pick.line : "") : "");
+      const f = frameOf(pick.slug);
+      const refName = pick.kind === "component" ? pick.name : f ? f.dataset.name : "";
+      const refTag = refName ? formatMention(refName) : "";
+      const label = pick.kind === "component"
+        ? refTag
+        : refTag
+          ? refTag + " › " + pickName(pick)
+          : pickName(pick);
+      $("#pick-name").textContent = label;
+      const where = pick.file ? "\n" + pick.file + (pick.line ? ":" + pick.line : "") : "";
+      const hint = refTag ? "\nReference in chat with " + refTag : "";
+      $("#pick-name").title = label + where + hint;
       $("[data-action=pick-parent]").hidden = !pick.selector;
       placePickBar();
     }
@@ -1061,7 +1071,22 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     el.style.top = Math.min(clientY - r.top, r.height - el.offsetHeight - 12) + "px";
   }
 
-  function askAboutPick() { setDock("ask", true); }
+  function askAboutPick() {
+    setDock("ask", true);
+    const f = pick && frameOf(pick.slug);
+    const refName = pick ? (pick.kind === "component" ? pick.name : f ? f.dataset.name : "") : "";
+    if (!refName) return;
+    const mention = formatMention(refName);
+    const ta = $("#ask textarea");
+    if (!ta) return;
+    if (askDraft.indexOf(mention) < 0) {
+      const next = askDraft && !/\s$/.test(askDraft) ? askDraft + " " + mention + " " : askDraft + mention + " ";
+      askDraft = next;
+      ta.value = next;
+    }
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
   function commentOnPick(at) {
     if (!pick) return;
     const f = frameOf(pick.slug), r = f.querySelector(".frame-body").getBoundingClientRect();
@@ -1661,7 +1686,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     $("#ask-panel").innerHTML = "<div class=ask-head><h2>Ask</h2><span id=ask-about></span><button type=button class=ghost-btn data-action=pick-clear id=ask-whole hidden>Whole frame</button></div>" +
       "<div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
       "<div class=pick-chips id=pick-chips" + (selections.length ? "" : " hidden") + ">" + pickChipsHtml() + "</div>" +
-      "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\"></textarea>" +
+      "<form class=ask id=ask><div class=mention-pop id=mention-pop role=listbox aria-label=\"Reference a component\" hidden></div><textarea rows=1 aria-label=\"Ask your agent\"></textarea>" +
       "<div class=ask-row>" + askStatusHtml() + modeHtml() +
       "<span class=ask-actions>" +
       (hasTts ? "<button type=button class=voice-btn data-action=tts aria-pressed=\"" + (ttsEnabled ? "true" : "false") + "\" aria-label=\"Read agent replies aloud\" title=\"Read agent replies aloud\">" + SPEAKER_ICON + "</button>" : "") +
@@ -1676,7 +1701,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     $("#ask-whole").hidden = !pick;
     $("#ask-about").textContent = name ? "about " + name : "";
     $("#ask-about").title = name;
-    $("#ask textarea").placeholder = name ? "Ask your agent about " + name + "…" : "Ask your agent…";
+    $("#ask textarea").placeholder = name ? "Ask about " + name + "… (@ to reference)" : "Ask your agent… (@ to reference a component)";
   }
 
   // The agent menu: which agent answers, its model and how hard it thinks. An agent is asked what
@@ -2198,6 +2223,107 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       ta.remove();
     }
   }
+  let mentionState = null; // { start, end, items, idx }
+  function formatMention(name) {
+    const clean = String(name || "").trim();
+    if (!clean) return "";
+    return /[\s[\]]/.test(clean) ? "@[" + clean + "]" : "@" + clean;
+  }
+  function mentionTargets() {
+    const seen = new Set();
+    const out = [];
+    for (const f of allFrames()) {
+      const name = f.dataset.name || f.dataset.slug;
+      if (!name) continue;
+      const spec = data.specs[f.dataset.slug];
+      const file = f.dataset.file || (spec && spec.source ? spec.source.file : "") || "";
+      const key = name.toLowerCase() + "|" + file.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name: name, file: file, slug: f.dataset.slug, kind: f.dataset.kind || "component" });
+    }
+    return out;
+  }
+  function findMentionQuery(ta) {
+    if (!ta) return null;
+    const pos = typeof ta.selectionStart === "number" ? ta.selectionStart : ta.value.length;
+    const before = ta.value.slice(0, pos);
+    const m = /(?:^|[\s(])@([^\s@\[\]]*)$/.exec(before);
+    if (!m) return null;
+    const query = m[1];
+    return { start: pos - query.length - 1, end: pos, query: query };
+  }
+  function closeMentionPop() {
+    mentionState = null;
+    const pop = $("#mention-pop");
+    if (pop) { pop.hidden = true; pop.innerHTML = ""; }
+  }
+  function renderMentionPop() {
+    const pop = $("#mention-pop");
+    if (!pop || !mentionState || !mentionState.items.length) {
+      if (pop) { pop.hidden = true; pop.innerHTML = ""; }
+      return;
+    }
+    pop.innerHTML = mentionState.items.map((item, i) =>
+      "<button type=button role=option aria-selected=\"" + (i === mentionState.idx ? "true" : "false") + "\" class=\"mention-opt" + (i === mentionState.idx ? " active" : "") + "\" data-mention-idx=\"" + i + "\">" +
+      "<span class=m-name>" + esc(formatMention(item.name)) + "</span>" +
+      (item.file ? "<span class=m-file>" + esc(item.file) + "</span>" : "") +
+      "</button>"
+    ).join("");
+    pop.hidden = false;
+    const act = pop.querySelector(".active");
+    if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+  }
+  function updateMentionPop(ta) {
+    const found = findMentionQuery(ta);
+    if (!found) { closeMentionPop(); return; }
+    const q = found.query.toLowerCase();
+    const hits = mentionTargets().filter((t) =>
+      !q || t.name.toLowerCase().indexOf(q) >= 0 || t.file.toLowerCase().indexOf(q) >= 0
+    ).sort((a, b) => {
+      const ap = a.name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
+      const bp = b.name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
+      return ap - bp || a.name.localeCompare(b.name);
+    }).slice(0, 8);
+    if (!hits.length) { closeMentionPop(); return; }
+    const prev = mentionState && mentionState.items[mentionState.idx];
+    const idx = prev ? Math.max(0, hits.findIndex((h) => h.slug === prev.slug && h.name === prev.name)) : 0;
+    mentionState = { start: found.start, end: found.end, items: hits, idx: idx };
+    renderMentionPop();
+  }
+  function applyMention(idx) {
+    const ta = $("#ask textarea");
+    if (!ta || !mentionState) return;
+    const item = mentionState.items[idx];
+    if (!item) return;
+    const token = formatMention(item.name) + " ";
+    const next = ta.value.slice(0, mentionState.start) + token + ta.value.slice(mentionState.end);
+    const caret = mentionState.start + token.length;
+    ta.value = next;
+    askDraft = next;
+    ta.focus();
+    ta.setSelectionRange(caret, caret);
+    closeMentionPop();
+  }
+  function referencedComponentsText(text) {
+    const targets = mentionTargets();
+    if (!targets.length || !text || text.indexOf("@") < 0) return "";
+    const matched = [];
+    const seen = new Set();
+    const re = /@\[([^\]]+)\]|@([A-Za-z0-9_.-]+)/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const raw = (m[1] || m[2] || "").trim().toLowerCase();
+      if (!raw) continue;
+      for (const t of targets) {
+        if (t.name.toLowerCase() === raw && !seen.has(t.slug)) {
+          seen.add(t.slug);
+          matched.push(t.name + (t.file ? " (" + t.file + ")" : ""));
+        }
+      }
+    }
+    return matched.length ? "Referenced components: " + matched.join(", ") + "." : "";
+  }
   function askContext() {
     const f = allFrames().find((x) => x.dataset.slug === selected);
     const spec = data.specs[selected];
@@ -2220,8 +2346,12 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     return "This is about " + what + (at ? " (" + at + ")" : "") + ", shown in " + frame + ".";
   }
   function askPrompt() {
-    if (!askContext().name) return askDraft.trim();
-    const about = askDraft.trim() + "\n\n" + aboutText(selected, pick ? pickTarget(pick) : undefined);
+    const body = askDraft.trim();
+    const refs = referencedComponentsText(body);
+    const ctxLine = askContext().name ? aboutText(selected, pick ? pickTarget(pick) : undefined) : "";
+    const extra = [refs, ctxLine].filter(Boolean).join("\n");
+    if (!extra) return body;
+    const about = body + "\n\n" + extra;
     // A connected agent has Diatomic's own instructions; one it's pasted into may not.
     return agentState.connected ? about
       : about + " It's open in the Diatomic preview. Use the Diatomic MCP tools to see it render and check it after your change.";
@@ -2229,6 +2359,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   document.addEventListener("submit", (e) => {
     if (e.target.id !== "ask") return;
     e.preventDefault();
+    closeMentionPop();
     const ta = e.target.querySelector("textarea");
     if (!askDraft.trim()) { if (ta) ta.focus(); return; }
     const text = askPrompt();
@@ -2272,7 +2403,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     });
   });
   document.addEventListener("input", (e) => {
-    if (e.target.closest && e.target.closest("#ask")) { askDraft = e.target.value; promptHistIdx = -1; }
+    if (e.target.closest && e.target.closest("#ask")) {
+      askDraft = e.target.value;
+      promptHistIdx = -1;
+      if (e.target.tagName === "TEXTAREA") updateMentionPop(e.target);
+    }
     if (e.target.id === "find") filterFrames();
     if (e.target.id === "model-find") { modelFind = e.target.value; const list = $("#agents .opts"); list.innerHTML = modelRows(); list.scrollTop = 0; }
     if (e.target.id === "setup-model-query") {
@@ -2284,6 +2419,15 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         list.innerHTML = hits.slice(0, 120).map((x) => "<button type=button class=setup-model-opt data-setup-model=\"" + esc(x.id) + "\" aria-pressed=\"" + (x.id === setupModel ? "true" : "false") + "\"><span>" + esc(x.name) + "</span>" + (x.id === setupModel ? PASS_ICON : "") + "</button>").join("") || "<p class=empty>No matching models.</p>";
       }
     }
+  });
+  document.addEventListener("click", (e) => {
+    const opt = e.target.closest && e.target.closest("[data-mention-idx]");
+    if (opt) {
+      e.preventDefault();
+      applyMention(parseInt(opt.dataset.mentionIdx, 10));
+      return;
+    }
+    if (mentionState && !(e.target.closest && e.target.closest("#ask"))) closeMentionPop();
   });
   document.addEventListener("change", (e) => {
     if (e.target.id === "auth-provider") { authProvider = e.target.value; authError = ""; renderAgents(); }
@@ -2303,6 +2447,31 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   document.addEventListener("keydown", (e) => {
     const askForm = e.target.closest && e.target.closest("#ask");
     if (!askForm) return;
+    if (mentionState && mentionState.items.length) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        mentionState.idx = (mentionState.idx + 1) % mentionState.items.length;
+        renderMentionPop();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        mentionState.idx = (mentionState.idx - 1 + mentionState.items.length) % mentionState.items.length;
+        renderMentionPop();
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        applyMention(mentionState.idx);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMentionPop();
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       askForm.requestSubmit();

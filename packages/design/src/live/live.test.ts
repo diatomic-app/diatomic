@@ -370,6 +370,31 @@ describe("frame sizing", () => {
     expect(stableHeight(700, 480)).toBe(700);
   });
 
+  it("keeps a viewport-bound component frozen when clicking does not change its offset", async () => {
+    const { noteInteraction, resetStableHeight, stableSize } = await import("./frame-core.js");
+    resetStableHeight();
+    // e.g. App with min-h-svh inside .dt-grid (48px vertical padding).
+    expect(stableSize({ width: 400, height: 848 }, { width: 1280, height: 800 }, 0)).toEqual({
+      width: 400,
+      height: 848,
+    });
+    expect(stableSize({ width: 400, height: 896 }, { width: 1280, height: 848 }, 66)).toEqual({
+      width: 400,
+      height: 848,
+    });
+    // Clicking inside the frame (pointerdown/pointerup) must not let it grow by +48px each time.
+    noteInteraction(100);
+    expect(stableSize({ width: 400, height: 896 }, { width: 1280, height: 848 }, 160)).toEqual({
+      width: 400,
+      height: 848,
+    });
+    noteInteraction(200);
+    expect(stableSize({ width: 400, height: 896 }, { width: 1280, height: 848 }, 260)).toEqual({
+      width: 400,
+      height: 848,
+    });
+  });
+
   it("makes room for menus and dialogs drawn outside the content", async () => {
     const { contentSize } = await import("./frame-core.js");
     const box = (left: number, top: number, width: number, height: number) => ({
