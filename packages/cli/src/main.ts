@@ -6,6 +6,7 @@ import { HELP, HELP_ALL, parseArgs } from "./args.js";
 import { chat } from "./commands/chat.js";
 import { doctor } from "./commands/doctor.js";
 import { mcp } from "./commands/mcp.js";
+import { mocksCommand } from "./commands/mocks.js";
 import { importCommand, preview } from "./commands/preview.js";
 import { setup } from "./commands/setup.js";
 import { status } from "./commands/status.js";
@@ -56,6 +57,12 @@ async function main(): Promise<number> {
       return mcp(options, cwd, root, version());
     case "import":
       return importCommand(cwd, root);
+    case "mocks":
+      return mocksCommand(cwd, root, {
+        ...(options.mockTarget ? { component: options.mockTarget } : {}),
+        overwrite: options.overwrite,
+        dryRun: options.dryRun,
+      });
     case "setup":
       return setup(cwd, options.agent, root, { build: options.build });
     case "doctor":

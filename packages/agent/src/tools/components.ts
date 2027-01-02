@@ -13,8 +13,10 @@ import {
   describeContext,
   describeDataNeeds,
   describeEdits,
+  describeMocksReport,
   describeScan,
   flagPrototype,
+  generateMocks,
   importProject,
   inferBrand,
   inferDataNeeds,
@@ -532,6 +534,47 @@ export function createComponentTools(options: DesignToolOptions = {}): AgentTool
             { saved: path, removed, component: set.file, examples: set.examples.length },
             previewLine(options, slugify(set.file, set.component)),
           );
+        },
+      } as AgentTool<never>,
+      {
+        name: "component_examples_generate",
+        label: "Generate component mocks",
+        description:
+          "Generate or correct mock examples in diatomic/examples/ for repos without Storybook. Pulls data from project test/spec files (*.spec.*, *.test.*) and Diatomic workspace specs (diatomic/components/*.json) first, then app usages and smart defaults (defaulting modal/dialog/drawer open props to true). Pass component to target/correct one component, overwrite: true to regenerate existing mocks, or dryRun: true to preview changes.",
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        executionMode: "sequential",
+        parameters: {
+          type: "object",
+          properties: {
+            component: {
+              type: "string",
+              description:
+                "Optional component name, file, slug, or route to generate/correct. Omit to generate for all components needing mocks.",
+            },
+            overwrite: {
+              type: "boolean",
+              description: "Regenerate and overwrite existing saved examples. Default: false.",
+            },
+            dryRun: {
+              type: "boolean",
+              description: "Preview what would be generated without writing files. Default: false.",
+            },
+          },
+          additionalProperties: false,
+        },
+        async execute(_id, args: { component?: string; overwrite?: boolean; dryRun?: boolean }) {
+          const report = await generateMocks(project, root, {
+            ...(args.component ? { component: args.component } : {}),
+            ...(args.overwrite !== undefined ? { overwrite: args.overwrite } : {}),
+            ...(args.dryRun !== undefined ? { dryRun: args.dryRun } : {}),
+          });
+          if (!args.dryRun && report.generated.length > 0) {
+            await options.onWorkspaceChange?.();
+          }
+          return {
+            ...text(describeMocksReport(report, Boolean(args.dryRun))),
+            details: report,
+          };
         },
       } as AgentTool<never>,
       {

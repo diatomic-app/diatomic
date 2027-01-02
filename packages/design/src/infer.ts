@@ -65,29 +65,57 @@ const SKIP_DIRS = new Set([
 const STYLE_EXT = new Set([".css", ".scss", ".sass", ".less", ".pcss"]);
 const MAX_FILE_BYTES = 512 * 1024;
 
+const WALK_CONCURRENCY = 16;
+const SCAN_CONCURRENCY = 32;
+const SCAN_CACHE_LIMIT = 5_000;
+
+interface CachedFileScan {
+  mtimeMs: number;
+  ctimeMs: number;
+  ino: number;
+  size: number;
+  tokens: FoundToken[];
+  components: FoundComponent[];
+  framework?: Framework;
+}
+
+const fileScanCache = new Map<string, CachedFileScan>();
+
 /** Every file under root, skipping dependency, build and hidden folders. */
 export async function walk(root: string, maxFiles: number): Promise<string[]> {
   const files: string[] = [];
-  const queue = [root];
-  while (queue.length > 0 && files.length < maxFiles) {
-    const dir = queue.shift() as string;
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    entries.sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      if (entry.name.startsWith(".") && entry.name !== ".storybook") continue;
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) queue.push(path);
-      } else if (entry.isFile()) {
-        files.push(path);
+  let level = [root];
+  while (level.length > 0 && files.length < maxFiles) {
+    const nextLevel: string[] = [];
+    for (let i = 0; i < level.length && files.length < maxFiles; i += WALK_CONCURRENCY) {
+      const batch = level.slice(i, i + WALK_CONCURRENCY);
+      const listed = await Promise.all(
+        batch.map(async (dir) => {
+          try {
+            const entries = await readdir(dir, { withFileTypes: true });
+            entries.sort((a, b) => a.name.localeCompare(b.name));
+            return { dir, entries };
+          } catch {
+            return undefined;
+          }
+        }),
+      );
+      for (const item of listed) {
+        if (!item) continue;
+        for (const entry of item.entries) {
+          if (entry.name.startsWith(".") && entry.name !== ".storybook") continue;
+          const path = join(item.dir, entry.name);
+          if (entry.isDirectory()) {
+            if (!SKIP_DIRS.has(entry.name)) nextLevel.push(path);
+          } else if (entry.isFile()) {
+            files.push(path);
+            if (files.length >= maxFiles) break;
+          }
+        }
         if (files.length >= maxFiles) break;
       }
     }
+    level = nextLevel;
   }
   return files;
 }
@@ -629,59 +657,127 @@ export interface ScanOptions {
 /** Scan a project folder for design tokens and components. Reads files; never runs code. */
 export async function scanProject(root: string, options: ScanOptions = {}): Promise<ProjectScan> {
   const files = await walk(root, options.maxFiles ?? 20_000);
+  const detector = frameworkDetector(root);
+  const results: (
+    | { tokens: FoundToken[]; components: FoundComponent[]; framework?: Framework }
+    | undefined
+  )[] = new Array(files.length);
+
+  for (let i = 0; i < files.length; i += SCAN_CONCURRENCY) {
+    const end = Math.min(files.length, i + SCAN_CONCURRENCY);
+    const batch: Promise<void>[] = [];
+    for (let idx = i; idx < end; idx++) {
+      const path = files[idx] as string;
+      batch.push(
+        (async () => {
+          const ext = extname(path).toLowerCase();
+          const name = basename(path).toLowerCase();
+          const rel = relative(root, path).split(sep).join("/");
+          const isTailwind = /^tailwind\.config\.(js|cjs|mjs|ts|cts|mts)$/.test(name);
+          const isTokens =
+            ext === ".json" &&
+            (/\.tokens\.json$|^tokens\.json$|^design-tokens\.json$/.test(name) ||
+              /(^|\/)tokens\//.test(rel));
+          const isComponent =
+            COMPONENT_EXTENSIONS.has(ext) && !/\.(test|spec|stories|story)\.[jt]sx?$/.test(name);
+          if (!STYLE_EXT.has(ext) && !isTailwind && !isTokens && !isComponent) return;
+
+          let info: import("node:fs").Stats;
+          try {
+            info = await stat(path);
+          } catch {
+            return;
+          }
+          if (info.size > MAX_FILE_BYTES) return;
+
+          const cached = fileScanCache.get(path);
+          if (
+            cached &&
+            cached.mtimeMs === info.mtimeMs &&
+            cached.ctimeMs === info.ctimeMs &&
+            cached.ino === info.ino &&
+            cached.size === info.size
+          ) {
+            results[idx] = {
+              tokens: cached.tokens,
+              components: cached.components,
+              ...(cached.framework ? { framework: cached.framework } : {}),
+            };
+            return;
+          }
+
+          const text = await readFile(path, "utf8").catch(() => undefined);
+          if (text === undefined) return;
+
+          const fileTokens: FoundToken[] = [];
+          const fileComponents: FoundComponent[] = [];
+          let framework: Framework | undefined;
+
+          if (STYLE_EXT.has(ext)) fileTokens.push(...tokensFromCss(text, rel));
+          else if (isTailwind) fileTokens.push(...tokensFromTailwindConfig(text, rel));
+          else if (isTokens) {
+            try {
+              fileTokens.push(...tokensFromDtcg(JSON.parse(text), rel));
+            } catch {
+              // Not JSON we can read.
+            }
+          } else if (isComponent) {
+            framework = await detector.forFile(path);
+            if (framework) {
+              if (framework === "vue" || framework === "svelte") {
+                fileTokens.push(
+                  ...tokensFromCss(text.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? "", rel),
+                );
+              }
+              const names = componentNames(text, path, framework);
+              if (names.length > 0) {
+                const propsOf = variantPropsByComponent(text, names);
+                for (const component of names) {
+                  fileComponents.push({
+                    name: component,
+                    file: rel,
+                    framework,
+                    props: propsOf.get(component) ?? {},
+                  });
+                }
+              }
+            }
+          }
+
+          if (fileScanCache.size >= SCAN_CACHE_LIMIT) fileScanCache.clear();
+          fileScanCache.set(path, {
+            mtimeMs: info.mtimeMs,
+            ctimeMs: info.ctimeMs,
+            ino: info.ino,
+            size: info.size,
+            tokens: fileTokens,
+            components: fileComponents,
+            ...(framework ? { framework } : {}),
+          });
+          results[idx] = {
+            tokens: fileTokens,
+            components: fileComponents,
+            ...(framework ? { framework } : {}),
+          };
+        })(),
+      );
+    }
+    await Promise.all(batch);
+  }
+
   const tokens: FoundToken[] = [];
   const components: FoundComponent[] = [];
   const seen = new Set<string>();
-  const detector = frameworkDetector(root);
   let scanned = 0;
-
-  for (const path of files) {
-    const ext = extname(path).toLowerCase();
-    const name = basename(path).toLowerCase();
-    const rel = relative(root, path).split(sep).join("/");
-    const isTailwind = /^tailwind\.config\.(js|cjs|mjs|ts|cts|mts)$/.test(name);
-    const isTokens =
-      ext === ".json" &&
-      (/\.tokens\.json$|^tokens\.json$|^design-tokens\.json$/.test(name) ||
-        /(^|\/)tokens\//.test(rel));
-    const isComponent =
-      COMPONENT_EXTENSIONS.has(ext) && !/\.(test|spec|stories|story)\.[jt]sx?$/.test(name);
-    if (!STYLE_EXT.has(ext) && !isTailwind && !isTokens && !isComponent) continue;
-    try {
-      if ((await stat(path)).size > MAX_FILE_BYTES) continue;
-    } catch {
-      continue;
-    }
-    const text = await readFile(path, "utf8").catch(() => undefined);
-    if (text === undefined) continue;
+  for (const r of results) {
+    if (!r) continue;
     scanned++;
-
-    if (STYLE_EXT.has(ext)) tokens.push(...tokensFromCss(text, rel));
-    else if (isTailwind) tokens.push(...tokensFromTailwindConfig(text, rel));
-    else if (isTokens) {
-      try {
-        tokens.push(...tokensFromDtcg(JSON.parse(text), rel));
-      } catch {
-        // Not JSON we can read.
-      }
-    } else if (isComponent) {
-      const framework = await detector.forFile(path);
-      if (!framework) continue;
-      if (framework === "vue" || framework === "svelte") {
-        tokens.push(
-          ...tokensFromCss(text.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? "", rel),
-        );
-      }
-      const names = componentNames(text, path, framework);
-      if (names.length === 0) continue;
-      const propsOf = variantPropsByComponent(text, names);
-      for (const component of names) {
-        const props = propsOf.get(component) ?? {};
-        const key = component.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        components.push({ name: component, file: rel, framework, props });
-      }
+    if (r.tokens.length) tokens.push(...r.tokens);
+    for (const c of r.components) {
+      const key = c.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      components.push(c);
     }
   }
 

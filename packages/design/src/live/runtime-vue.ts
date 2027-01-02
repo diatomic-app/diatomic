@@ -7,8 +7,10 @@
 
 import {
   dataHint,
+  detectOverlay,
   type FrameExample,
   MAX_VALUES,
+  overlayCallbacks,
   previewFailed,
   providerHint,
   type ShellModule,
@@ -117,12 +119,48 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
   const examples: Example[] = [];
   let problem = "";
   const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
+  const renderVueExample = (
+    component: AnyVue,
+    props: Record<string, unknown>,
+    slotText?: string,
+  ) => {
+    const overlay = detectOverlay(config.name ?? "", props);
+    if (!overlay) {
+      return slotText !== undefined
+        ? h(component, props, { default: () => slotText })
+        : h(component, props);
+    }
+    const isOpen = ref(overlay.initialOpen);
+    const setOpen = (v: boolean) => {
+      isOpen.value = v;
+    };
+    const nextProps = {
+      ...overlayCallbacks(setOpen, props),
+      [overlay.openProp]: isOpen.value,
+      [`onUpdate:${overlay.openProp}`]: (v: unknown) => setOpen(Boolean(v)),
+    };
+    return isOpen.value
+      ? slotText !== undefined
+        ? h(component, nextProps, { default: () => slotText })
+        : h(component, nextProps)
+      : h(
+          "button",
+          {
+            type: "button",
+            style:
+              "padding:6px 12px;border:1px solid rgba(128,128,128,.4);border-radius:6px;background:transparent;color:inherit;cursor:pointer",
+            onClick: () => setOpen(true),
+          },
+          `Open ${config.label}`,
+        );
+  };
+
   if (config.examples?.length && exampleComponent && !config.page) {
     for (const ex of config.examples)
       examples.push({
         title: ex.name,
         render: () =>
-          h(exampleComponent, ex.props ?? {}, { default: () => ex.children ?? config.label }),
+          renderVueExample(exampleComponent, ex.props ?? {}, ex.children ?? config.label),
       });
   } else if (config.stories) {
     const meta = (config.stories.default ?? {}) as AnyVue;
@@ -160,8 +198,12 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
             title: [main, size].filter((v) => v !== undefined).join(" · ") || (config.name ?? ""),
             render: () =>
               bare
-                ? h(component, { "aria-label": config.label, placeholder: config.label, ...p })
-                : h(component, p, { default: () => config.label }),
+                ? renderVueExample(component, {
+                    "aria-label": config.label,
+                    placeholder: config.label,
+                    ...p,
+                  })
+                : renderVueExample(component, p, config.label),
           });
         }
     }

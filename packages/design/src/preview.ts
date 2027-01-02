@@ -229,6 +229,39 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
   const projectPath = projectRoot || dirname(options.root);
   let knownSlugs: Set<string> | undefined;
   const recentAgentFiles = new Map<string, number>();
+  let exampleRebuildTimer: NodeJS.Timeout | undefined;
+  let exampleRebuildInFlight: Promise<unknown> | undefined;
+  let exampleRebuildPending = false;
+  const runExampleRebuild = () => {
+    if (!live) return;
+    exampleRebuildPending = false;
+    // liveProject's onBuild callback already notifies clients once the index finishes rebuilding.
+    exampleRebuildInFlight = live
+      .rebuild()
+      .then(() => {
+        emit("changed", { slugs: [] });
+      })
+      .catch(() => {})
+      .finally(() => {
+        exampleRebuildInFlight = undefined;
+        if (exampleRebuildPending) {
+          exampleRebuildTimer = setTimeout(runExampleRebuild, 80);
+        }
+      });
+  };
+  const rebuildForExamples = () => {
+    clearTimeout(exampleRebuildTimer);
+    if (!live) {
+      emit("changed", { slugs: [] });
+      notify();
+      return;
+    }
+    if (exampleRebuildInFlight) {
+      exampleRebuildPending = true;
+      return;
+    }
+    exampleRebuildTimer = setTimeout(runExampleRebuild, 80);
+  };
   const live: LiveProject | undefined = projectRoot
     ? liveProject(projectRoot, {
         host: host === "0.0.0.0" ? "127.0.0.1" : host,
@@ -544,20 +577,28 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
       switch (url.pathname) {
         case "/":
         case "/brand": {
-          const info = await projectMeta(projectRoot || dirname(options.root));
+          const partial =
+            url.searchParams.get("partial") === "1" || req.headers["x-diatomic-partial"] === "1";
+          const metaDir = projectRoot || dirname(options.root);
+          const [info, ws, liveOpts] = await Promise.all([
+            projectMeta(metaDir),
+            loadWorkspace(options.root),
+            live ? liveOptions(live, metaDir, { skipRecent: partial }) : Promise.resolve(undefined),
+          ]);
           return send(
             res,
             200,
             "text/html; charset=utf-8",
-            renderGallery(await loadWorkspace(options.root), {
+            renderGallery(ws, {
               live: true,
-              ...(live ? await liveOptions(live, projectRoot || dirname(options.root)) : {}),
+              ...(liveOpts ?? {}),
               recentEdits: orderedRecentEdits(),
               projectName: info.name,
-              projectKey: projectRoot || dirname(options.root),
+              projectKey: metaDir,
               ...(info.branch ? { branch: info.branch } : {}),
               agent: currentStatus(),
               initialView: url.pathname === "/brand" ? "brand" : "canvas",
+              ...(partial ? { partial: true } : {}),
             }),
           );
         }
@@ -689,19 +730,10 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
           recordRecent(slugs, "file");
           emit("changed", { slugs });
         }
-        notify();
+        if (!examplesTouched.length || !live) notify();
       });
-      // Examples files are per-component; rebuild the live index so frames pick up the new data and version.
-      if (examplesTouched.length) {
-        if (live) {
-          void live.rebuild().then(() => {
-            emit("changed", { slugs: [] });
-            notify();
-          });
-        } else {
-          emit("changed", { slugs: [] });
-        }
-      }
+      // Examples files are per-component; coalesce rebuilds so onBuild notifies once.
+      if (examplesTouched.length) rebuildForExamples();
     }, 80);
   });
 
@@ -745,18 +777,16 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
       const name =
         (a.spec as { name?: unknown } | undefined)?.name ?? a.name ?? a.component ?? undefined;
       if (typeof name === "string") files.push(`components/${slugify(name)}.json`);
-      const isWrite = /^(write|edit|component_save|component_examples_save|prototype_flag)$/.test(
-        tool,
-      );
+      const isWrite =
+        /^(write|edit|component_save|component_examples_save|component_examples_generate|prototype_flag)$/.test(
+          tool,
+        );
       if (isWrite) {
         const now = Date.now();
         for (const f of files) recentAgentFiles.set(f, now);
       }
-      if (tool === "component_examples_save" && done && live) {
-        void live.rebuild().then(() => {
-          emit("changed", { slugs: [] });
-          notify();
-        });
+      if ((tool === "component_examples_save" || tool === "component_examples_generate") && done) {
+        rebuildForExamples();
       }
       void slugsFor(files).then((slugs) => {
         if (isWrite && slugs.length) {
@@ -829,6 +859,7 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
     },
     close: async () => {
       clearTimeout(timer);
+      clearTimeout(exampleRebuildTimer);
       watcher.close();
       await live?.close();
       for (const client of clients) client.end();
@@ -881,9 +912,10 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 async function liveOptions(
   live: LiveProject,
   root: string,
+  options: { skipRecent?: boolean } = {},
 ): Promise<{ project: LiveBuild; recent: string[]; frameOrigin?: string; frameError?: string }> {
   const project = await live.current();
-  const recent = await recentlyChanged(project, root);
+  const recent = options.skipRecent ? [] : await recentlyChanged(project, root);
   try {
     return { project, recent, frameOrigin: await live.origin() };
   } catch (error) {

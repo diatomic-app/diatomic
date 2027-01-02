@@ -27,6 +27,7 @@ const UPFRONT = new Set([
   "brand_get",
   "component_data",
   "component_examples_save",
+  "component_examples_generate",
   "component_focus",
 ]);
 const MAX_FOUND = 5;

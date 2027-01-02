@@ -1,5 +1,14 @@
 # @diatomic-app/cli
 
+## 0.19.2
+
+### Patch Changes
+
+- Add `diatomic mocks [component] [--overwrite] [--dry-run]` CLI command and document `component_examples_generate` in MCP preview instructions.
+- Updated dependencies
+  - @diatomic-app/design@0.19.2
+  - @diatomic-app/agent@0.19.2
+
 ## 0.19.1
 
 ### Patch Changes

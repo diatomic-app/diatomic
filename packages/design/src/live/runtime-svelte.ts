@@ -6,8 +6,10 @@
 
 import {
   dataHint,
+  detectOverlay,
   type FrameExample,
   MAX_VALUES,
+  overlayCallbacks,
   previewFailed,
   providerHint,
   type ShellModule,
@@ -108,12 +110,24 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
   const examples: Example[] = [];
   let problem = "";
   const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
+  const withOverlayProps = (raw: Record<string, unknown>): Record<string, unknown> => {
+    const overlay = detectOverlay(config.name ?? "", raw);
+    if (!overlay) return raw;
+    return {
+      ...overlayCallbacks(() => {}, raw),
+      [overlay.openProp]: overlay.initialOpen,
+    };
+  };
+
   if (config.examples?.length && exampleComponent) {
     for (const ex of config.examples)
       examples.push({
         title: ex.name,
         component: exampleComponent,
-        props: { children: text(ex.children ?? config.label), ...(ex.props ?? {}) },
+        props: {
+          children: text(ex.children ?? config.label),
+          ...withOverlayProps(ex.props ?? {}),
+        },
       });
   } else if (config.stories) {
     const meta = (config.stories.default ?? {}) as AnySvelte;
@@ -150,7 +164,7 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
           examples.push({
             title: [main, size].filter((v) => v !== undefined).join(" · ") || (config.name ?? ""),
             component,
-            props: p,
+            props: withOverlayProps(p),
           });
         }
     }

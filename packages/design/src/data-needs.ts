@@ -8,11 +8,12 @@
  * Static only: it reads source text and data files, and never runs project code.
  */
 
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { pageOf } from "./context.js";
 import { type ComponentExample, type ExampleRoute, loadExamples } from "./examples.js";
 import { walk } from "./infer.js";
+import { slugify } from "./spec.js";
 
 export interface PropNeed {
   name: string;
@@ -56,6 +57,12 @@ export interface DataNeeds {
   saved: ComponentExample[];
   /** A first example to refine and save with component_examples_save. */
   draft: ComponentExample;
+  /** All drafted examples (multiple when test specs provide distinct cases). */
+  drafts: ComponentExample[];
+  /** Where the primary mock data came from. */
+  mockSource: "saved" | "test-spec" | "diatomic-spec" | "app-usage" | "inferred";
+  /** True when the component is a modal/dialog/drawer/popover/overlay. */
+  isOverlay?: boolean;
   /** What the draft couldn't fill in from the source. */
   missing: string[];
 }
@@ -447,8 +454,116 @@ async function sampleOf(root: string, fromFile: string, spec: string): Promise<u
   return undefined;
 }
 
+const isSpecFile = (rel: string): boolean =>
+  /(?:^|\/)(?:__tests__|__mocks__|fixtures)\/|\.(?:spec|test)\.[jt]sx?$/i.test(rel);
+
+const OVERLAY_NAME_RE =
+  /(Modal|Dialog|Drawer|Sheet|Popover|Dropdown|Tooltip|Toast|Lightbox|Overlay|CommandDialog)$/i;
+const OPEN_PROP_RE = /^(?:is|has|default)?(?:open|visible|show|shown|expanded|modelValue)$/i;
+const BOOL_TRUE_RE = /^(?:is|has|default)?(?:open|visible|show|shown|expanded|active|modelValue)$/i;
+
+/** Parse a JS/TS object or array literal into plain JSON, dropping non-JSON function values. */
+export function parseRelaxedJson(raw: string): unknown {
+  const cleaned = stripComments(raw).trim();
+  if (!cleaned || (!cleaned.startsWith("{") && !cleaned.startsWith("["))) return undefined;
+  // Drop common mock function properties like `onClose: vi.fn(),` or `onClick: () => {},`.
+  const noFns = cleaned
+    .replace(
+      /(?:^|(?<=[{,\n]))\s*["']?[A-Za-z_$][\w$-]*["']?\s*:\s*(?:(?:vi|jest|sinon)\.fn\([^)]*\)|(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(?:\{[^{}]*\}|[^,}\n]*)|function\s*[A-Za-z_$]*\([^)]*\)\s*\{[^{}]*\}|undefined)\s*,?/g,
+      "",
+    )
+    .replace(/([{,]\s*)([A-Za-z_$][\w$-]*)\s*:/g, '$1"$2":')
+    .replace(/'((?:\\.|[^'\\])*)'/g, (_m, inner: string) =>
+      JSON.stringify(inner.replace(/\\'/g, "'")),
+    )
+    .replace(/,(\s*[}\]])/g, "$1");
+  try {
+    return JSON.parse(noFns);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Extract top-level literal fixture declarations (`const mockProps = { ... }`) from a file. */
+export function localFixtures(text: string): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  const re = /(?:export\s+)?(?:const|let)\s+([A-Za-z_$][\w$]*)(?:\s*:\s*[^=]+)?\s*=\s*([[{])/g;
+  for (const m of text.matchAll(re)) {
+    const name = m[1] as string;
+    const openIdx = (m.index ?? 0) + m[0].length - 1;
+    const inner = balanced(text, openIdx);
+    if (inner === undefined) continue;
+    const open = text[openIdx] as string;
+    const close = open === "{" ? "}" : "]";
+    let candidate = `${open}${inner}${close}`;
+    // Substitute previously parsed local fixture identifiers (e.g. `user: mockUser`).
+    if (out.size > 0) {
+      candidate = candidate.replace(
+        /(:\s*)([A-Za-z_$][\w$]*)(\s*(?:[,}\n]|$))/g,
+        (full, pre: string, id: string, post: string) =>
+          out.has(id) ? `${pre}${JSON.stringify(out.get(id))}${post}` : full,
+      );
+    }
+    const parsed = parseRelaxedJson(candidate);
+    if (parsed !== undefined) out.set(name, parsed);
+  }
+  return out;
+}
+
+/** Enclosing `it("...", ...)` or `test("...", ...)` title for a character offset, if any. */
+function enclosingTestName(text: string, offset: number): string | undefined {
+  const before = text.slice(0, offset);
+  let best: string | undefined;
+  for (const m of before.matchAll(/\b(?:it|test)(?:\.(?:only|skip))?\s*\(\s*(['"`])([^'"`]+)\1/g)) {
+    best = (m[2] as string).trim();
+  }
+  return best ? best.slice(0, 60) : undefined;
+}
+
+interface MatchedDiatomicSpec {
+  name: string;
+  label: string;
+  description?: string;
+  placeholder?: string;
+  variants?: { intent?: string[]; size?: string[] };
+}
+
+/** Find a matching Diatomic workspace spec (diatomic/components/*.json) without loading the whole workspace. */
+async function loadMatchingSpec(
+  workspace: string,
+  rel: string,
+  name: string,
+): Promise<MatchedDiatomicSpec | undefined> {
+  const dir = join(workspace, "components");
+  const files = await readdir(dir).catch(() => [] as string[]);
+  const targetSlug = slugify(name);
+  let bySlug: MatchedDiatomicSpec | undefined;
+  for (const file of files) {
+    if (!file.endsWith(".json")) continue;
+    try {
+      const raw = JSON.parse(await readFile(join(dir, file), "utf8")) as Record<string, unknown>;
+      if (typeof raw.name !== "string" || typeof raw.label !== "string") continue;
+      const source = raw.source as { file?: string; component?: string } | undefined;
+      const candidate: MatchedDiatomicSpec = {
+        name: raw.name,
+        label: raw.label,
+        ...(typeof raw.description === "string" ? { description: raw.description } : {}),
+        ...(typeof raw.placeholder === "string" ? { placeholder: raw.placeholder } : {}),
+        ...(raw.variants && typeof raw.variants === "object"
+          ? { variants: raw.variants as { intent?: string[]; size?: string[] } }
+          : {}),
+      };
+      if (source?.file === rel || source?.component === name) return candidate;
+      if (!bySlug && slugify(raw.name) === targetSlug) bySlug = candidate;
+    } catch {
+      // Skip malformed spec files.
+    }
+  }
+  return bySlug;
+}
+
 /** A literal attribute value, or the expression's source text. */
-function attrValue(raw: string): unknown {
+function attrValue(raw: string, fixtures?: Map<string, unknown>): unknown {
   const v = raw.trim();
   if (/^".*"$|^'.*'$/s.test(v)) return v.slice(1, -1);
   if (/^\{[\s\S]*\}$/.test(v)) {
@@ -456,14 +571,12 @@ function attrValue(raw: string): unknown {
     if (/^(["'`])[^"'`$]*\1$/.test(inner)) return inner.slice(1, -1);
     if (/^-?\d+(\.\d+)?$/.test(inner)) return Number(inner);
     if (inner === "true" || inner === "false") return inner === "true";
+    if (fixtures && /^[A-Za-z_$][\w$]*$/.test(inner) && fixtures.has(inner)) {
+      return fixtures.get(inner);
+    }
     if (/^[[{]/.test(inner)) {
-      try {
-        return JSON.parse(
-          inner.replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":').replace(/'/g, '"'),
-        );
-      } catch {
-        // Not plain JSON: keep it as code.
-      }
+      const parsed = parseRelaxedJson(inner);
+      if (parsed !== undefined) return parsed;
     }
     return { expression: inner.slice(0, 160) };
   }
@@ -474,8 +587,9 @@ function attrValue(raw: string): unknown {
 export function usagesIn(
   text: string,
   name: string,
-): Array<{ line: number; props: Record<string, unknown> }> {
-  const out: Array<{ line: number; props: Record<string, unknown> }> = [];
+  fixtures?: Map<string, unknown>,
+): Array<{ line: number; index: number; props: Record<string, unknown> }> {
+  const out: Array<{ line: number; index: number; props: Record<string, unknown> }> = [];
   const re = new RegExp(`<${name}(?=[\\s/>])`, "g");
   for (const m of text.matchAll(re)) {
     const start = (m.index ?? 0) + m[0].length;
@@ -497,16 +611,29 @@ export function usagesIn(
     }
     const attrs = text.slice(start, i).replace(/\/\s*$/, "");
     const props: Record<string, unknown> = {};
-    const attrRe = /([:@]?[A-Za-z_$][\w$:-]*)(?:\s*=\s*("[^"]*"|'[^']*'|\{))?/g;
+    // Resolve JSX spreads like `{...defaultProps}` when fixture values are known.
+    const attrRe =
+      /(\{\s*\.\.\.\s*([A-Za-z_$][\w$]*)\s*\}|[:@]?[A-Za-z_$][\w$:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|\{))?)/g;
     let a: RegExpExecArray | null;
     // biome-ignore lint/suspicious/noAssignInExpressions: a plain scanner loop
     while ((a = attrRe.exec(attrs))) {
-      let key = a[1] as string;
-      let raw = a[2];
+      const token = a[1] as string;
+      if (token.startsWith("{...")) {
+        const spreadName = a[2] as string;
+        const spreadVal = fixtures?.get(spreadName);
+        if (spreadVal && typeof spreadVal === "object" && !Array.isArray(spreadVal)) {
+          Object.assign(props, spreadVal as Record<string, unknown>);
+        }
+        continue;
+      }
+      const eq = token.indexOf("=");
+      let key = (eq >= 0 ? token.slice(0, eq) : token).trim();
+      let raw = eq >= 0 ? token.slice(eq + 1).trim() : undefined;
       if (raw === "{") {
-        const body = balanced(attrs, a.index + a[0].length - 1) ?? "";
+        const braceIdx = a.index + token.lastIndexOf("{");
+        const body = balanced(attrs, braceIdx) ?? "";
         raw = `{${body}}`;
-        attrRe.lastIndex = a.index + a[0].length + body.length + 1;
+        attrRe.lastIndex = braceIdx + body.length + 2;
       }
       if (key.startsWith("@") || key.startsWith("on:") || /^on[A-Z]/.test(key) || key === "key")
         continue;
@@ -514,9 +641,13 @@ export function usagesIn(
         key = key.slice(1);
         raw = raw ? `{${raw.slice(1, -1)}}` : raw;
       }
-      props[key] = raw === undefined ? true : attrValue(raw);
+      props[key] = raw === undefined ? true : attrValue(raw, fixtures);
     }
-    out.push({ line: text.slice(0, m.index).split("\n").length, props });
+    out.push({
+      line: text.slice(0, m.index).split("\n").length,
+      index: m.index ?? 0,
+      props,
+    });
   }
   return out;
 }
@@ -600,12 +731,25 @@ function placeholder(
   if (/^(string|"[^"]*"( \| "[^"]*")*)$/.test(t)) {
     const literal = /^"([^"]*)"/.exec(t)?.[1];
     if (literal !== undefined) return literal;
-    if (/url|src|href|image/i.test(p.name)) return "https://picsum.photos/seed/diatomic/800/600";
+    if (/url|src|href|image|avatar/i.test(p.name))
+      return "https://picsum.photos/seed/diatomic/800/600";
+    if (/email/i.test(p.name)) return "alex@example.com";
+    if (/^(title|heading)$/i.test(p.name)) return "Confirm action";
+    if (/^(description|subtitle|message|body)$/i.test(p.name))
+      return "Review the details below before continuing.";
+    if (/^(name|author|username)$/i.test(p.name)) return "Alex Rivera";
+    if (/^status$/i.test(p.name)) return "active";
+    if (/^(price|amount)$/i.test(p.name)) return "$49";
     if (/date|at$/i.test(p.name)) return "2026-01-15";
     return `Sample ${p.name}`;
   }
-  if (/^number$/.test(t)) return 3;
-  if (/^boolean$/.test(t)) return false;
+  if (/^number$/.test(t)) {
+    if (/^(price|amount)$/i.test(p.name)) return 49;
+    if (/^(count|total)$/i.test(p.name)) return 12;
+    if (/^(progress|percent|percentage)$/i.test(p.name)) return 65;
+    return 3;
+  }
+  if (/^boolean$/.test(t)) return BOOL_TRUE_RE.test(p.name);
   if (/\[\]$|^Array</.test(t) && Array.isArray(sample)) return sample;
   const itemType = /^([\w$]+)\[\]$/.exec(t)?.[1] ?? /^Array<([\w$]+)>$/.exec(t)?.[1];
   if (itemType && knownTypes?.has(itemType)) {
@@ -667,13 +811,33 @@ export async function inferDataNeeds(
       if (sample !== undefined) s.sample = sample;
     }
 
-  // How the app renders it: the props other files pass.
+  // How the app and its tests/specs render it. Matching sibling/stem spec files come first,
+  // then other test/spec files, then general app usages.
+  const stem = basename(rel, extname(rel)).toLowerCase();
+  const priorityOf = (r: string): number => {
+    if (isSpecFile(r)) {
+      const b = basename(r)
+        .toLowerCase()
+        .replace(/\.(?:spec|test)\.[^.]+$/, "")
+        .replace(/\.[^.]+$/, "");
+      return b === stem ? 0 : 1;
+    }
+    return 2;
+  };
   const usages: Usage[] = [];
-  const files = await walk(projectRoot, MAX_FILES);
-  for (const abs of files) {
-    if (usages.length >= 8) break;
-    const r = relative(projectRoot, abs).split(sep).join("/");
-    if (r === rel || !SOURCE_EXT.test(r)) continue;
+  const specUsages: Usage[] = [];
+  const specExamples: ComponentExample[] = [];
+  const seenSpecNames = new Set<string>();
+  const files = (await walk(projectRoot, MAX_FILES))
+    .map((abs) => ({ abs, r: relative(projectRoot, abs).split(sep).join("/") }))
+    .filter(({ r }) => r !== rel && SOURCE_EXT.test(r))
+    .sort((a, b) => priorityOf(a.r) - priorityOf(b.r) || a.r.localeCompare(b.r));
+
+  for (const { abs, r } of files) {
+    if (usages.length >= 8 && specUsages.length >= 8) break;
+    const spec = isSpecFile(r);
+    if (spec && specUsages.length >= 8) continue;
+    if (!spec && usages.length >= 8) continue;
     let other: string;
     try {
       other = await readFile(abs, "utf8");
@@ -682,7 +846,8 @@ export async function inferDataNeeds(
     }
     if (!other.includes(`<${name}`)) continue;
     const imports = importsOf(other);
-    for (const u of usagesIn(other, name)) {
+    const fixtures = spec ? localFixtures(other) : undefined;
+    for (const u of usagesIn(other, name, fixtures)) {
       const from: NonNullable<Usage["from"]> = {};
       for (const [key, v] of Object.entries(u.props)) {
         // {tasks} or {data.items}: follow the identifier to the file it's imported from.
@@ -696,44 +861,114 @@ export async function inferDataNeeds(
         const sample = await sampleOf(projectRoot, r, ref.from);
         from[key] = { import: ref.from, ...(sample !== undefined ? { sample } : {}) };
       }
-      usages.push({
+      const entry: Usage = {
         at: `${r}:${u.line}`,
         props: u.props,
         ...(Object.keys(from).length ? { from } : {}),
-      });
-      if (usages.length >= 8) break;
+      };
+      if (spec) {
+        if (specUsages.length < 8) specUsages.push(entry);
+        const concrete: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(u.props)) {
+          if (!isExpression(v)) concrete[k] = v;
+        }
+        if (specExamples.length < 6 && Object.keys(concrete).length > 0) {
+          const exName =
+            enclosingTestName(other, u.index) ?? `Spec case ${specExamples.length + 1}`;
+          const key = `${exName}:${JSON.stringify(concrete)}`;
+          if (!seenSpecNames.has(key)) {
+            seenSpecNames.add(key);
+            specExamples.push({ name: exName, props: concrete });
+          }
+        }
+      } else if (usages.length < 8) {
+        usages.push(entry);
+      }
     }
   }
+
+  const allUsages = [...specUsages, ...usages].slice(0, 8);
+  const diatomicSpec = options.workspace
+    ? await loadMatchingSpec(options.workspace, rel, name)
+    : undefined;
 
   const saved =
     (options.workspace ? await loadExamples(options.workspace) : []).find(
       (s) => s.file === rel && (s.component ?? undefined) === (options.component ?? undefined),
     )?.examples ?? [];
 
-  // Draft: literal values the app passes first, then a sample from a data file, then a
-  // placeholder from the type.
+  // Pull concrete values from a matching Diatomic spec by prop name.
+  const specPropValue = (propName: string): unknown => {
+    if (!diatomicSpec) return undefined;
+    if (/^(label|title|heading)$/i.test(propName)) return diatomicSpec.label;
+    if (/^(description|body|helperText|subtitle)$/i.test(propName) && diatomicSpec.description)
+      return diatomicSpec.description;
+    if (/^placeholder$/i.test(propName) && diatomicSpec.placeholder)
+      return diatomicSpec.placeholder;
+    if (/^(variant|intent)$/i.test(propName) && diatomicSpec.variants?.intent?.[0])
+      return diatomicSpec.variants.intent[0];
+    if (/^size$/i.test(propName) && diatomicSpec.variants?.size?.[0])
+      return diatomicSpec.variants.size[0];
+    return undefined;
+  };
+
+  // Draft priority: test/spec usages & fixtures -> Diatomic spec -> app usages & data files -> smart placeholders.
   const dataSample = sources.find((s) => s.sample !== undefined)?.sample;
   const draftProps: Record<string, unknown> = {};
   const missing: string[] = [];
+  let usedTestSpec = false;
+  let usedDiatomicSpec = false;
+  let usedAppUsage = false;
+
   for (const p of props) {
     if (p.name === "children" || p.name === "class" || p.name === "className") continue;
-    const literal = usages
+    const specLiteral = specUsages
       .map((u) => u.props[p.name])
       .find((v) => v !== undefined && !isExpression(v));
-    // A JSON data file the app passes in is real data: use it as is.
-    const imported = usages
+    const fromDiatomic = specPropValue(p.name);
+    const appLiteral = usages
+      .map((u) => u.props[p.name])
+      .find((v) => v !== undefined && !isExpression(v));
+    // A JSON data file the app or test passes in is real data: use it as is.
+    const imported = allUsages
       .map((u) => u.from?.[p.name]?.sample)
       .find((v) => v !== undefined && typeof v !== "string");
-    const value = literal ?? imported ?? placeholder(p, dataSample, knownTypes);
+    const inferred = placeholder(p, dataSample, knownTypes);
+
+    let value: unknown;
+    if (specLiteral !== undefined) {
+      value = specLiteral;
+      usedTestSpec = true;
+    } else if (fromDiatomic !== undefined) {
+      value = fromDiatomic;
+      usedDiatomicSpec = true;
+    } else if (appLiteral !== undefined) {
+      value = appLiteral;
+      usedAppUsage = true;
+    } else if (imported !== undefined) {
+      value = imported;
+      usedAppUsage = true;
+    } else {
+      value = inferred;
+    }
+
     if (value !== undefined) draftProps[p.name] = value;
     else if (!p.optional) {
-      const passed = usages.map((u) => u.props[p.name]).find(isExpression);
-      const origin = usages.map((u) => u.from?.[p.name]).find(Boolean);
+      const passed = allUsages.map((u) => u.props[p.name]).find(isExpression);
+      const origin = allUsages.map((u) => u.from?.[p.name]).find(Boolean);
       missing.push(
         `prop ${p.name}${p.type ? ` (${p.type})` : ""}${passed ? `: the app passes {${passed.expression}}` : ""}${origin ? ` from "${origin.import}"` : ""}${typeof origin?.sample === "string" ? `, which starts:\n  ${origin.sample.replace(/\n/g, "\n  ")}` : ""}`,
       );
     }
   }
+
+  const openProp = props.find((p) => OPEN_PROP_RE.test(p.name))?.name;
+  const isOverlay = OVERLAY_NAME_RE.test(name) || Boolean(openProp);
+  if (isOverlay && !page) {
+    const key = openProp ?? "open";
+    if (draftProps[key] === undefined || draftProps[key] === false) draftProps[key] = true;
+  }
+
   const route: ExampleRoute = {};
   if (page) {
     let path = page.route;
@@ -758,12 +993,40 @@ export async function inferDataNeeds(
     missing.push(
       `${s.kind} ${s.detail}: the preview makes no network calls, so pass the data as props or mock it in diatomic/preview.tsx`,
     );
-  const draft: ComponentExample = {
-    name: page ? `${page.route} with sample data` : "Sample data",
+
+  const defaultChildren = props.some((p) => p.name === "children")
+    ? (diatomicSpec?.label ?? name)
+    : undefined;
+  const primaryDraft: ComponentExample = {
+    name: page ? `${page.route} with sample data` : isOverlay ? "Open" : "Sample data",
     ...(Object.keys(draftProps).length ? { props: draftProps } : {}),
-    ...(props.some((p) => p.name === "children") ? { children: name } : {}),
+    ...(defaultChildren !== undefined ? { children: defaultChildren } : {}),
     ...(Object.keys(route).length ? { route } : {}),
   };
+
+  const drafts: ComponentExample[] =
+    specExamples.length > 0 && !page
+      ? specExamples.map((ex) => ({
+          ...ex,
+          props: {
+            ...draftProps,
+            ...(ex.props ?? {}),
+            ...(isOverlay ? { [openProp ?? "open"]: true } : {}),
+          },
+          ...(defaultChildren !== undefined ? { children: ex.children ?? defaultChildren } : {}),
+        }))
+      : [primaryDraft];
+
+  const mockSource: DataNeeds["mockSource"] = saved.length
+    ? "saved"
+    : usedTestSpec || specExamples.length > 0
+      ? "test-spec"
+      : usedDiatomicSpec
+        ? "diatomic-spec"
+        : usedAppUsage
+          ? "app-usage"
+          : "inferred";
+
   return {
     file: rel,
     component: name,
@@ -772,9 +1035,12 @@ export async function inferDataNeeds(
     params: reads.params,
     query: reads.query,
     sources,
-    usages,
+    usages: allUsages,
     saved,
-    draft,
+    draft: drafts[0] as ComponentExample,
+    drafts,
+    mockSource,
+    ...(isOverlay ? { isOverlay: true } : {}),
     missing,
   };
 }
@@ -815,7 +1081,12 @@ export function describeDataNeeds(needs: DataNeeds): string {
   }
   if (needs.saved.length)
     lines.push(`Saved examples: ${needs.saved.map((e) => e.name).join(", ")}`);
+  lines.push(`Draft source: ${needs.mockSource}${needs.isOverlay ? " (overlay/modal)" : ""}`);
   lines.push("", `Draft example: ${JSON.stringify(needs.draft)}`);
+  if (needs.drafts.length > 1) {
+    lines.push(`Additional spec-derived examples (${needs.drafts.length - 1}):`);
+    for (const d of needs.drafts.slice(1)) lines.push(`- ${JSON.stringify(d)}`);
+  }
   if (needs.missing.length) {
     lines.push("Still to fill in:");
     for (const m of needs.missing) lines.push(`- ${m}`);

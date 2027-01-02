@@ -649,6 +649,12 @@ function spaceCards(root: HTMLElement): void {
 }
 
 export function startReporting(root: HTMLElement, errors: string[], notes: string[] = []): void {
+  let contrastDirty = true;
+  let lastContrast: string[] = [];
+  let seenContrastVersion = contrastVersion;
+  const markContrastDirty = () => {
+    contrastDirty = true;
+  };
   const report = () => {
     widenContainers(root);
     widenSpills(root);
@@ -669,7 +675,12 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
             : "Renders nothing on its own. Add a story or an example to show it with content.",
         );
     }
-    findings.push(...contrastProblems(root));
+    if (contrastDirty || seenContrastVersion !== contrastVersion) {
+      lastContrast = contrastProblems(root);
+      contrastDirty = false;
+      seenContrastVersion = contrastVersion;
+    }
+    findings.push(...lastContrast);
     const grid = (root.firstElementChild ?? root).getBoundingClientRect();
     // A page shows in a browser-sized window and scrolls inside it; a component frame fits its
     // content, and any menu or dialog it opened.
@@ -739,8 +750,14 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   for (const type of ["pointerdown", "pointerup", "keydown", "keyup"])
     document.addEventListener(type, interacted, true);
   // Overlays open in a portal on the body, outside the content the ResizeObserver watches.
-  new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
-  document.addEventListener("animationend", later);
+  new MutationObserver(() => {
+    markContrastDirty();
+    later();
+  }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("animationend", () => {
+    markContrastDirty();
+    later();
+  });
   startPicking();
   // The canvas's shortcuts also work after a click in the frame, unless the component uses the
   // key itself or the person is typing.
@@ -776,10 +793,19 @@ export function startReporting(root: HTMLElement, errors: string[], notes: strin
   document.addEventListener("dblclick", () => {
     if (!pickEnabled) parent.postMessage({ type: "diatomic:focus" }, "*");
   });
-  window.addEventListener("load", later);
+  window.addEventListener("load", () => {
+    markContrastDirty();
+    later();
+  });
   // Colours that animate (a mode switch, a hover) are checked once they settle.
-  document.addEventListener("transitionend", later);
-  modeHooks.add(later);
+  document.addEventListener("transitionend", () => {
+    markContrastDirty();
+    later();
+  });
+  modeHooks.add(() => {
+    markContrastDirty();
+    later();
+  });
   const setPickMode = installElementPicker();
   // The frame's viewport toggle and pick mode: pages and components respond to parent messages.
   window.addEventListener("message", (e) => {
@@ -819,6 +845,50 @@ export const VOID_NAME =
   /(input|textarea|switch|checkbox|radio|slider|separator|progress|avatar|image|img|icon|spinner|skeleton)$/i;
 /** Elements with no size of their own: they take their container's width. */
 export const FILLS_WIDTH = /(separator|skeleton|progress|slider|aspectratio)$/i;
+/** Common overlay/modal component names that should mount open with interactive toggle controls. */
+export const OVERLAY_NAME =
+  /(Modal|Dialog|Drawer|Sheet|Popover|Dropdown|Tooltip|Toast|Lightbox|Overlay)$/i;
+export const OPEN_PROPS = ["open", "isOpen", "visible", "show", "modelValue"] as const;
+export const CLOSE_PROPS = [
+  "onClose",
+  "onOpenChange",
+  "onDismiss",
+  "onCancel",
+  "onHide",
+  "onConfirm",
+  "onSubmit",
+] as const;
+
+/** Detect whether a component should run inside an interactive overlay harness. */
+export function detectOverlay(
+  name: string,
+  props: Record<string, unknown>,
+): { openProp: string; initialOpen: boolean } | undefined {
+  for (const key of OPEN_PROPS) {
+    if (typeof props[key] === "boolean") {
+      return { openProp: key, initialOpen: props[key] as boolean };
+    }
+  }
+  if (OVERLAY_NAME.test(name)) {
+    return { openProp: "open", initialOpen: true };
+  }
+  return undefined;
+}
+
+/** Supply safe state-updating callbacks for common overlay close/change props. */
+export function overlayCallbacks(
+  setOpen: (v: boolean) => void,
+  existing: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...existing };
+  for (const key of ["onClose", "onDismiss", "onCancel", "onHide"] as const) {
+    if (typeof out[key] !== "function") out[key] = () => setOpen(false);
+  }
+  if (typeof out.onOpenChange !== "function") {
+    out.onOpenChange = (next: unknown) => setOpen(Boolean(next));
+  }
+  return out;
+}
 
 /** Errors that mean a component needs one of the app's providers around it. */
 const NEEDS_PROVIDER =
@@ -898,16 +968,24 @@ function context(): CanvasRenderingContext2D | null {
   return canvasContext;
 }
 
+const rgbaCache = new Map<string, [number, number, number, number] | undefined>();
+const RGBA_CACHE_LIMIT = 512;
+
 /** Any CSS color (oklch, color-mix, named …) as sRGB plus alpha, via a 1×1 canvas. */
 function rgba(color: string): [number, number, number, number] | undefined {
-  const ctx = color && color !== "transparent" ? context() : null;
+  if (!color || color === "transparent") return undefined;
+  if (rgbaCache.has(color)) return rgbaCache.get(color);
+  const ctx = context();
   if (!ctx) return undefined;
   ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = "#000";
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-  return [r ?? 0, g ?? 0, b ?? 0, (a ?? 0) / 255];
+  const result: [number, number, number, number] = [r ?? 0, g ?? 0, b ?? 0, (a ?? 0) / 255];
+  if (rgbaCache.size >= RGBA_CACHE_LIMIT) rgbaCache.clear();
+  rgbaCache.set(color, result);
+  return result;
 }
 
 function luminance([r, g, b]: [number, number, number, number]): number {
@@ -918,11 +996,19 @@ function luminance([r, g, b]: [number, number, number, number]): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-function backgroundOf(el: Element | null): [number, number, number, number] {
+function backgroundOf(
+  el: Element | null,
+  bgCache?: Map<Element, [number, number, number, number]>,
+): [number, number, number, number] {
+  if (el && bgCache?.has(el)) return bgCache.get(el) as [number, number, number, number];
   // See-through backgrounds (bg-input/30) are blended over what's behind them.
   const layers: [number, number, number, number][] = [];
   let base: [number, number, number, number] | undefined;
   for (let node = el; node; node = node.parentElement) {
+    if (bgCache?.has(node)) {
+      base = bgCache.get(node);
+      break;
+    }
     const bg = rgba(getComputedStyle(node).backgroundColor);
     if (!bg || bg[3] === 0) continue;
     if (bg[3] > 0.95) {
@@ -935,23 +1021,30 @@ function backgroundOf(el: Element | null): [number, number, number, number] {
   let out = base ?? (dark ? [11, 11, 13, 1] : [255, 255, 255, 1]);
   for (const [r, g, b, a] of layers.reverse())
     out = [r * a + out[0] * (1 - a), g * a + out[1] * (1 - a), b * a + out[2] * (1 - a), 1];
+  if (el && bgCache) bgCache.set(el, out);
   return out;
 }
 
 /** Minimum text contrast: WCAG 2.2 AA, or stricter when the workspace's rule sets say so. */
 const need = { text: 4.5, large: 3 };
+let contrastVersion = 0;
 
 /** Use the workspace's thresholds; they can only be stricter than WCAG AA. */
 export function setContrast(contrast?: { text?: number; large?: number }): void {
-  if (typeof contrast?.text === "number" && contrast.text >= 4.5)
+  if (typeof contrast?.text === "number" && contrast.text >= 4.5) {
     need.text = Math.min(contrast.text, 21);
-  if (typeof contrast?.large === "number" && contrast.large >= 3)
+    contrastVersion++;
+  }
+  if (typeof contrast?.large === "number" && contrast.large >= 3) {
     need.large = Math.min(contrast.large, 21);
+    contrastVersion++;
+  }
 }
 
 /** Text below the contrast minimum: 4.5:1, or 3:1 for large text, unless rule sets raise it. */
 export function contrastProblems(root: HTMLElement): string[] {
   const out: string[] = [];
+  const bgCache = new Map<Element, [number, number, number, number]>();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const el = node.parentElement;
@@ -962,7 +1055,7 @@ export function contrastProblems(root: HTMLElement): string[] {
     if (el.closest("[disabled], [aria-disabled='true']")) continue;
     const fg = rgba(style.color);
     if (!fg) continue;
-    const bg = backgroundOf(el);
+    const bg = backgroundOf(el, bgCache);
     const l1 = luminance(fg);
     const l2 = luminance(bg);
     const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);

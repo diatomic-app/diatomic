@@ -4,6 +4,7 @@
  * only changes when components, their variants, stories or the global CSS change.
  */
 
+import { realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { normalizePath } from "vite";
 import { scanContext } from "../context.js";
@@ -73,7 +74,12 @@ export function liveProject(
       const { vite } = await server;
       const graph = vite.environments.client.moduleGraph;
       const seen = new Set(
-        files.flatMap((f) => [...(graph.getModulesByFile(normalizePath(join(project, f))) ?? [])]),
+        files.flatMap((f) => [
+          ...(graph.getModulesByFile(normalizePath(join(project, f))) ?? []),
+          ...(realProject !== project
+            ? (graph.getModulesByFile(normalizePath(join(realProject, f))) ?? [])
+            : []),
+        ]),
       );
       // A Set grows while it's walked, so this follows importers all the way up to the frames.
       for (const module of seen) for (const importer of module.importers) seen.add(importer);
@@ -94,10 +100,27 @@ export function liveProject(
     host: options.host ?? "127.0.0.1",
     index: () => self.current(),
   });
+  const realProject = (() => {
+    try {
+      return realpathSync(project);
+    } catch {
+      return project;
+    }
+  })();
   void server.then(
     (s) => {
       s.vite.watcher.on("all", (_event, file) => {
-        const rel = relative(project, file).split(sep).join("/");
+        const realFile = (() => {
+          try {
+            return realpathSync(file);
+          } catch {
+            return file;
+          }
+        })();
+        const rawRel = relative(project, file);
+        const rel = (rawRel.startsWith("..") ? relative(realProject, realFile) : rawRel)
+          .split(sep)
+          .join("/");
         if (closed || rel.startsWith("..") || !SOURCE.test(rel)) return;
         changed.add(rel);
         clearTimeout(timer);

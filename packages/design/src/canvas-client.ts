@@ -31,6 +31,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let draftDrawingSlug = "";
   let draftDrawingSize = { width: 0, height: 0 };
   let drawings = [];
+  let selections = [];
+  let frameIndex = new Map();
+  let viewSaveTimer = 0;
   let hover = null;
   let pick = null;
   let draft = null;
@@ -54,14 +57,17 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     canvas.style.backgroundPosition = view.x + "px " + view.y + "px";
     const zoom = $("#zoom-level");
     if (zoom) zoom.textContent = Math.round(view.z * 100) + "%";
-    sessionStorage.setItem("dt-view", JSON.stringify(view));
+    clearTimeout(viewSaveTimer);
+    viewSaveTimer = setTimeout(() => {
+      try { sessionStorage.setItem("dt-view", JSON.stringify(view)); } catch {}
+    }, 150);
   }
 
   // ---- Opening screen ------------------------------------------------------------------------
   // The page starts with its mark over the canvas and the frames hidden. They appear together,
   // already placed and at their real size, once every open frame has rendered. A slow or stuck
   // one holds the rest up for a moment at most, and never keeps the canvas closed.
-  const OPEN_REST_MS = 1000, OPEN_MAX_MS = 10000;
+  const OPEN_REST_MS = 1000, OPEN_MAX_MS = 2500;
   let opening = true;
   let openingTimer = 0;
   let openingBy = 0;
@@ -98,8 +104,24 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let open = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "null") || (data.recent || []).slice(0, 1));
   function saveOpen() { localStorage.setItem(OPEN_KEY, JSON.stringify(Array.from(open))); }
   function isShown(f) { return !f.classList.contains("app") || data.showAll || open.has(f.dataset.slug); }
-  function allFrames() { return $$(".frame"); }
+  function rebuildFrameIndex() {
+    frameIndex = new Map();
+    for (const f of $$(".frame")) frameIndex.set(f.dataset.slug, f);
+  }
+  function allFrames() { return frameIndex.size ? Array.from(frameIndex.values()) : $$(".frame"); }
   function frames() { return allFrames().filter(isShown); }
+  function markFrameLoading(f) {
+    if (!f || !f.classList.contains("app") || liveSized.has(f.dataset.slug)) return;
+    f.dataset.loading = "true";
+    clearTimeout(f._loadTimer);
+    f._loadTimer = setTimeout(() => { delete f.dataset.loading; }, 6000);
+  }
+  function clearFrameLoading(f) {
+    if (!f) return;
+    clearTimeout(f._loadTimer);
+    f._loadTimer = 0;
+    delete f.dataset.loading;
+  }
   function applyOpen() {
     for (const f of allFrames()) {
       const shown = isShown(f);
@@ -116,6 +138,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
           iframe.dataset.modeBound = "1";
           bindLoad(f, iframe);
         }
+        markFrameLoading(f);
         iframe.setAttribute("src", iframe.dataset.src);
       }
     }
@@ -364,7 +387,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // pointer. A live frame is asked what's there (live/picker.ts); a component designed in
   // Diatomic is drawn in this page, so its variants are found here. Outlines are drawn here, so
   // they keep their weight at any zoom.
-  function frameOf(slug) { return allFrames().find((f) => f.dataset.slug === slug); }
+  function frameOf(slug) { return frameIndex.get(slug) || $$(".frame").find((f) => f.dataset.slug === slug) || null; }
   function liveWindow(frame) {
     const iframe = frame && frame.querySelector("iframe.live-frame:not(.incoming)");
     return iframe ? iframe.contentWindow : null;
@@ -466,12 +489,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
   function setPicking(on) {
     if (on && commenting) setCommenting(false);
+    if (on && drawing) setDrawing(false);
     picking = on;
     if (!on) hover = null;
     canvas.classList.toggle("picking", on);
     const b = $("[data-action=pick]");
     if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
     drawPicks();
+    broadcastPickMode(on);
   }
   function drawPicks() {
     for (const [id, p] of [["pick-hover", hover], ["pick-box", pick]]) {
@@ -673,7 +698,13 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const last = pts[pts.length - 1];
       if (!last || Math.hypot(x - last.x, y - last.y) >= 2) {
         pts.push({ x: x, y: y });
-        renderDrawings();
+        if (drawStroke.pathEl) drawStroke.pathEl.setAttribute("d", strokePathD(pts));
+        else {
+          renderDrawings();
+          const f = frameOf(drawStroke.slug);
+          const layer = f && f.querySelector("svg.draw-layer");
+          if (layer) drawStroke.pathEl = layer.lastElementChild;
+        }
       }
       return;
     }
@@ -730,13 +761,32 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (input) { input.focus(); input.select(); }
       return;
     }
-    if (e.target.id === "find" && (e.key === "Escape" || e.key === "Enter")) {
-      // Enter jumps to the first match; either key clears the search.
-      const first = e.key === "Enter" ? $$("#side li:not([hidden]) [data-select]")[0] : null;
-      e.target.value = ""; filterFrames();
-      if (first) focusFrame(first.dataset.select);
-      e.target.blur();
-      return;
+    if (e.target.id === "find") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = $$("#side li:not([hidden]) [data-select]");
+        if (!items.length) return;
+        const curIdx = items.findIndex((b) => b.dataset.findActive === "true");
+        const nextIdx = e.key === "ArrowDown"
+          ? (curIdx < 0 ? 0 : (curIdx + 1) % items.length)
+          : (curIdx <= 0 ? items.length - 1 : curIdx - 1);
+        for (const b of $$("#side [data-find-active]")) delete b.dataset.findActive;
+        const nextBtn = items[nextIdx];
+        if (nextBtn) {
+          nextBtn.dataset.findActive = "true";
+          nextBtn.scrollIntoView({ block: "nearest" });
+        }
+        return;
+      }
+      if (e.key === "Escape" || e.key === "Enter") {
+        // Enter jumps to the active or first match; either key clears the search.
+        const active = e.key === "Enter" ? $("#side li:not([hidden]) [data-select][data-find-active=true]") : null;
+        const first = e.key === "Enter" ? (active || $$("#side li:not([hidden]) [data-select]")[0]) : null;
+        e.target.value = ""; filterFrames();
+        if (first) focusFrame(first.dataset.select);
+        e.target.blur();
+        return;
+      }
     }
     if (typing(e.target)) return;
     // The zoom keys zoom the canvas, not the page. Ctrl/Cmd+0 still resets the browser's zoom.
@@ -803,6 +853,11 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       const want = fbtn.dataset.brandFilter || "all";
       for (const b of $$("[data-brand-filter]")) b.setAttribute("aria-pressed", b === fbtn ? "true" : "false");
       for (const card of $$("#brand-page .bp-rule")) card.hidden = want !== "all" && card.dataset.source !== want;
+      return;
+    }
+    if (e.target.id === "find-clear") {
+      const input = $("#find");
+      if (input) { input.value = ""; filterFrames(); input.focus(); }
       return;
     }
     const t = e.target.closest("[data-action],button[data-dock],[data-select],[data-arrange],[data-comment]");
@@ -942,7 +997,9 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       else if (a === "voice") toggleVoice();
       else if (a === "tts") toggleTts();
       else if (a === "pick-parent") { if (pick) tellFrame(frameOf(pick.slug), { type: "diatomic:pick-parent" }); }
-      else if (a === "pick-clear") clearPick();
+      else if (a === "pick-clear") { if (t.classList.contains("pick-clear")) clearPickedElements(); else clearPick(); }
+      else if (a === "pick-focus") { if (t.dataset.slug) focusFrame(t.dataset.slug); }
+      else if (a === "pick-remove") { if (t.dataset.id) removePickedElement(t.dataset.id); }
       else if (a === "pick-ask") askAboutPick();
       else if (a === "pick-comment") commentOnPick();
       else if (a === "send-draft") sendDraft();
@@ -999,16 +1056,6 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     for (const iframe of $$("iframe.live-frame")) {
       if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "diatomic:pick-mode", enabled: on }, "*");
     }
-  }
-
-  function setPicking(on) {
-    if (on && commenting) setCommenting(false);
-    if (on && drawing) setDrawing(false);
-    picking = on;
-    canvas.classList.toggle("picking", on);
-    const b = $("[data-action=pick]");
-    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
-    broadcastPickMode(on);
   }
 
   function setDrawing(on) {
@@ -1475,29 +1522,31 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         "<p class=ask-hint>Or type what to do instead.</p>"
         : m.diff ? "<details><summary>Show the change</summary>" + diff + "</details>" : "") + "</div>";
   }
+  function chatMsgHtml(m) {
+    const idAttr = m.id ? " data-msg-id=\"" + esc(m.id) + "\"" : "";
+    if (m.role === "tool") {
+      return "<div class=\"chat-msg tool\"" + idAttr + " data-status=\"" + esc(m.status || "done") + "\"><i></i><span>" +
+        esc((m.tool || "tool") + (m.text ? " " + m.text : "")) + "</span></div>";
+    }
+    if (m.role === "ask") return askCardHtml(m);
+    if (m.role === "note") return "<div class=\"chat-msg note-line\"" + idAttr + ">" + esc(m.text) + "</div>";
+    if (m.role === "changes") {
+      const files = m.files || [];
+      const undone = m.undo === "done";
+      return "<div class=\"chat-msg changes\"" + idAttr + "><details><summary>" + (undone ? "Put back " : "Changed ") + files.length +
+        (files.length === 1 ? " file" : " files") + "</summary><ul>" + files.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></details>" +
+        (undone ? "" : "<button type=button class=ghost-btn data-action=undo-turn data-id=\"" + esc(m.id) + "\">Undo</button>") +
+        (m.text ? "<p>" + esc(m.text) + "</p>" : "") + "</div>";
+    }
+    if (m.role !== "user" && m.status !== "error") {
+      return "<div class=\"chat-msg assistant md\"" + idAttr + ">" + chatMarkdown(m.text || "") + "</div>";
+    }
+    const cls = m.role === "user" ? "user" : "assistant error";
+    return "<div class=\"chat-msg " + cls + "\"" + idAttr + ">" + esc(m.text || "") + "</div>";
+  }
   function chatFeedHtml() {
     const shown = chatMessages.slice(-40);
-    const items = shown.map((m) => {
-      if (m.role === "tool") {
-        return "<div class=\"chat-msg tool\" data-status=\"" + esc(m.status || "done") + "\"><i></i><span>" +
-          esc((m.tool || "tool") + (m.text ? " " + m.text : "")) + "</span></div>";
-      }
-      if (m.role === "ask") return askCardHtml(m);
-      if (m.role === "note") return "<div class=\"chat-msg note-line\">" + esc(m.text) + "</div>";
-      if (m.role === "changes") {
-        const files = m.files || [];
-        const undone = m.undo === "done";
-        return "<div class=\"chat-msg changes\"><details><summary>" + (undone ? "Put back " : "Changed ") + files.length +
-          (files.length === 1 ? " file" : " files") + "</summary><ul>" + files.map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></details>" +
-          (undone ? "" : "<button type=button class=ghost-btn data-action=undo-turn data-id=\"" + esc(m.id) + "\">Undo</button>") +
-          (m.text ? "<p>" + esc(m.text) + "</p>" : "") + "</div>";
-      }
-      if (m.role !== "user" && m.status !== "error") {
-        return "<div class=\"chat-msg assistant md\">" + chatMarkdown(m.text || "") + "</div>";
-      }
-      const cls = m.role === "user" ? "user" : "assistant error";
-      return "<div class=\"chat-msg " + cls + "\">" + esc(m.text || "") + "</div>";
-    });
+    const items = shown.map(chatMsgHtml);
     // A new chat starts clean, with the one before it folded above.
     const start = shown.map((m) => !!m.fresh).lastIndexOf(true);
     if (start > 0) items.unshift("<details class=earlier><summary>Earlier chat</summary><div>" + items.splice(0, start).join("") + "</div></details>");
@@ -1530,7 +1579,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function upsertChat(msg) {
     if (!msg || !msg.id) return;
     const i = chatMessages.findIndex((x) => x.id === msg.id);
-    if (i >= 0) chatMessages[i] = msg;
+    const existed = i >= 0;
+    if (existed) chatMessages[i] = msg;
     else chatMessages.push(msg);
     if (chatMessages.length > 100) chatMessages = chatMessages.slice(-100);
     if (panels.dock !== "ask" && (msg.role === "assistant" || msg.role === "changes" || msg.role === "ask")) {
@@ -1538,7 +1588,19 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       syncRail();
       if (msg.role === "ask" && msg.answer === "waiting") toast("Your agent is asking before it goes on. Open the chat to answer.", true);
     }
-    syncChatFeed();
+    const feed = $("#chat-feed");
+    const node = existed && feed && (msg.role === "assistant" || msg.role === "user" || msg.role === "tool")
+      ? Array.from(feed.querySelectorAll("[data-msg-id]")).find((el) => el.dataset.msgId === msg.id)
+      : null;
+    if (node) {
+      const keep = keepChatPlace();
+      const tpl = document.createElement("template");
+      tpl.innerHTML = chatMsgHtml(msg);
+      if (tpl.content.firstElementChild) node.replaceWith(tpl.content.firstElementChild);
+      keep();
+    } else {
+      syncChatFeed();
+    }
     speakReply(msg);
   }
   // The chat is drawn once, so a redraw of the component's panel never touches what's typed here.
@@ -1561,6 +1623,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const hasTts = typeof window !== "undefined" && "speechSynthesis" in window;
     $("#ask-panel").innerHTML = "<div class=ask-head><h2>Ask</h2><span id=ask-about></span><button type=button class=ghost-btn data-action=pick-clear id=ask-whole hidden>Whole frame</button></div>" +
       "<div class=chat-feed id=chat-feed aria-live=polite>" + chatFeedHtml() + "</div>" +
+      "<div class=pick-chips id=pick-chips" + (selections.length ? "" : " hidden") + ">" + pickChipsHtml() + "</div>" +
       "<form class=ask id=ask><textarea rows=1 aria-label=\"Ask your agent\"></textarea>" +
       "<div class=ask-row>" + askStatusHtml() + modeHtml() +
       "<span class=ask-actions>" +
@@ -1948,6 +2011,10 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const q = input ? input.value.trim().toLowerCase() : "";
     const side = $("#side");
     side.classList.toggle("searching", !!q);
+    const clearBtn = $("#find-clear");
+    if (clearBtn) clearBtn.hidden = !q;
+    for (const b of $$("#side [data-find-active]")) delete b.dataset.findActive;
+    let totalHits = 0;
     for (const g of $$("#side .group")) {
       let any = false;
       for (const li of Array.from(g.querySelectorAll("li"))) {
@@ -1955,9 +2022,12 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         const hit = !q || (b.textContent + " " + (b.title || "")).toLowerCase().indexOf(q) >= 0;
         li.hidden = !hit;
         any = any || hit;
+        if (hit) totalHits++;
       }
       g.classList.toggle("none", !any);
     }
+    const empty = $("#find-empty");
+    if (empty) empty.hidden = !q || totalHits > 0;
   }
   // On the right, a strip of icons opens one of two panels: the selected component, or the chat.
   const DOCKS = { component: "#inspector", ask: "#ask-panel" };
@@ -2059,6 +2129,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   }
 
   function init(first) {
+    rebuildFrameIndex();
     applyPanels();
     restoreGroups();
     filterFrames();
@@ -2125,6 +2196,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
       if (from) { easeBody(added.querySelector(".frame-body"), from); }
     }
     if (sizes.size) afterResize();
+    rebuildFrameIndex();
   }
   function refreshTitle(cur, nf) {
     cur.querySelector(".frame-title").innerHTML = nf.querySelector(".frame-title").innerHTML;
@@ -2320,6 +2392,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     else if (frame.dataset.kind === "page" && msg.width !== DEVICES[targetDevice].width) sendDevice(frame, iframe);
     if (msg.mode && msg.mode !== frameMode(slug)) sendMode(frame, iframe);
     liveSized.add(slug);
+    clearFrameLoading(frame);
     const resized = resizeFrame(frame, iframe, msg.width, msg.height, msg.window);
     if (resized && !msg.interactive && slug === recentFocus && Date.now() - recentFocusAt < 5000) {
       pendingRefitSlug = slug;
@@ -2539,7 +2612,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // ---- Live editing --------------------------------------------------------------------------
   // Frames the agent is changing, or whose files just changed, light up in the agent's colour.
   const editing = new Map();
-  const WRITERS = ["write", "edit", "component_save", "component_examples_save", "theme_set", "comment_reply", "project_import"];
+  const WRITERS = ["write", "edit", "component_save", "component_examples_save", "component_examples_generate", "theme_set", "comment_reply", "project_import"];
   function markEditing(slugs, label, ms) {
     const until = ms ? Date.now() + ms : Infinity;
     for (const slug of slugs || []) editing.set(slug, { label: label, until: until });
@@ -2631,7 +2704,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   function reload(forceBrand) {
     if (drag) { pending = true; return; }
     pending = false;
-    fetch(location.pathname).then((r) => r.text()).then((html) => {
+    const partialUrl = location.pathname + (location.search ? location.search + "&partial=1" : "?partial=1");
+    fetch(partialUrl, { headers: { "x-diatomic-partial": "1" } }).then((r) => r.text()).then((html) => {
       const d = new DOMParser().parseFromString(html, "text/html");
       const q = $("#find") ? $("#find").value : "";
       const groupsOpen = $$("#side .group.open").map((g) => g.dataset.group);

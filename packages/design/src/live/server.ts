@@ -194,7 +194,7 @@ function framesPlugin(
           // ?shell=1: render the page inside the app's layout (the canvas's "Show in app layout").
           const shell = /[?&]shell=1\b/.test(req.url ?? "") && c.shell ? "&shell" : "";
           const body = c.route ? ` class="dt-page-body${shell ? "" : " dt-page-alone"}"` : "";
-          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body${body}><div id="root"></div><script type="module" src="${ENTRY}${c.slug}?v=${build.version}${shell}"></script></body></html>`;
+          const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body${body}><div id="root"></div><script type="module" src="${ENTRY}${c.slug}?v=${c.version ?? build.version}${shell}"></script></body></html>`;
           // The frame's own style goes in after Vite, so it never runs the project's PostCSS.
           const out = await server.transformIndexHtml(req.url ?? "/", html);
           res.end(out.replace("</head>", `<style>${FRAME_STYLE}</style></head>`));
@@ -384,7 +384,12 @@ export async function startLiveServer(options: {
         // import is pre-bundled before the first frame loads. A library found later makes Vite
         // bundle again, and frames already open would keep the old copy of React next to a new
         // one ("Cannot read properties of null (reading 'useContext')").
-        entries: first.components.flatMap((c) => [c.file, ...(c.stories ? [c.stories] : [])]),
+        // Crawl up to 40 components (and their stories) before the first frame loads so large
+        // repos don't stall cold start on hundreds of unopened frames.
+        entries: (first.components.length > 40
+          ? first.components.slice(0, 40)
+          : first.components
+        ).flatMap((c) => [c.file, ...(c.stories ? [c.stories] : [])]),
         include: [
           ...adapters.flatMap((a) => [...a.optimize, ...(a.optimizeFor?.(info) ?? [])]),
         ].filter((p) => installed(project, p.split("/")[0] as string)),

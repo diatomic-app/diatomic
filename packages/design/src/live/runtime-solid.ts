@@ -6,8 +6,10 @@
 
 import {
   dataHint,
+  detectOverlay,
   type FrameExample,
   MAX_VALUES,
+  overlayCallbacks,
   previewFailed,
   providerHint,
   startReporting,
@@ -94,12 +96,40 @@ export function mountSolid(
   const examples: Example[] = [];
   let problem = "";
   const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
+  const renderSolidExample = (component: AnySolid, raw: Record<string, unknown>) => {
+    const overlay = detectOverlay(config.name ?? "", raw);
+    if (!overlay || typeof Solid.createSignal !== "function") {
+      return createComponent(component, raw);
+    }
+    const [isOpen, setIsOpen] = Solid.createSignal(overlay.initialOpen);
+    const callbacks = overlayCallbacks(setIsOpen, raw);
+    return () => {
+      if (isOpen()) {
+        return createComponent(component, {
+          ...callbacks,
+          get [overlay.openProp]() {
+            return isOpen();
+          },
+        });
+      }
+      const btn = el("button", "");
+      btn.setAttribute("type", "button");
+      btn.setAttribute(
+        "style",
+        "padding:6px 12px;border:1px solid rgba(128,128,128,.4);border-radius:6px;background:transparent;color:inherit;cursor:pointer",
+      );
+      btn.textContent = `Open ${config.label}`;
+      btn.addEventListener("click", () => setIsOpen(true));
+      return btn;
+    };
+  };
+
   if (config.examples?.length && exampleComponent) {
     for (const ex of config.examples)
       examples.push({
         title: ex.name,
         view: () =>
-          createComponent(exampleComponent, {
+          renderSolidExample(exampleComponent, {
             children: ex.children ?? config.label,
             ...(ex.props ?? {}),
           }),
@@ -139,7 +169,7 @@ export function mountSolid(
           if (sizeKey && size !== undefined) p[sizeKey] = size;
           examples.push({
             title: [main, size].filter((v) => v !== undefined).join(" · ") || (config.name ?? ""),
-            view: () => createComponent(component, p),
+            view: () => renderSolidExample(component, p),
           });
         }
     }

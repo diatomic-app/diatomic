@@ -187,6 +187,29 @@ describe("importing into the workspace", () => {
   });
 });
 
+describe("scanProject cache", () => {
+  it("returns identical results on repeat scans and updates when files change", async () => {
+    const root = await project({
+      "src/styles.css": ":root { --primary: #2563eb; }",
+      "src/components/Card.tsx": "export function Card() { return null; }",
+    });
+    const first = await scanProject(root);
+    const second = await scanProject(root);
+    expect(second.components).toEqual(first.components);
+    expect(second.tokens).toEqual(first.tokens);
+    expect(second.theme).toEqual(first.theme);
+
+    await new Promise((r) => setTimeout(r, 15));
+    await writeFile(
+      join(root, "src/components/Card.tsx"),
+      "export function Card() { return null; }\nexport function CardHeader() { return null; }",
+      "utf8",
+    );
+    const third = await scanProject(root);
+    expect(third.components.map((c) => c.name)).toEqual(["Card", "CardHeader"]);
+  });
+});
+
 describe("resolveTheme fontFamily", () => {
   it("refuses markup and normalizes quotes", () => {
     expect(resolveTheme({ fontFamily: '"Inter", sans-serif' }).fontFamily).toBe(

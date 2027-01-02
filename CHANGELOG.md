@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.19.2] - 2027-01-01
+
+### Added
+
+- **Spec-first mock extraction & batch generation**: `inferDataNeeds()` now extracts mock fixtures, JSX spreads, and named `it()`/`test()` cases from project test/spec files (`*.spec.*`, `*.test.*`, `__tests__/`, `__mocks__/`, `fixtures/`) and matching `diatomic/components/*.json` specs before falling back to app usages and smart defaults (defaulting overlay visibility booleans to `true`). Added `generateMocks()` / `describeMocksReport()` and the `diatomic mocks [component] [--overwrite] [--dry-run]` CLI command.
+- **`component_examples_generate` tool**: Exposed upfront in the agent/MCP toolset so connected agents can bulk-generate or correct mocks in `diatomic/examples/` for repos without Storybook.
+- **Interactive modal/overlay harnesses**: Added `detectOverlay()` and `overlayCallbacks()` in `frame-core.ts` and wrapped controlled overlay components (Modal, Dialog, Drawer, Sheet, Popover, Dropdown, Tooltip, Toast, Lightbox, Overlay) across React/Preact, Vue, Svelte, and Solid runtimes so they mount open with safe close/change callbacks and a reopen trigger button.
+
+### Changed
+
+- **Faster cold start & scanning**: Caps Vite `optimizeDeps.entries` at 40 components on initial boot, parallelizes `walk()` and `scanProject()` with bounded concurrency, caches per-file scan results by file stats (`mtimeMs`, `ctimeMs`, `ino`, `size`), and parallelizes initial preview page reads.
+- **Slim partial live reloads**: SSE reloads now request `/?partial=1` (`x-diatomic-partial: 1`), returning only dynamic DOM fragments instead of re-sending inline CSS and `CANVAS_SCRIPT`.
+- **Faster frame runtime**: Memoizes `rgba()` canvas readbacks, caches ancestor backgrounds per contrast pass, and skips redundant contrast checks until DOM, load, animation, transition, mode, or threshold changes occur.
+- **Canvas & chat UX/performance**: Adds per-frame loading shimmers and lowers `OPEN_MAX_MS` to 2.5s, indexes frames by slug in a `Map`, debounces `sessionStorage` pan/zoom writes with `will-change: transform`, updates freehand drawing `<path>` nodes incrementally, patches streaming chat messages in-place by `data-msg-id` to preserve text selection, and adds search clear, empty state, and `↑`/`↓` keyboard navigation.
+
+### Fixed
+
+- **Per-component frame script versioning**: Uses `c.version` on `<script type="module">` URLs inside live frames so unrelated index rebuilds don't bust Vite's virtual module cache.
+- **Duplicate rebuilds on `component_examples_save`**: Coalesces example rebuilds between `agentActivity` and `fs.watch` and lets `onBuild` own the single SSE `notify()` broadcast.
+- **Element selection & CSS tokens**: Removes the duplicate `setPicking()` definition, declares `selections` state and renders `#pick-chips` in the Ask panel, wires `pick-focus`/`pick-remove`/`pick-clear` handlers, and defines `--accent-soft` and `--line2` tokens.
+- **Symlinked-path file watching**: Resolves real paths in `liveProject` watcher and `dependents()` lookups so live reload and dependent frame notifications work on symlinked paths (such as macOS `/var` → `/private/var`).
+
 ## [0.19.0] - 2026-12-30
 
 ### Added

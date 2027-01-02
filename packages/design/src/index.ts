@@ -72,6 +72,13 @@ export { type BundleOptions, bundleComponent, type ComponentBundle } from "./liv
 export { frameDocument } from "./live/frame-document.js";
 export { projectViteExtras } from "./live/project-config.js";
 export {
+  describeMocksReport,
+  type GenerateMocksOptions,
+  type GenerateMocksReport,
+  generateMocks,
+  type MockResult,
+} from "./mocks.js";
+export {
   type AgentChatMessage,
   type AgentChoice,
   type AgentChoices,

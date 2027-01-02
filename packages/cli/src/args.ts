@@ -45,6 +45,10 @@ export interface CliOptions {
   allowOutsideCwd: boolean;
   /** diatomic doctor --fix: apply safe automatic fixes. */
   fix: boolean;
+  /** diatomic mocks [component] --overwrite --dry-run */
+  overwrite: boolean;
+  dryRun: boolean;
+  mockTarget?: string;
   help: boolean;
   /** --help-all: every command and option. */
   helpAll: boolean;
@@ -52,11 +56,21 @@ export interface CliOptions {
 }
 
 export type Command =
-  "chat" | "mcp" | "preview" | "import" | "setup" | "doctor" | "status" | "login" | "logout";
+  | "chat"
+  | "mcp"
+  | "preview"
+  | "import"
+  | "mocks"
+  | "setup"
+  | "doctor"
+  | "status"
+  | "login"
+  | "logout";
 const COMMANDS: readonly Command[] = [
   "mcp",
   "preview",
   "import",
+  "mocks",
   "setup",
   "doctor",
   "status",
@@ -88,6 +102,8 @@ export const HELP_ALL = `${HELP.slice(0, HELP.indexOf("\n\nAll options"))}
 More commands:
   diatomic status       Show connected agent/model, configured coding agents, and what's loaded
   diatomic import       Pull the project's design tokens into diatomic/ again
+  diatomic mocks [name] Generate mock examples from specs/usages into diatomic/examples/
+                        (--overwrite to regenerate existing, --dry-run to preview)
   diatomic logout [provider]  Forget saved API key(s)
   diatomic mcp --http   Serve the design tools over Streamable HTTP at /mcp
                         (--port <n>, default 3333 or PORT; --host <addr>, default 127.0.0.1)
@@ -144,6 +160,8 @@ export function parseArgs(
     yolo: false,
     allowOutsideCwd: false,
     fix: false,
+    overwrite: false,
+    dryRun: false,
     help: false,
     helpAll: false,
     version: false,
@@ -198,6 +216,12 @@ export function parseArgs(
         break;
       case "--fix":
         options.fix = true;
+        break;
+      case "--overwrite":
+        options.overwrite = true;
+        break;
+      case "--dry-run":
+        options.dryRun = true;
         break;
       case "--with-file-tools":
         options.withFileTools = true;
@@ -254,6 +278,9 @@ export function parseArgs(
   }
   if (options.command === "preview" && rest.length === 1 && options.prompt === undefined) {
     options.focus = rest.pop() as string;
+  }
+  if (options.command === "mocks" && rest.length === 1 && options.prompt === undefined) {
+    options.mockTarget = rest.pop() as string;
   }
   if (options.command === "setup" && rest.length === 1 && options.prompt === undefined) {
     options.agent = rest.pop() as string;

@@ -1,5 +1,19 @@
 # @diatomic-app/design
 
+## 0.19.2
+
+### Patch Changes
+
+- Add spec-first mock extraction in `inferDataNeeds()` (test/spec fixtures, spreads, named test cases, and matching `diatomic/components/*.json` specs with smart overlay/prop defaults), `generateMocks()` / `describeMocksReport()` batch mock generator, and built-in interactive overlay harnesses (`detectOverlay()` / `overlayCallbacks()`) across React/Preact, Vue, Svelte, and Solid runtimes.
+- Use per-component `c.version` on the live frame `<script type="module">` URL so unrelated index changes no longer bust Vite's virtual module cache.
+- Cap `optimizeDeps.entries` at 40 components during cold Vite start for large repositories.
+- Coalesce `examples` rebuilds in `startPreview()` without duplicate `notify()` calls, parallelize initial `GET /` / `GET /brand` reads, and add partial HTML reloads (`?partial=1` / `x-diatomic-partial: 1`) that omit CSS and `CANVAS_SCRIPT`.
+- Parallelize `walk()` and `scanProject()` with bounded concurrency and an in-memory per-file scan cache keyed on file stats (`mtimeMs`, `ctimeMs`, `ino`, `size`).
+- Memoize `rgba()` lookups, cache ancestor backgrounds per pass, and skip redundant contrast checks in `frame-core.ts` when nothing has invalidated them.
+- Fix duplicate `setPicking()` definition, missing `selections` state declaration, missing `#pick-chips` container, and undefined `--accent-soft` / `--line2` CSS tokens.
+- Resolve real paths in `liveProject` file watcher and `dependents()` lookup so file changes and dependent frame updates work reliably on symlinked paths (e.g. macOS `/var` → `/private/var`).
+- Lower `OPEN_MAX_MS` to 2.5s, add per-frame loading shimmer overlays, index frames in a `Map` for O(1) lookup, debounce `sessionStorage` view writes with `will-change: transform` during pan/glide, update active drawing `<path>` incrementally, patch streaming chat messages in-place by `data-msg-id`, and add search clear, empty state, and `↑`/`↓` keyboard navigation.
+
 ## 0.19.1
 
 ### Patch Changes

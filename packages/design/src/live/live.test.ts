@@ -175,18 +175,19 @@ describe("live rendering", () => {
       expect(page.body).toContain('class="frame app" hidden data-slug="button-app"');
       expect(page.body).toContain('sandbox="allow-scripts allow-same-origin"');
       expect(page.body).toContain('data-kind="page"');
-      const src = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\/button-app\?v=\w+"/.exec(
+      const src = /src="(http:\/\/127\.0\.0\.1:\d+)\/__diatomic\/frame\/button-app\?v=(\w+)"/.exec(
         page.body,
       );
       expect(src).not.toBeNull();
       const origin = src?.[1] as string;
+      const frameVersion = src?.[2] as string;
       expect(origin).not.toBe(new URL(preview.url).origin);
 
       const frame = await fetch("/__diatomic/frame/button-app", origin);
       expect(frame.status).toBe(200);
       expect(frame.headers["access-control-allow-origin"]).toBeUndefined();
       expect(frame.body).toContain("/@vite/client");
-      expect(frame.body).toMatch(/src="\/@diatomic\/entry\/button-app\?v=/);
+      expect(frame.body).toContain(`src="/@diatomic/entry/button-app?v=${frameVersion}"`);
       const entry = await fetch("/@diatomic/entry/button-app", origin);
       expect(entry.status).toBe(200);
       expect(entry.body).toContain("/src/components/button.stories.tsx");
@@ -723,5 +724,30 @@ describe("pages in their app layout", () => {
     expect(namedRoot.getAttribute("data-theme")).toBe("corporate");
     expect(namedRoot.classList.contains("dark")).toBe(true);
     expect(namedRoot.getAttribute("data-color-scheme")).toBe("dark");
+  });
+
+  it("detects overlays and supplies interactive close/open-change callbacks", async () => {
+    const { detectOverlay, overlayCallbacks } = await import("./frame-core.js");
+    expect(detectOverlay("ConfirmModal", {})).toEqual({ openProp: "open", initialOpen: true });
+    expect(detectOverlay("Panel", { isOpen: false })).toEqual({
+      openProp: "isOpen",
+      initialOpen: false,
+    });
+    expect(detectOverlay("Button", { label: "Save" })).toBeUndefined();
+
+    let state = true;
+    const customClose = () => {};
+    const wired = overlayCallbacks(
+      (v) => {
+        state = v;
+      },
+      { onClose: customClose, title: "Hello" },
+    );
+    expect(wired.onClose).toBe(customClose);
+    expect(wired.title).toBe("Hello");
+    (wired.onDismiss as () => void)();
+    expect(state).toBe(false);
+    (wired.onOpenChange as (v: boolean) => void)(true);
+    expect(state).toBe(true);
   });
 });

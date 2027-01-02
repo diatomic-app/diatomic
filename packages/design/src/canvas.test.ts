@@ -158,7 +158,41 @@ describe("canvas page", () => {
     expect(html).toContain("max-width:calc(100% - 16px)");
     const scriptStart = html.lastIndexOf("<script>") + "<script>".length;
     const scriptEnd = html.lastIndexOf("</script>");
-    expect(() => new Function(html.slice(scriptStart, scriptEnd))).not.toThrow();
+    const script = html.slice(scriptStart, scriptEnd);
+    expect(() => new Function(script)).not.toThrow();
+    expect(script.match(/\bfunction setPicking\(/g)).toHaveLength(1);
+    expect(script).toContain("let selections = [];");
+    expect(script).toContain("id=pick-chips");
+    expect(html).toContain('id="find-clear"');
+    expect(html).toContain('id="find-empty"');
+    expect(html).toContain("--accent-soft:var(--accent-tint)");
+    expect(html).toContain("--line2:");
+  });
+
+  it("serves a slim partial HTML payload for live reloads without CSS or client script", async () => {
+    const root = await workspace();
+    const ws = await loadWorkspace(root);
+    const full = renderGallery(ws, { live: true });
+    const partial = renderGallery(ws, { live: true, partial: true });
+    expect(partial.length).toBeLessThan(full.length / 2);
+    for (const id of ["side", "world", "brand-page", "overview", "layout-data"]) {
+      expect(partial).toContain(`id="${id}"`);
+    }
+    expect(partial).not.toContain("<style>");
+    expect(partial).not.toContain("CANVAS_SCRIPT");
+    expect(partial).not.toContain("function focusFrame(");
+
+    const server = await startPreview({ root, port: 0, project: false });
+    try {
+      const res = await fetch(new URL("/?partial=1", server.url));
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body).toContain('id="world"');
+      expect(body).not.toContain("<style>");
+      expect(body).not.toContain("function focusFrame(");
+    } finally {
+      await server.close();
+    }
   });
 });
 

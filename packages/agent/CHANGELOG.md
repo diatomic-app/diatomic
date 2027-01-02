@@ -1,5 +1,13 @@
 # @diatomic-app/agent
 
+## 0.19.2
+
+### Patch Changes
+
+- Add upfront `component_examples_generate` tool to generate or correct mocks in `diatomic/examples/` from test specs, Diatomic specs, app usages, and smart defaults.
+- Updated dependencies
+  - @diatomic-app/design@0.19.2
+
 ## 0.19.1
 
 ### Patch Changes

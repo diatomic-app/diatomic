@@ -6,11 +6,14 @@ import {
   dataSources,
   describeDataNeeds,
   inferDataNeeds,
+  localFixtures,
   propsOf,
   routeReads,
   usagesIn,
 } from "./data-needs.js";
-import { saveExamples } from "./examples.js";
+import { loadExamples, saveExamples } from "./examples.js";
+import { generateMocks } from "./mocks.js";
+import { initWorkspace, saveComponent } from "./workspace.js";
 
 async function project(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "diatomic-data-"));
@@ -113,7 +116,7 @@ describe("usagesIn", () => {
     const src = `
       <Gallery title="Vancouver" columns={4} wide photos={album.photos} onClick={() => go("/")} />
       <Gallery :title="'Tokyo'" :photos="photos" @select="pick" />`;
-    expect(usagesIn(src, "Gallery")).toEqual([
+    expect(usagesIn(src, "Gallery")).toMatchObject([
       {
         line: 2,
         props: {
@@ -226,13 +229,109 @@ describe("inferDataNeeds", () => {
     });
     const needs = await inferDataNeeds(root, "src/components/Byline.tsx");
     expect(needs.draft.props).toEqual({
-      author: { name: "Sample name", verified: false },
-      count: 3,
+      author: { name: "Alex Rivera", verified: false },
+      count: 12,
+    });
+  });
+
+  it("extracts fixtures, spreads, and test cases from sibling spec files first", async () => {
+    const root = await project({
+      "src/components/UserModal.tsx": `
+        interface Props { open: boolean; title: string; user: { name: string }; onClose: () => void }
+        export function UserModal({ open, title, user }: Props) { return null; }`,
+      "src/components/UserModal.spec.tsx": `
+        const mockUser = { name: 'Ada Lovelace', role: 'admin' };
+        const defaultProps = { title: 'Edit member', user: mockUser, onClose: vi.fn() };
+        it("renders open modal", () => {
+          render(<UserModal open {...defaultProps} />);
+        });
+        it("renders renamed title", () => {
+          render(<UserModal open title="Invite member" user={mockUser} />);
+        });`,
+      "src/pages/team.tsx": `
+        import { UserModal } from "../components/UserModal";
+        export default () => <UserModal open={isOpen} title="App title" user={currentUser} onClose={close} />;`,
+    });
+    const fixtures = localFixtures(`const base = { title: 'Hello', onClose: vi.fn(), count: 2 };`);
+    expect(fixtures.get("base")).toEqual({ title: "Hello", count: 2 });
+
+    const needs = await inferDataNeeds(root, "src/components/UserModal.tsx");
+    expect(needs.mockSource).toBe("test-spec");
+    expect(needs.isOverlay).toBe(true);
+    expect(needs.draft.props).toEqual({
+      open: true,
+      title: "Edit member",
+      user: { name: "Ada Lovelace", role: "admin" },
+    });
+    expect(needs.drafts).toHaveLength(2);
+    expect(needs.drafts.map((d) => d.name)).toEqual([
+      "renders open modal",
+      "renders renamed title",
+    ]);
+  });
+
+  it("pulls mock info from matching Diatomic workspace specs and defaults overlay open props to true", async () => {
+    const root = await project({
+      "src/components/ConfirmDialog.tsx": `
+        interface Props { open: boolean; title: string; description?: string; placeholder?: string }
+        export function ConfirmDialog(_props: Props) { return null; }`,
+    });
+    const ws = join(root, "diatomic");
+    await initWorkspace(ws);
+    await saveComponent(ws, {
+      name: "ConfirmDialog",
+      kind: "card",
+      label: "Delete project?",
+      description: "This action cannot be undone.",
+      source: { file: "src/components/ConfirmDialog.tsx", component: "ConfirmDialog" },
+    });
+    const needs = await inferDataNeeds(root, "src/components/ConfirmDialog.tsx", { workspace: ws });
+    expect(needs.mockSource).toBe("diatomic-spec");
+    expect(needs.isOverlay).toBe(true);
+    expect(needs.draft.props).toEqual({
+      open: true,
+      title: "Delete project?",
+      description: "This action cannot be undone.",
+      placeholder: "Sample placeholder",
     });
   });
 
   it("refuses paths outside the project", async () => {
     const root = await project({});
     await expect(inferDataNeeds(root, "../etc/passwd")).rejects.toThrow(/inside it/);
+  });
+});
+
+describe("generateMocks", () => {
+  it("generates mocks for overlays and data components, respects dryRun, overwrite, and stories", async () => {
+    const root = await project({
+      "node_modules/react/package.json": JSON.stringify({ name: "react" }),
+      "node_modules/react-dom/package.json": JSON.stringify({ name: "react-dom" }),
+      "src/components/DeleteModal.tsx":
+        "export function DeleteModal({ open, title }: { open: boolean; title: string }) { return null; }",
+      "src/components/StoryCard.tsx":
+        "export function StoryCard({ title }: { title: string }) { return null; }",
+      "src/components/StoryCard.stories.tsx": "export const Default = {};",
+    });
+    const ws = join(root, "diatomic");
+    await initWorkspace(ws);
+
+    const dry = await generateMocks(root, ws, { dryRun: true });
+    expect(dry.generated.map((g) => g.component)).toEqual(["DeleteModal"]);
+    expect(dry.skipped.some((s) => s.component === "StoryCard")).toBe(true);
+    expect(await loadExamples(ws)).toEqual([]);
+
+    const run1 = await generateMocks(root, ws);
+    expect(run1.generated.map((g) => g.component)).toEqual(["DeleteModal"]);
+    const saved = await loadExamples(ws);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.examples[0]?.props).toEqual({ open: true, title: "Confirm action" });
+
+    const run2 = await generateMocks(root, ws);
+    expect(run2.generated).toEqual([]);
+    expect(run2.skipped.some((s) => s.component === "DeleteModal")).toBe(true);
+
+    const run3 = await generateMocks(root, ws, { overwrite: true });
+    expect(run3.generated.map((g) => g.component)).toEqual(["DeleteModal"]);
   });
 });

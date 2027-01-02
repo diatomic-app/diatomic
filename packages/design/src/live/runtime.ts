@@ -11,9 +11,11 @@
 import { type Composition, compose } from "./compose.js";
 import {
   dataHint,
+  detectOverlay,
   FILLS_WIDTH,
   type FrameExample,
   MAX_VALUES,
+  overlayCallbacks,
   previewFailed,
   providerHint,
   type ShellModule,
@@ -143,6 +145,47 @@ function examplesFromStories(
   return out;
 }
 
+const TRIGGER_STYLE = {
+  padding: "6px 12px",
+  border: "1px solid rgba(128,128,128,.4)",
+  borderRadius: "6px",
+  background: "transparent",
+  color: "inherit",
+  cursor: "pointer",
+};
+
+function renderWithOverlay(
+  React: AnyReact,
+  component: AnyComponent,
+  name: string,
+  label: string,
+  props: Record<string, unknown>,
+  children: unknown,
+): unknown {
+  const overlay = detectOverlay(name, props);
+  if (!overlay || typeof React.useState !== "function") {
+    return React.createElement(component, props, children);
+  }
+  function OverlayHarness() {
+    const [isOpen, setIsOpen] = React.useState(overlay?.initialOpen ?? true);
+    const nextProps = {
+      ...overlayCallbacks(setIsOpen, props),
+      [overlay?.openProp ?? "open"]: isOpen,
+    };
+    const trigger = React.createElement(
+      "button",
+      { type: "button", style: TRIGGER_STYLE, onClick: () => setIsOpen(true) },
+      `Open ${label}`,
+    );
+    return React.createElement(
+      React.Fragment ?? "div",
+      null,
+      isOpen ? React.createElement(component, nextProps, children) : trigger,
+    );
+  }
+  return React.createElement(OverlayHarness, null);
+}
+
 function examplesFromProps(
   React: AnyReact,
   component: AnyComponent,
@@ -172,8 +215,22 @@ function examplesFromProps(
                 React.createElement(component, { ...parts.props, ...p }, ...parts.children),
               )
             : level
-              ? React.createElement(component, p, size && /icon/.test(size) ? "★" : label)
-              : React.createElement(component, { "aria-label": label, placeholder: label, ...p }),
+              ? renderWithOverlay(
+                  React,
+                  component,
+                  name,
+                  label,
+                  p,
+                  size && /icon/.test(size) ? "★" : label,
+                )
+              : renderWithOverlay(
+                  React,
+                  component,
+                  name,
+                  label,
+                  { "aria-label": label, placeholder: label, ...p },
+                  undefined,
+                ),
       });
     }
   }
@@ -276,8 +333,11 @@ export function mount(React: AnyReact, ReactDOM: AnyReact, config: MountConfig):
                 ...parts.children,
               ),
             )
-          : React.createElement(
+          : renderWithOverlay(
+              React,
               exampleComponent,
+              config.name ?? "",
+              config.label,
               ex.props ?? {},
               level ? (ex.children ?? config.label) : undefined,
             ),

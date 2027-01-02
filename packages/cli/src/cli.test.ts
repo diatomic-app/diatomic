@@ -71,6 +71,12 @@ describe("parseArgs", () => {
       build: true,
     });
     expect(parseArgs(["mcp", "--build"], {})).toMatchObject({ command: "mcp", build: true });
+    expect(parseArgs(["mocks", "--overwrite", "--dry-run", "Modal"], {})).toMatchObject({
+      command: "mocks",
+      overwrite: true,
+      dryRun: true,
+      mockTarget: "Modal",
+    });
     expect(parseArgs(["--help-all"], {})).toMatchObject({ help: true, helpAll: true });
   });
 

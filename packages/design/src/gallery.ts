@@ -270,6 +270,8 @@ export function renderGallery(
     agent?: AgentStatus;
     /** Which top-level page is open initially: canvas (default) or brand. */
     initialView?: "canvas" | "brand";
+    /** Return only the dynamic DOM fragments for fast live reload (omits CSS and client script). */
+    partial?: boolean;
   } = {},
 ): string {
   const initialView = options.initialView ?? "canvas";
@@ -368,7 +370,7 @@ export function renderGallery(
     .map((e) => `<span class="err" title="${escapeHtml(e)}">${escapeHtml(e)}</span>`)
     .join("");
   const status = `${count} ${count === 1 ? "frame" : "frames"}${withErrors ? ` · <button type="button" class="problems" data-next-problem title="Show the next frame with problems">${withErrors} with problems</button>` : ""}`;
-  const side = `<div class="find">${ICON_SEARCH}<input id="find" type="search" placeholder="Find a frame" aria-label="Find a frame" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd></div><nav class="groups" aria-label="Frames">${groups}</nav><div class="side-foot"><span id="status" data-spec-errors="${withErrors}" data-total="${count}">${status}</span><kbd title="Hide this panel">[</kbd></div>${fileErrors ? `<div class="file-errors">${fileErrors}</div>` : ""}`;
+  const side = `<div class="find">${ICON_SEARCH}<input id="find" type="search" placeholder="Find a frame" aria-label="Find a frame" autocomplete="off" spellcheck="false"><button type="button" id="find-clear" class="find-clear" aria-label="Clear search" hidden>×</button><kbd>⌘K</kbd></div><nav class="groups" aria-label="Frames">${groups}<p class="empty find-empty" id="find-empty" hidden>No matching frames</p></nav><div class="side-foot"><span id="status" data-spec-errors="${withErrors}" data-total="${count}">${status}</span><kbd title="Hide this panel">[</kbd></div>${fileErrors ? `<div class="file-errors">${fileErrors}</div>` : ""}`;
   const names = new Map<string, string>([
     ...ws.components.map((x) => [slugOf(x), x.spec?.name ?? x.file] as [string, string]),
     ...project.map((x) => [x.slug, x.name] as [string, string]),
@@ -459,10 +461,14 @@ export function renderGallery(
     ? `<span class="slash" aria-hidden="true">/</span><span class="proj"><span class="proj-name">${escapeHtml(options.projectName)}</span>${options.branch ? `<span class="proj-branch">${escapeHtml(options.branch)}</span>` : ""}</span>`
     : "";
 
+  if (options.partial) {
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><aside id="side">${side}</aside><div id="world">${appFrames}${frames}</div><main id="brand-page">${brandPage}</main><template id="overview">${overview}</template><script type="application/json" id="layout-data">${data}</script></body></html>`;
+  }
+
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><script>try{if(localStorage.getItem("dt-ui")==="dark")document.documentElement.dataset.ui="dark";var p=JSON.parse(localStorage.getItem("dt-panels")||"{}");document.documentElement.classList.toggle("no-side",p.side===false);document.documentElement.dataset.dock=p.dock!==undefined?p.dock:p.inspector===false?"":"component"}catch{}</script><style>
 /* Motion: small changes, frames and panels, the view. canvas-client.ts repeats the last two. */
-:root{--m-small:120ms;--m-frame:200ms;--m-view:240ms;--ease:cubic-bezier(0.2,0,0,1);--ink:#16161d;--ink2:#3f3e48;--mute:#6e6d78;--mute2:#8a8994;--faint:#a9a8b2;--line:#ececef;--field:#f5f5f7;--hover:#f1f1f4;--panel:#fff;--accent:#9b6bff;--accent-ink:#6b3fd9;--accent-tint:#f3f0ff;--warn:#ea580c;--warn-ink:#c2410c;--warn-tint:#fff1e8;--warn-bg:#fff6f0;--ok:#16a34a;--canvas:#f7f7f8;--dot:#dcdbe0;--btn:#16161d;--btn-ink:#fff;--btn-hover:#2c2c36;--shadow:0 1px 2px #14141e0d,0 12px 32px #14141e0f;--sans:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-html[data-ui=dark]{--ink:#ececef;--ink2:#c9c8cf;--mute:#a3a2ac;--mute2:#8a8994;--faint:#6e6d78;--line:#2a2a31;--field:#24242b;--hover:#2a2a32;--panel:#18181d;--accent-ink:#c3a8ff;--accent-tint:#9b6bff29;--warn-ink:#fdba74;--warn-tint:#ea580c2e;--warn-bg:#ea580c17;--canvas:#111114;--dot:#2c2c34;--btn:#ececef;--btn-ink:#16161d;--btn-hover:#fff;--shadow:0 1px 2px #0006,0 12px 32px #0008;color-scheme:dark}
+:root{--m-small:120ms;--m-frame:200ms;--m-view:240ms;--ease:cubic-bezier(0.2,0,0,1);--ink:#16161d;--ink2:#3f3e48;--mute:#6e6d78;--mute2:#8a8994;--faint:#a9a8b2;--line:#ececef;--line2:#d6d5dc;--field:#f5f5f7;--hover:#f1f1f4;--panel:#fff;--accent:#9b6bff;--accent-ink:#6b3fd9;--accent-tint:#f3f0ff;--accent-soft:var(--accent-tint);--warn:#ea580c;--warn-ink:#c2410c;--warn-tint:#fff1e8;--warn-bg:#fff6f0;--ok:#16a34a;--canvas:#f7f7f8;--dot:#dcdbe0;--btn:#16161d;--btn-ink:#fff;--btn-hover:#2c2c36;--shadow:0 1px 2px #14141e0d,0 12px 32px #14141e0f;--sans:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+html[data-ui=dark]{--ink:#ececef;--ink2:#c9c8cf;--mute:#a3a2ac;--mute2:#8a8994;--faint:#6e6d78;--line:#2a2a31;--line2:#3d3d46;--field:#24242b;--hover:#2a2a32;--panel:#18181d;--accent-ink:#c3a8ff;--accent-tint:#9b6bff29;--accent-soft:var(--accent-tint);--warn-ink:#fdba74;--warn-tint:#ea580c2e;--warn-bg:#ea580c17;--canvas:#111114;--dot:#2c2c34;--btn:#ececef;--btn-ink:#16161d;--btn-hover:#fff;--shadow:0 1px 2px #0006,0 12px 32px #0008;color-scheme:dark}
 *{box-sizing:border-box}html,body{height:100%}
 html{--dock:0px}body{margin:0;display:grid;grid-template-rows:52px minmax(0,1fr);grid-template-columns:256px minmax(0,1fr) var(--dock) 48px;font:13px/1.45 var(--sans);color:var(--ink);background:var(--panel);overflow:hidden;-webkit-font-smoothing:antialiased}
 html.no-side body{grid-template-columns:0 minmax(0,1fr) var(--dock) 48px}html[data-dock=component]{--dock:320px}html[data-dock=ask]{--dock:380px}
@@ -511,7 +517,8 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 .side{display:flex;flex-direction:column;gap:18px;padding:14px 10px 12px;border-right:1px solid var(--line);background:var(--panel);overflow:hidden;min-height:0}
 .find{display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:8px;background:var(--field);color:var(--mute2);flex:none}
 .find input{all:unset;flex:1;min-width:0;padding:8px 0;color:var(--ink)}.find input::placeholder{color:var(--mute2)}.find input::-webkit-search-cancel-button{display:none}
-.find:focus-within{box-shadow:0 0 0 2px var(--accent)}.find:focus-within kbd{display:none}.find kbd{background:none;padding:0}
+.find:focus-within{box-shadow:0 0 0 2px var(--accent)}.find:focus-within kbd{display:none}.find kbd{background:none;padding:0}.find-clear{all:unset;box-sizing:border-box;width:18px;height:18px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;color:var(--mute2);cursor:pointer;flex:none;font-size:14px;line-height:1}.find-clear:hover{background:var(--hover);color:var(--ink)}.find-clear[hidden],.find-empty[hidden]{display:none}.find-empty{padding:4px 10px}
+.frow[data-find-active=true]{background:var(--hover);outline:2px solid var(--accent);outline-offset:-2px}
 .groups{flex:1;overflow:auto;display:flex;flex-direction:column;gap:18px;margin:0 -10px;padding:0 10px;min-height:0}
 .group h2{display:flex;justify-content:space-between;margin:0;padding:0 10px 6px;font-size:12px;font-weight:500;color:var(--mute2)}.group h2 .n{font-weight:400;color:var(--faint)}
 .group ul{display:flex;flex-direction:column;gap:1px}
@@ -539,6 +546,7 @@ kbd{font:11px/14px var(--mono);color:var(--mute2);background:var(--hover);border
 .pick-chip .pick-del:hover{opacity:1}
 .pick-clear{border:0;background:transparent;color:var(--mute);font:500 11px/1 var(--sans);cursor:pointer;padding:2px 4px}
 .pick-clear:hover{color:var(--ink)}
+.canvas.panning .world,.canvas.gliding .world{will-change:transform}
 .world{position:absolute;left:0;top:0;transform-origin:0 0}
 /* The opening screen: the mark, until the first frames are placed and rendered. It waits a moment
    before showing, so a canvas that's ready at once doesn't flash it. */
@@ -588,7 +596,7 @@ table.live td{border-style:solid;border-color:transparent}table.live td.bad{bord
 .frow.editing .name::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:var(--accent);animation:dt-pulse 1s ease-in-out infinite}
 .frame.editing .frame-title{color:var(--accent-ink)}.frame.editing .frame-title::after{content:attr(data-edit-label);padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:500}
 @media (prefers-reduced-motion:reduce){.agent-pill i,.ask-status i,.rail i,.chat-typing i,.chat-msg.tool i,.frow.editing .name::after,.frame.editing .frame-body::before{animation:none!important}}
-.frame.app .frame-body{display:flow-root;padding:0;min-width:240px}.live-frame{display:block;border:0;border-radius:10px;width:1280px;height:800px;margin:0 -960px -680px 0;clip-path:inset(0 960px 680px 0 round 10px);background:transparent}
+.frame.app .frame-body{display:flow-root;padding:0;min-width:240px}.frame.app[data-loading=true] .frame-body{min-height:140px;overflow:hidden}.frame.app[data-loading=true] .frame-body::before{content:"";position:absolute;inset:0;z-index:2;border-radius:10px;pointer-events:none;background:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--ink) 6%,transparent) 50%,transparent 100%);background-size:200% 100%;animation:dt-shimmer 1.2s ease-in-out infinite}@keyframes dt-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}@media (prefers-reduced-motion:reduce){.frame.app[data-loading=true] .frame-body::before{animation:none;background:none}}.live-frame{display:block;border:0;border-radius:10px;width:1280px;height:800px;margin:0 -960px -680px 0;clip-path:inset(0 960px 680px 0 round 10px);background:transparent}
 /* A new build loads behind the one on screen, then the old one fades away over it. */
 .live-frame.incoming{position:absolute;left:0;top:0;visibility:hidden}.outgoing{position:absolute;left:0;top:0;border:0;border-radius:10px;z-index:1;pointer-events:none}
 .frame[data-kind=page] .live-frame{width:1282px;height:800px;margin:0;clip-path:none}
