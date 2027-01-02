@@ -26,6 +26,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Element selection & CSS tokens**: Removes the duplicate `setPicking()` definition, declares `selections` state and renders `#pick-chips` in the Ask panel, wires `pick-focus`/`pick-remove`/`pick-clear` handlers, and defines `--accent-soft` and `--line2` tokens.
 - **Symlinked-path file watching**: Resolves real paths in `liveProject` watcher and `dependents()` lookups so live reload and dependent frame notifications work on symlinked paths (such as macOS `/var` → `/private/var`).
 
+## [0.19.1] - 2027-01-01
+
+### Changed
+
+- **Framework runtime parity**: Unified shared runtime constants, hints, named export lookup, and `notes` reporting across React, Vue, Svelte, and Solid runtimes.
+- **Updated stubs**: Updated `next/router` stub to read route state dynamically and added `deps`-gated stubs for `next-themes`, `react-router`, and `react-router-dom`.
+
+### Fixed
+
+- **Scoped example reloads**: Rebuilds the live preview index when `diatomic/examples/*.json` changes or `component_examples_save` finishes, and switches to per-component version hashes so updating one component's mock only reloads that frame.
+- **Config & mock type resolution**: Follows local `tsconfig.json` `extends` chains in `tsconfigAliases()`, exposes `error` on `ProjectViteExtras` when `vite.config` fails to load, and resolves imported TypeScript types in `inferDataNeeds()`.
+
 ## [0.19.0] - 2026-12-30
 
 ### Added

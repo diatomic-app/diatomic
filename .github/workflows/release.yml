@@ -68,6 +68,7 @@ jobs:
       - run: npm install -g npm@latest
       - run: pnpm install --frozen-lockfile
       - run: pnpm versions
+      - run: pnpm changelogs
       - run: pnpm lint && pnpm build && pnpm typecheck && pnpm test
       - name: Refuse to publish with changesets still pending
         run: |

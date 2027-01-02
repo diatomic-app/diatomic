@@ -17,6 +17,25 @@ Set up your AI provider, log in or out, and inspect agent state right inside the
 - **Preview non-CLI setup wizard, login/logout & agent state:** When no agent is connected yet, the preview opens a centered 4-step setup wizard (**Provider → API key → Model → Connect**) with live model fetching (`POST /api/agents/models`), connection verification, and **Skip for now** (remembered for the current browser session). You can also open the wizard anytime from the agent menu to check agent status (`Ready`, `Saved key`, `Environment key`, `ant CLI`, or `Not signed in`), switch between local agents, configure Claude/OpenRouter/OpenAI/Google Gemini/Custom endpoints, or **Log out**. All credentials stay local in `~/.config/diatomic/config.json` (mode `0600`) and are never sent back to the browser.
 - **Antigravity CLI (`agy acp`) MCP permissions:** Fixed an issue where Auto mode silently rejected Diatomic MCP tool calls (`project_context`, `brand_get`, `component_data`, etc.) from Antigravity CLI because `agy acp` reports them as `kind: "execute"` with `title: "MCP Tool <name>"` instead of a `diatomic_` prefix. Known Diatomic MCP tools are now recognized in both Auto and Ask modes.
 
+## 0.19.2 · 2027-01-01
+
+Faster previews, spec-first mock generation, interactive modal and overlay harnesses, and a new `diatomic mocks` command.
+
+- **Spec-first mocks & `diatomic mocks`:** `inferDataNeeds()` now pulls fixtures, JSX spreads, and named test cases from `*.spec.*`, `*.test.*`, `__tests__/`, `__mocks__/`, `fixtures/`, and matching `diatomic/components/*.json` specs before falling back to app usages and smart defaults (with overlay visibility booleans defaulting to `true`). Run `diatomic mocks [component] [--overwrite] [--dry-run]` from the CLI, or let agents call the upfront `component_examples_generate` tool.
+- **Interactive modal & overlay harnesses:** Controlled overlays (Modal, Dialog, Drawer, Sheet, Popover, Dropdown, Tooltip, Toast, Lightbox, Overlay) now mount open with safe close/change callbacks and a reopen trigger button across React/Preact, Vue, Svelte, and Solid.
+- **Faster cold start, scanning & live reloads:** Caps Vite `optimizeDeps.entries` at 40 components on boot, parallelizes `walk()` and `scanProject()` with per-file stat caching, switches SSE reloads to slim `/?partial=1` partial updates, memoizes contrast readbacks in `frame-core.ts`, and uses per-component `c.version` URLs so unrelated rebuilds don't bust Vite's virtual module cache.
+- **Canvas & chat polish:** Adds per-frame loading shimmers (lowering `OPEN_MAX_MS` to 2.5s), indexes frames in a `Map`, debounces `sessionStorage` pan/zoom writes with `will-change: transform`, updates freehand drawing `<path>` nodes incrementally, patches streaming chat messages in-place to preserve text selection, and adds search clear, empty state, and `↑`/`↓` keyboard navigation.
+- **Fixes:** Coalesces duplicate rebuilds on `component_examples_save`, fixes element-selection wiring (`setPicking()`, `selections` state, `#pick-chips`, `--accent-soft` / `--line2` tokens), and resolves real paths in the file watcher so symlinked paths (like macOS `/var` → `/private/var`) reload reliably.
+
+## 0.19.1 · 2027-01-01
+
+Consistent loading and reloads, framework runtime parity, dynamic router/theme stubs, and imported TypeScript mock type resolution.
+
+- **Scoped example reloads:** Rebuilds the live preview index when `diatomic/examples/*.json` changes or `component_examples_save` finishes, using per-component version hashes so updating one mock only reloads that frame.
+- **Framework runtime parity:** Unifies shared runtime constants, hints, named export lookup, and `notes` reporting across React, Vue, Svelte, and Solid runtimes.
+- **Updated stubs:** `next/router` now reads route state dynamically, with new `deps`-gated stubs for `next-themes`, `react-router`, and `react-router-dom`.
+- **Config & mock type resolution:** Follows local `tsconfig.json` `extends` chains in `tsconfigAliases()`, exposes `error` on `ProjectViteExtras` when `vite.config` fails to load, and resolves imported TypeScript types in `inferDataNeeds()`.
+
 ## 0.19.0 · 2026-12-30
 
 Run your project's build script automatically before previewing, or let agents trigger builds on demand over MCP.
