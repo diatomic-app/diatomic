@@ -691,8 +691,17 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
         }
         notify();
       });
-      // Examples files are per-component, not slugs; refresh all frames.
-      if (examplesTouched.length) emit("changed", { slugs: [] });
+      // Examples files are per-component; rebuild the live index so frames pick up the new data and version.
+      if (examplesTouched.length) {
+        if (live) {
+          void live.rebuild().then(() => {
+            emit("changed", { slugs: [] });
+            notify();
+          });
+        } else {
+          emit("changed", { slugs: [] });
+        }
+      }
     }, 80);
   });
 
@@ -742,6 +751,12 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
       if (isWrite) {
         const now = Date.now();
         for (const f of files) recentAgentFiles.set(f, now);
+      }
+      if (tool === "component_examples_save" && done && live) {
+        void live.rebuild().then(() => {
+          emit("changed", { slugs: [] });
+          notify();
+        });
       }
       void slugsFor(files).then((slugs) => {
         if (isWrite && slugs.length) {

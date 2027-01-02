@@ -92,6 +92,8 @@ describe("project vite config", () => {
     expect(extras.skipped).toEqual(["vite:react-babel"]);
     expect(extras.define).toEqual({ __X__: "1" });
     const broken = await project({ "vite.config.mjs": "throw new Error('no')" });
-    expect((await projectViteExtras(broken)).plugins).toEqual([]);
+    const brokenExtras = await projectViteExtras(broken);
+    expect(brokenExtras.plugins).toEqual([]);
+    expect(brokenExtras.error).toContain("no");
   });
 });

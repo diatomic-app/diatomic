@@ -10,11 +10,19 @@
 
 import { type Composition, compose } from "./compose.js";
 import {
+  dataHint,
+  FILLS_WIDTH,
   type FrameExample,
+  MAX_VALUES,
+  previewFailed,
+  providerHint,
   type ShellModule,
   shellFallback,
   startReporting,
+  VOID_NAME,
 } from "./frame-core.js";
+
+export { dataHint, previewFailed, providerHint };
 
 // The few React shapes the runtime uses, kept loose so any React 17+ works.
 // biome-ignore lint/suspicious/noExplicitAny: React comes from the project, untyped here.
@@ -91,48 +99,12 @@ export function wrapInPreview(
   return () => React.createElement(Framed);
 }
 
-/** Errors that mean a component needs one of the app's providers around it. */
-const NEEDS_PROVIDER =
-  /provider|(must|has to) be (used )?(inside|within)|of null \(reading '|\(\.\.\.\)' as it is null|outside (of )?(a|the)?\s*<?\w*(router|provider)|No QueryClient|in the context of a <Router>|useNavigate\(\) may be used only/i;
-
-/** What to do when a component needs the app's providers. */
-export function providerHint(message: string, hasPreview: boolean): string | undefined {
-  if (!NEEDS_PROVIDER.test(message)) return undefined;
-  return hasPreview
-    ? "This component needs a provider that diatomic/preview.tsx doesn't add yet. Add it there."
-    : "This component needs one of your app's providers. Add diatomic/preview.tsx that wraps children in them (theme, router, data), or ask your agent to write it.";
-}
-
-/** Why the wrapper didn't load, said as a note on every frame. */
-export function previewFailed(reason: string): string {
-  return `The frame wrapper didn't load (${reason}), so frames render without the app's providers.`;
-}
-
 interface Example {
   title: string;
   /** How much to pass the component: its parts, then plain text, then nothing. */
   render: (level: number) => unknown;
 }
 const PARTS = 2;
-
-/** Elements with no size of their own: they take their container's width. */
-const FILLS_WIDTH = /(separator|skeleton|progress|slider|aspectratio)$/i;
-
-/** Errors from props that hold the app's data and weren't passed. */
-const NEEDS_DATA =
-  /of undefined \(reading|undefined or null to object|undefined is not (iterable|an object)|is not iterable/i;
-
-/** What to do when a component needs data. */
-export function dataHint(message: string): string | undefined {
-  return NEEDS_DATA.test(message)
-    ? "This component needs data in its props. Ask your agent to add an example for it (component_data, then component_examples_save)."
-    : undefined;
-}
-
-/** Elements that can't take children: render them bare from the start. */
-const VOID_NAME =
-  /(input|textarea|switch|checkbox|radio|slider|separator|progress|avatar|image|img|icon|spinner|skeleton)$/i;
-const MAX_VALUES = 8;
 
 function examplesFromStories(
   React: AnyReact,

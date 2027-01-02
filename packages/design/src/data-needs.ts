@@ -524,8 +524,78 @@ export function usagesIn(
 const isExpression = (v: unknown): v is { expression: string } =>
   typeof v === "object" && v !== null && "expression" in v;
 
+/** Resolve a relative or alias import path to an existing source file. */
+async function resolveSourceFile(
+  root: string,
+  fromFile: string,
+  spec: string,
+): Promise<string | undefined> {
+  let base: string | undefined;
+  if (spec.startsWith(".")) base = join(root, dirname(fromFile), spec);
+  else if (/^[@~#]\//.test(spec)) base = join(root, "src", spec.slice(2));
+  if (!base) return undefined;
+  for (const candidate of [
+    base,
+    ...[".ts", ".tsx", ".d.ts", ".js", ".mjs", ".json", "/index.ts", "/index.tsx", "/index.js"].map(
+      (e) => base + e,
+    ),
+  ]) {
+    try {
+      await readFile(candidate, "utf8");
+      return candidate;
+    } catch {
+      // Try next extension.
+    }
+  }
+  return undefined;
+}
+
+/** Find a named interface/type definition in the file or in its relative/alias imports. */
+async function resolveImportedTypes(
+  root: string,
+  rel: string,
+  text: string,
+  typeNames: Iterable<string>,
+): Promise<Map<string, PropNeed[]>> {
+  const found = new Map<string, PropNeed[]>();
+  const wanted = new Set([...typeNames].filter((n) => /^[A-Z][\w$]*$/.test(n)));
+  if (!wanted.size) return found;
+  for (const name of wanted) {
+    const local = namedType(text, name);
+    if (local) {
+      found.set(name, typeMembers(local));
+      wanted.delete(name);
+    }
+  }
+  if (!wanted.size) return found;
+  for (const ref of importsOf(text)) {
+    if (!wanted.size) break;
+    if (/^(react|vue|svelte|solid-js|preact)(\/|$)/.test(ref.from)) continue;
+    const hitNames = [...wanted].filter((n) => new RegExp(`\\b${n}\\b`).test(ref.names));
+    if (!hitNames.length) continue;
+    const file = await resolveSourceFile(root, rel, ref.from);
+    if (!file || file.endsWith(".json")) continue;
+    const content = await readFile(file, "utf8").catch(() => "");
+    if (!content) continue;
+    for (const name of hitNames) {
+      const body = namedType(content, name);
+      if (body) {
+        found.set(name, typeMembers(body));
+        wanted.delete(name);
+      }
+    }
+  }
+  return found;
+}
+
 /** A plain placeholder for a prop, from its type and name. */
-function placeholder(p: PropNeed, sample?: unknown): unknown {
+function placeholder(
+  p: PropNeed,
+  sample?: unknown,
+  knownTypes?: Map<string, PropNeed[]>,
+  depth = 0,
+): unknown {
+  if (depth > 2) return undefined;
   const t = (p.type ?? "").replace(/\s+/g, " ").trim();
   if (/^(string|"[^"]*"( \| "[^"]*")*)$/.test(t)) {
     const literal = /^"([^"]*)"/.exec(t)?.[1];
@@ -537,7 +607,32 @@ function placeholder(p: PropNeed, sample?: unknown): unknown {
   if (/^number$/.test(t)) return 3;
   if (/^boolean$/.test(t)) return false;
   if (/\[\]$|^Array</.test(t) && Array.isArray(sample)) return sample;
+  const itemType = /^([\w$]+)\[\]$/.exec(t)?.[1] ?? /^Array<([\w$]+)>$/.exec(t)?.[1];
+  if (itemType && knownTypes?.has(itemType)) {
+    const item = objectPlaceholder(knownTypes.get(itemType) ?? [], knownTypes, depth + 1);
+    return item ? [item] : undefined;
+  }
+  if (knownTypes?.has(t)) {
+    return objectPlaceholder(knownTypes.get(t) ?? [], knownTypes, depth + 1);
+  }
+  if (t.startsWith("{") && t.endsWith("}")) {
+    return objectPlaceholder(typeMembers(t.slice(1, -1)), knownTypes, depth + 1);
+  }
   return undefined;
+}
+
+function objectPlaceholder(
+  members: PropNeed[],
+  knownTypes?: Map<string, PropNeed[]>,
+  depth = 0,
+): Record<string, unknown> | undefined {
+  if (!members.length) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const m of members) {
+    const val = placeholder(m, undefined, knownTypes, depth);
+    if (val !== undefined) out[m.name] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Everything the preview needs to render a component or page with realistic data. */
@@ -557,6 +652,8 @@ export async function inferDataNeeds(
   }
   const name = componentName(text, rel, options.component);
   const props = propsOf(text, name);
+  const referencedTypes = props.flatMap((p) => (p.type ?? "").match(/[A-Z][\w$]*/g) ?? []);
+  const knownTypes = await resolveImportedTypes(projectRoot, rel, text, referencedTypes);
   const reads = routeReads(text);
   const page = pageOf(rel);
   for (const m of page?.route.matchAll(/\[(?:\.\.\.)?(\w+)\]/g) ?? []) {
@@ -627,7 +724,7 @@ export async function inferDataNeeds(
     const imported = usages
       .map((u) => u.from?.[p.name]?.sample)
       .find((v) => v !== undefined && typeof v !== "string");
-    const value = literal ?? imported ?? placeholder(p, dataSample);
+    const value = literal ?? imported ?? placeholder(p, dataSample, knownTypes);
     if (value !== undefined) draftProps[p.name] = value;
     else if (!p.optional) {
       const passed = usages.map((u) => u.props[p.name]).find(isExpression);

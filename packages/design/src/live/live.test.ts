@@ -95,6 +95,42 @@ describe("live rendering", () => {
     expect(aliases[1]).toEqual({ find: "ui", replacement: join(root, "src/ui/index.ts") });
   });
 
+  it("follows local tsconfig extends chains for path aliases", async () => {
+    const root = await project({
+      "tsconfig.base.json": `{
+  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] } }
+}`,
+      "tsconfig.json": `{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "paths": { "~/*": ["./lib/*"] } }
+}`,
+    });
+    const aliases = await tsconfigAliases(root);
+    expect(aliases).toHaveLength(1);
+    const tilde = aliases[0] as { find: RegExp; replacement: string };
+    expect("~/utils".replace(tilde.find, tilde.replacement)).toBe(join(root, "lib/utils"));
+  });
+
+  it("changes only the affected component's version when its examples change", async () => {
+    const root = await project(APP);
+    const scan = await scanProject(root);
+    const before = await indexLive(scan);
+    const after = await indexLive(scan, {
+      examples: [
+        {
+          file: "src/components/card.tsx",
+          examples: [{ name: "With title", props: { title: "Hello" } }],
+        },
+      ],
+    });
+    const cardBefore = before.components.find((c) => c.name === "Card");
+    const cardAfter = after.components.find((c) => c.name === "Card");
+    const buttonBefore = before.components.find((c) => c.name === "Button");
+    const buttonAfter = after.components.find((c) => c.name === "Button");
+    expect(cardAfter?.version).not.toBe(cardBefore?.version);
+    expect(buttonAfter?.version).toBe(buttonBefore?.version);
+  });
+
   it("says React isn't installed instead of failing", async () => {
     const { "node_modules/react/index.js": _, ...noReact } = APP;
     const files = Object.fromEntries(

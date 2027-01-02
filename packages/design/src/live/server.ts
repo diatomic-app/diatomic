@@ -219,19 +219,62 @@ function looseJson(text: string): unknown {
   return JSON.parse(clean);
 }
 
+/** Read a tsconfig/jsconfig file, following local `extends` chains (max depth 5). */
+async function loadTsconfig(
+  file: string,
+  depth = 0,
+): Promise<{ baseDir: string; baseUrl?: string; paths?: Record<string, string[]> } | undefined> {
+  if (depth > 5) return undefined;
+  let config: {
+    extends?: string | string[];
+    compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> };
+  };
+  try {
+    config = looseJson(await readFile(file, "utf8")) as typeof config;
+  } catch {
+    return undefined;
+  }
+  const dir = dirname(file);
+  let merged: { baseDir: string; baseUrl?: string; paths: Record<string, string[]> } = {
+    baseDir: dir,
+    paths: {},
+  };
+  const exts = Array.isArray(config.extends)
+    ? config.extends
+    : typeof config.extends === "string"
+      ? [config.extends]
+      : [];
+  for (const ext of exts) {
+    if (!ext.startsWith(".")) continue;
+    const base = resolve(dir, ext);
+    const parent =
+      (await loadTsconfig(base, depth + 1)) ??
+      (await loadTsconfig(`${base}.json`, depth + 1)) ??
+      (await loadTsconfig(join(base, "tsconfig.json"), depth + 1));
+    if (parent) {
+      merged = {
+        baseDir: parent.baseUrl ? resolve(parent.baseDir, parent.baseUrl) : merged.baseDir,
+        ...(parent.baseUrl ? { baseUrl: parent.baseUrl } : {}),
+        paths: { ...merged.paths, ...(parent.paths ?? {}) },
+      };
+    }
+  }
+  const options = config.compilerOptions ?? {};
+  return {
+    baseDir: options.baseUrl ? resolve(dir, options.baseUrl) : merged.baseDir,
+    ...((options.baseUrl ?? merged.baseUrl) ? { baseUrl: options.baseUrl ?? merged.baseUrl } : {}),
+    paths: options.paths ?? merged.paths,
+  };
+}
+
 /** Path aliases from tsconfig.json or jsconfig.json `paths`, such as "@/*" → "./src/*". */
 export async function tsconfigAliases(project: string): Promise<Alias[]> {
   for (const name of ["tsconfig.json", "jsconfig.json"]) {
-    let config: { compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> } };
-    try {
-      config = looseJson(await readFile(join(project, name), "utf8")) as typeof config;
-    } catch {
-      continue;
-    }
-    const options = config.compilerOptions ?? {};
-    const base = resolve(project, options.baseUrl ?? ".");
+    const config = await loadTsconfig(join(project, name));
+    if (!config) continue;
+    const base = config.baseDir;
     const aliases: Alias[] = [];
-    for (const [key, targets] of Object.entries(options.paths ?? {})) {
+    for (const [key, targets] of Object.entries(config.paths ?? {})) {
       const target = targets?.[0];
       if (typeof target !== "string") continue;
       // Type-only path overrides (e.g. "react": ["./node_modules/@types/react"]) have no runtime JS.
