@@ -1,5 +1,17 @@
 # @diatomic-app/cli
 
+## 0.20.0
+
+### Minor Changes
+
+- 86d877c: Add preview setup, login/logout, and agent state controls inside the live preview's agent menu, and fix Antigravity CLI (`agy acp`) MCP tool permission matching in Auto and Ask modes.
+
+### Patch Changes
+
+- Updated dependencies [86d877c]
+  - @diatomic-app/design@0.20.0
+  - @diatomic-app/agent@0.20.0
+
 ## 0.19.2
 
 ### Patch Changes

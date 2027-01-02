@@ -1,5 +1,12 @@
 # @diatomic-app/agent
 
+## 0.20.0
+
+### Patch Changes
+
+- Updated dependencies [86d877c]
+  - @diatomic-app/design@0.20.0
+
 ## 0.19.2
 
 ### Patch Changes
