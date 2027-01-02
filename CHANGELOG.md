@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-02
+
+### Added
+
+- **Preview non-CLI setup wizard, login/logout & agent state**: When no agent is connected yet, the live preview opens a centered 4-step setup wizard (**Provider → API key → Model → Connect**) with live model fetching (`POST /api/agents/models`), connection verification, and **Skip for now** (remembered for the current browser session). Same-origin-protected `POST /api/agents/login` and `POST /api/agents/logout` routes keep credentials local in `~/.config/diatomic/config.json` (mode `0600`) without exposing raw API keys to the browser. Local previews now always initialize the agent hub and display live agent and credential state in the side panel and agent menu.
+
+### Fixed
+
+- **Antigravity CLI (`agy acp`) MCP tool permissions**: Recognize `MCP Tool <name>` calls with `kind: "execute"` (or `"other"`) against Diatomic's known MCP tool list (unless targeting a different `ServerName`), preventing Auto mode from silently rejecting `project_context`, `brand_get`, `component_data`, and other Diatomic tools.
+
 ## [0.19.2] - 2027-01-01
 
 ### Added
