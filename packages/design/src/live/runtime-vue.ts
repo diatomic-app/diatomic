@@ -6,10 +6,15 @@
  */
 
 import {
+  dataHint,
   type FrameExample,
+  MAX_VALUES,
+  previewFailed,
+  providerHint,
   type ShellModule,
   shellFallback,
   startReporting,
+  VOID_NAME,
 } from "./frame-core.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: Vue comes from the project, untyped here.
@@ -31,16 +36,14 @@ export interface VueMountConfig {
   /** Nuxt: auto-imported components, from import.meta.glob, by file path. */
   components?: Record<string, () => Promise<unknown>>;
   nuxt?: boolean;
+  /** The project's frame wrapper, if any. */
+  preview?: { default?: unknown; __failed?: string };
 }
 
 interface Example {
   title: string;
   render: () => unknown;
 }
-
-const MAX_VALUES = 8;
-const VOID_NAME =
-  /(input|textarea|switch|checkbox|radio|slider|separator|progress|avatar|image|img|icon|spinner|skeleton)$/i;
 
 /** Nuxt's name for a component file: components/base/Button.vue → BaseButton. */
 export function nuxtName(path: string): string {
@@ -90,7 +93,11 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
       onErrorCaptured((e: Error) => {
         error.value = e as never;
         if (props.fallback) notes.push(shellFallback(e.message));
-        else errors.push(`${props.title}: ${e.message}`);
+        else {
+          errors.push(`${props.title}: ${e.message}`);
+          const hint = providerHint(e.message, Boolean(config.preview)) ?? dataHint(e.message);
+          if (hint && !notes.includes(hint)) notes.push(hint);
+        }
         return false;
       });
       return () =>
@@ -105,10 +112,11 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
   const pageProps = config.examples?.[0]?.props ?? {};
   const Shell = config.shell && !config.shell.__failed ? config.shell.default : undefined;
   if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
+  if (config.preview?.__failed) notes.push(previewFailed(config.preview.__failed));
 
   const examples: Example[] = [];
   let problem = "";
-  const exampleComponent = config.module?.default;
+  const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
   if (config.examples?.length && exampleComponent && !config.page) {
     for (const ex of config.examples)
       examples.push({
@@ -134,7 +142,7 @@ export async function mountVue(Vue: AnyVue, config: VueMountConfig): Promise<voi
       });
     }
   } else if (!config.page) {
-    const component = config.module?.default;
+    const component = config.module?.[config.name ?? ""] ?? config.module?.default;
     if (!component) problem = `${config.name} has no default export`;
     else {
       const keys = Object.keys(config.props ?? {});

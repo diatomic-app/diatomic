@@ -4,7 +4,15 @@
  * ErrorBoundary, and reports to the canvas (frame-core).
  */
 
-import { type FrameExample, startReporting } from "./frame-core.js";
+import {
+  dataHint,
+  type FrameExample,
+  MAX_VALUES,
+  previewFailed,
+  providerHint,
+  startReporting,
+  VOID_NAME,
+} from "./frame-core.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: Solid comes from the project, untyped here.
 type AnySolid = any;
@@ -18,6 +26,8 @@ export interface SolidMountConfig {
   page?: boolean;
   /** Saved example data: rendered instead of the guessed variants (or the page's props). */
   examples?: FrameExample[];
+  /** The project's frame wrapper, if any. */
+  preview?: { default?: unknown; __failed?: string };
 }
 
 interface Example {
@@ -25,10 +35,6 @@ interface Example {
   /** Makes the example's content, inside Solid's reactive root. */
   view: () => unknown;
 }
-
-const MAX_VALUES = 8;
-const VOID_NAME =
-  /(input|textarea|switch|checkbox|radio|slider|separator|progress|avatar|image|img|icon|spinner|skeleton)$/i;
 
 function el(tag: string, className: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -45,6 +51,13 @@ export function mountSolid(
   const { createComponent, ErrorBoundary } = Solid;
   const root = document.getElementById("root") as HTMLElement;
   const errors: string[] = [];
+  const notes: string[] = [];
+  if (config.preview?.__failed) notes.push(previewFailed(config.preview.__failed));
+  const recordError = (title: string, message: string) => {
+    errors.push(`${title}: ${message}`);
+    const hint = providerHint(message, Boolean(config.preview)) ?? dataHint(message);
+    if (hint && !notes.includes(hint)) notes.push(hint);
+  };
 
   const show = (target: HTMLElement, title: string, view: () => unknown) => {
     try {
@@ -52,7 +65,7 @@ export function mountSolid(
         () =>
           createComponent(ErrorBoundary, {
             fallback: (error: Error) => {
-              errors.push(`${title}: ${error.message}`);
+              recordError(title, error.message);
               return el("pre", "dt-error", String(error));
             },
             get children() {
@@ -63,7 +76,7 @@ export function mountSolid(
       );
     } catch (error) {
       target.replaceChildren(el("pre", "dt-error", String(error)));
-      errors.push(`${title}: ${(error as Error).message}`);
+      recordError(title, (error as Error).message);
     }
   };
 
@@ -74,7 +87,7 @@ export function mountSolid(
     const pageProps = config.examples?.[0]?.props ?? {};
     if (Page) show(page, config.label, () => createComponent(Page, pageProps));
     else page.append(el("pre", "dt-error", "This page has no default export"));
-    startReporting(root, errors);
+    startReporting(root, errors, notes);
     return;
   }
 
@@ -142,5 +155,5 @@ export function mountSolid(
     grid.append(figure);
     show(slot, ex.title, ex.view);
   }
-  startReporting(root, errors);
+  startReporting(root, errors, notes);
 }

@@ -171,7 +171,7 @@ function liveFrame(
   // document, and a thousand of them hold the page up for seconds.
   const body = error
     ? `<pre class="err">${escapeHtml(error)}</pre>`
-    : `<template data-live><iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${build.version}${shell ? "&shell=1" : ""}`)}"></iframe></template><ol class="findings" data-live-findings></ol>`;
+    : `<template data-live><iframe class="live-frame" sandbox="allow-scripts allow-same-origin" loading="lazy" title="${escapeHtml(c.name)}" data-src="${escapeHtml(`${frames.origin}/__diatomic/frame/${c.slug}?v=${c.version ?? build.version}${shell ? "&shell=1" : ""}`)}"></iframe></template><ol class="findings" data-live-findings></ol>`;
   // Hidden until the canvas script opens it: a project can have a thousand of these, and before
   // the script places them they would all pile up in the canvas's corner.
   const protoTag = prototype

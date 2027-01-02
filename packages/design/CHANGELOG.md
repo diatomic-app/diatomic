@@ -1,5 +1,14 @@
 # @diatomic-app/design
 
+## 0.19.1
+
+### Patch Changes
+
+- Rebuild live preview index when `diatomic/examples/*.json` changes or `component_examples_save` finishes, and switch to per-component version hashes so updating one component's mock only reloads that frame.
+- Unify shared runtime constants, hints, named export lookup, and `notes` reporting across React, Vue, Svelte, and Solid runtimes.
+- Update `next/router` stub to read route state dynamically and add `deps`-gated stubs for `next-themes`, `react-router`, and `react-router-dom`.
+- Follow local `tsconfig.json` `extends` chains in `tsconfigAliases()`, expose `error` on `ProjectViteExtras` when `vite.config` fails to load, and resolve imported TypeScript types in `inferDataNeeds()`.
+
 ## 0.19.0
 
 No changes in this release.

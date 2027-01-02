@@ -5,10 +5,15 @@
  */
 
 import {
+  dataHint,
   type FrameExample,
+  MAX_VALUES,
+  previewFailed,
+  providerHint,
   type ShellModule,
   shellFallback,
   startReporting,
+  VOID_NAME,
 } from "./frame-core.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: Svelte comes from the project, untyped here.
@@ -25,6 +30,8 @@ export interface SvelteMountConfig {
   examples?: FrameExample[];
   /** The app's root +layout.svelte to render the page in. */
   shell?: ShellModule;
+  /** The project's frame wrapper, if any. */
+  preview?: { default?: unknown; __failed?: string };
 }
 
 interface Example {
@@ -32,10 +39,6 @@ interface Example {
   component: unknown;
   props: Record<string, unknown>;
 }
-
-const MAX_VALUES = 8;
-const VOID_NAME =
-  /(input|textarea|switch|checkbox|radio|slider|separator|progress|avatar|image|img|icon|spinner|skeleton)$/i;
 
 function el(tag: string, className: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -47,6 +50,8 @@ function el(tag: string, className: string, text?: string): HTMLElement {
 export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void {
   const root = document.getElementById("root") as HTMLElement;
   const errors: string[] = [];
+  const notes: string[] = [];
+  if (config.preview?.__failed) notes.push(previewFailed(config.preview.__failed));
   const text = (value: string) =>
     Svelte.createRawSnippet(() => ({
       render: () => `<span>${value.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</span>`,
@@ -58,8 +63,11 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
     try {
       Svelte.mount(component, { target, props });
     } catch (error) {
+      const msg = (error as Error).message;
       target.replaceChildren(el("pre", "dt-error", String(error)));
-      errors.push(`${title}: ${(error as Error).message}`);
+      errors.push(`${title}: ${msg}`);
+      const hint = providerHint(msg, Boolean(config.preview)) ?? dataHint(msg);
+      if (hint && !notes.includes(hint)) notes.push(hint);
     }
   };
 
@@ -74,7 +82,6 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
       params: first?.route?.params ?? {},
       ...(first?.props ?? {}),
     };
-    const notes: string[] = [];
     const Layout = config.shell && !config.shell.__failed ? config.shell.default : undefined;
     if (config.shell?.__failed) notes.push(shellFallback(config.shell.__failed));
     if (!Page) page.append(el("pre", "dt-error", "This page has no default export"));
@@ -100,7 +107,7 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
 
   const examples: Example[] = [];
   let problem = "";
-  const exampleComponent = config.module?.default;
+  const exampleComponent = config.module?.[config.name ?? ""] ?? config.module?.default;
   if (config.examples?.length && exampleComponent) {
     for (const ex of config.examples)
       examples.push({
@@ -124,7 +131,7 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
       });
     }
   } else {
-    const component = config.module?.default;
+    const component = config.module?.[config.name ?? ""] ?? config.module?.default;
     if (!component) problem = `${config.name} has no default export`;
     else {
       const keys = Object.keys(config.props ?? {});
@@ -159,5 +166,5 @@ export function mountSvelte(Svelte: AnySvelte, config: SvelteMountConfig): void 
     grid.append(figure);
     render(slot, ex.title, ex.component, ex.props);
   }
-  startReporting(root, errors);
+  startReporting(root, errors, notes);
 }

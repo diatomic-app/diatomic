@@ -211,6 +211,26 @@ describe("inferDataNeeds", () => {
     expect(needs.missing.join("\n")).toMatch(/fetch https:\/\/api.example.com\/albums/);
   });
 
+  it("resolves imported TypeScript types into draft props", async () => {
+    const root = await project({
+      "src/types.ts": `
+        export interface Author {
+          name: string;
+          verified: boolean;
+        }`,
+      "src/components/Byline.tsx": `
+        import type { Author } from "../types";
+        export function Byline({ author, count }: { author: Author; count: number }) {
+          return null;
+        }`,
+    });
+    const needs = await inferDataNeeds(root, "src/components/Byline.tsx");
+    expect(needs.draft.props).toEqual({
+      author: { name: "Sample name", verified: false },
+      count: 3,
+    });
+  });
+
   it("refuses paths outside the project", async () => {
     const root = await project({});
     await expect(inferDataNeeds(root, "../etc/passwd")).rejects.toThrow(/inside it/);

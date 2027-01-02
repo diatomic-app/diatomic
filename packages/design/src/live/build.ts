@@ -6,7 +6,6 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import type { ProjectPage } from "../context.js";
 import type { ComponentExample, ExampleSet } from "../examples.js";
@@ -60,6 +59,8 @@ export interface LiveComponent {
   examples?: ComponentExample[];
   /** The framework that renders it. */
   framework: Framework;
+  /** Changes when this component's metadata, examples, global styles or preview wrapper change. */
+  version?: string;
   /** Why it can't be rendered, if it can't. */
   error?: string;
 }
@@ -370,13 +371,22 @@ export async function indexLive(
   const cssEntry = await findCssEntry(scan);
   const styles = await globalStyles(project, cssEntry);
   const preview = jsx === "react" ? previewFile(project) : undefined;
-  const version = hash(
-    JSON.stringify([
-      components.map((c) => [c.slug, c.file, c.stories, c.props, c.error, c.shell, c.examples]),
-      styles,
-      preview,
-    ]),
-  );
+  for (const c of components) {
+    c.version = hash(
+      JSON.stringify([
+        c.slug,
+        c.file,
+        c.stories,
+        c.props,
+        c.error,
+        c.shell,
+        c.examples,
+        styles,
+        preview,
+      ]),
+    );
+  }
+  const version = hash(JSON.stringify([components.map((c) => c.version), styles, preview]));
   return {
     components,
     colors,

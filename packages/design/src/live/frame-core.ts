@@ -812,6 +812,42 @@ export interface FrameExample {
 /** A page's app layout, as the frame got it: its module, or why it didn't load. */
 export type ShellModule = Record<string, unknown> & { __failed?: string };
 
+/** Shared defaults for auto-generated component examples across every framework runtime. */
+export const MAX_VALUES = 8;
+/** Elements that can't take children: render them bare from the start. */
+export const VOID_NAME =
+  /(input|textarea|switch|checkbox|radio|slider|separator|progress|avatar|image|img|icon|spinner|skeleton)$/i;
+/** Elements with no size of their own: they take their container's width. */
+export const FILLS_WIDTH = /(separator|skeleton|progress|slider|aspectratio)$/i;
+
+/** Errors that mean a component needs one of the app's providers around it. */
+const NEEDS_PROVIDER =
+  /provider|(must|has to) be (used )?(inside|within)|of null \(reading '|\(\.\.\.\)' as it is null|outside (of )?(a|the)?\s*<?\w*(router|provider)|No QueryClient|in the context of a <Router>|useNavigate\(\) may be used only/i;
+
+/** What to do when a component needs the app's providers. */
+export function providerHint(message: string, hasPreview: boolean): string | undefined {
+  if (!NEEDS_PROVIDER.test(message)) return undefined;
+  return hasPreview
+    ? "This component needs a provider that diatomic/preview.tsx doesn't add yet. Add it there."
+    : "This component needs one of your app's providers. Add diatomic/preview.tsx that wraps children in them (theme, router, data), or ask your agent to write it.";
+}
+
+/** Errors from props that hold the app's data and weren't passed. */
+const NEEDS_DATA =
+  /of undefined \(reading|undefined or null to object|undefined is not (iterable|an object)|is not iterable/i;
+
+/** What to do when a component needs data. */
+export function dataHint(message: string): string | undefined {
+  return NEEDS_DATA.test(message)
+    ? "This component needs data in its props. Ask your agent to add an example for it (component_data, then component_examples_save)."
+    : undefined;
+}
+
+/** Why the wrapper didn't load, said as a note on every frame. */
+export function previewFailed(reason: string): string {
+  return `The frame wrapper didn't load (${reason}), so frames render without the app's providers.`;
+}
+
 /** The note a page shows when its layout couldn't be used. */
 export function shellFallback(reason: string): string {
   return `The app layout didn't render (${reason}), so the page shows alone.`;

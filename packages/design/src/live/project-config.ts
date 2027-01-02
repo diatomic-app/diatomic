@@ -47,6 +47,8 @@ export interface ProjectViteExtras {
   define: Record<string, unknown>;
   /** Plugin names that were left out, for diatomic doctor. */
   skipped: string[];
+  /** Error message when vite.config failed to load, if any. */
+  error?: string;
 }
 
 export function keepPlugin(name: string): boolean {
@@ -94,7 +96,10 @@ export async function projectViteExtras(project: string): Promise<ProjectViteExt
       define: (config.define ?? {}) as Record<string, unknown>,
       skipped: all.filter((p) => !keepPlugin(p.name)).map((p) => p.name),
     };
-  } catch {
-    return empty;
+  } catch (error) {
+    return {
+      ...empty,
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 }
