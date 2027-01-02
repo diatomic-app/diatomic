@@ -73,6 +73,39 @@ export interface AgentStatus {
   mode?: AgentMode;
   /** The agent is waiting for the person to answer a question. */
   waiting?: boolean;
+  /** Where the built-in Diatomic provider gets credentials from, if configured. */
+  authSource?: "env" | "saved" | "ant" | "none";
+  /** True when the preview supports opening the agent menu to log in or configure an agent. */
+  canConfigure?: boolean;
+}
+
+/** One API-key provider offered in the preview's setup/login UI. */
+export interface AgentAuthProvider {
+  id: string;
+  label: string;
+  keyUrl?: string;
+  baseUrl: string;
+  defaultModel: string;
+  requiresKey: boolean;
+  configured: boolean;
+  source?: "env" | "saved" | "ant";
+}
+
+/** Current API credential state shown in the preview (never includes raw API keys). */
+export interface AgentAuthState {
+  provider?: string;
+  source: "env" | "saved" | "ant" | "none";
+  model?: string;
+  baseUrl?: string;
+  providers: AgentAuthProvider[];
+}
+
+/** Input submitted from the preview's setup/login form. */
+export interface AgentLoginInput {
+  provider: string;
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
 }
 
 /** A named choice in the preview's agent menu. */
@@ -97,6 +130,8 @@ export interface AgentChoices {
   customModel: boolean;
   /** Why the agent couldn't say what it offers, such as not being signed in. */
   error?: string;
+  /** API provider login/setup state for the built-in Diatomic agent. */
+  auth?: AgentAuthState;
 }
 
 /** A choice made in the agent menu. An empty model or effort goes back to the default. */
@@ -113,6 +148,12 @@ export interface AgentPicker {
   setMode?(mode: AgentMode): Promise<void>;
   /** Answer an "ask" message. "all" also says yes to the turn's other edits. */
   answer?(id: string, reply: "yes" | "all" | "no"): void;
+  /** Fetch available models for a provider and API key in the setup wizard. */
+  fetchModels?(input: AgentLoginInput): Promise<{ models: AgentChoice[]; error?: string }>;
+  /** Save credentials for the built-in Diatomic agent from the preview UI. */
+  login?(input: AgentLoginInput): Promise<AgentChoices>;
+  /** Remove saved credentials for one provider (or all when omitted). */
+  logout?(provider?: string): Promise<AgentChoices>;
 }
 
 export interface AgentChatMessage {
@@ -538,6 +579,43 @@ export async function startPreview(options: PreviewOptions): Promise<PreviewServ
             throw new BadRequest("The answer is yes, all or no");
           options.agents.answer(id, answer);
           return send(res, 200, "application/json", JSON.stringify({ ok: true }));
+        }
+        if (url.pathname === "/api/agents/models" && options.agents?.fetchModels) {
+          if (!sameOrigin(req, host)) return send(res, 403, "text/plain", "Forbidden");
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (typeof b.provider !== "string" || !b.provider.trim())
+            throw new BadRequest("Choose a provider");
+          const found = await options.agents.fetchModels({
+            provider: b.provider.trim(),
+            ...(typeof b.apiKey === "string" && b.apiKey.trim() ? { apiKey: b.apiKey.trim() } : {}),
+            ...(typeof b.baseUrl === "string" && b.baseUrl.trim()
+              ? { baseUrl: b.baseUrl.trim() }
+              : {}),
+          });
+          return send(res, 200, "application/json", JSON.stringify(found));
+        }
+        if (url.pathname === "/api/agents/login" && options.agents?.login) {
+          if (!sameOrigin(req, host)) return send(res, 403, "text/plain", "Forbidden");
+          const b = (body ?? {}) as Record<string, unknown>;
+          if (typeof b.provider !== "string" || !b.provider.trim())
+            throw new BadRequest("Choose a provider");
+          const next = await options.agents.login({
+            provider: b.provider.trim(),
+            ...(typeof b.apiKey === "string" && b.apiKey.trim() ? { apiKey: b.apiKey.trim() } : {}),
+            ...(typeof b.baseUrl === "string" && b.baseUrl.trim()
+              ? { baseUrl: b.baseUrl.trim() }
+              : {}),
+            ...(typeof b.model === "string" && b.model.trim() ? { model: b.model.trim() } : {}),
+          });
+          return send(res, 200, "application/json", JSON.stringify(next));
+        }
+        if (url.pathname === "/api/agents/logout" && options.agents?.logout) {
+          if (!sameOrigin(req, host)) return send(res, 403, "text/plain", "Forbidden");
+          const b = (body ?? {}) as Record<string, unknown>;
+          const provider =
+            typeof b.provider === "string" && b.provider.trim() ? b.provider.trim() : undefined;
+          const next = await options.agents.logout(provider);
+          return send(res, 200, "application/json", JSON.stringify(next));
         }
         if (url.pathname === "/api/prompt/stop" && options.onStop) {
           options.onStop();

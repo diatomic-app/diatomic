@@ -79,9 +79,12 @@ export {
   type MockResult,
 } from "./mocks.js";
 export {
+  type AgentAuthProvider,
+  type AgentAuthState,
   type AgentChatMessage,
   type AgentChoice,
   type AgentChoices,
+  type AgentLoginInput,
   type AgentMode,
   type AgentPicker,
   type AgentPrompt,

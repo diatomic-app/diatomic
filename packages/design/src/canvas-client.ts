@@ -832,8 +832,35 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         modelFind = "";
         chooseAgent(Object.assign({ model: d.model }, agentMenu.effort && !levels.some((l) => l.id === agentMenu.effort) ? { effort: "" } : {}));
       } else if (d.effort !== undefined) chooseAgent({ effort: d.effort });
+      else if (d.authAction === "toggle") { authOpen = !authOpen; authError = ""; renderAgents(); }
+      else if (d.authAction === "logout") submitAgentLogout();
+      else if (d.authAction === "setup") { closeAgents(); openSetup(); }
       return;
     }
+    const setupBtn = e.target.closest("#setup-screen button");
+    if (setupBtn) {
+      const d = setupBtn.dataset;
+      if (d.setupAction === "close" || d.setupAction === "skip") { closeSetup(true); return; }
+      if (d.setupAction === "done") { closeSetup(false); return; }
+      if (d.setupAction === "logout") { submitAgentLogout(); return; }
+      if (d.setupAction === "back") { setupBack(); return; }
+      if (d.setupAction === "next-key") { setupStep = "key"; authError = ""; renderSetup(); return; }
+      if (d.setupAction === "fetch-models") { setupFetchModels(); return; }
+      if (d.setupAction === "test-connect") { setupTestAndConnect(); return; }
+      if (d.setupProvider !== undefined) {
+        authProvider = d.setupProvider;
+        setupKey = "";
+        setupBaseUrl = "";
+        setupModel = "";
+        setupModels = [];
+        authError = "";
+        renderSetup();
+        return;
+      }
+      if (d.setupModel !== undefined) { setupModel = d.setupModel; renderSetup(); return; }
+      if (d.setupAgent !== undefined) { chooseAgent({ agent: d.setupAgent }).then(() => closeSetup(false)); return; }
+    }
+    if (e.target.id === "setup-screen") { closeSetup(true); return; }
     if (!e.target.closest("#agents,[data-action=agents]")) closeAgents();
     const item = e.target.closest("[data-menu-item],[data-menu-href]");
     if (item) {
@@ -1443,6 +1470,14 @@ export const CANVAS_SCRIPT = String.raw`(() => {
         actionTitle: "Send to your agent (↵ or ⌘↵)",
       };
     }
+    if (!agentState.connected && agentState.canConfigure) {
+      return {
+        text: "Set up agent",
+        title: "Choose an agent or sign in with an API key",
+        actionLabel: "Copy prompt",
+        actionTitle: "No agent connected yet — submit to copy prompt",
+      };
+    }
     return {
       text: "Agent offline · copies prompt",
       title: "No live agent connected — submit to copy a prompt with this frame",
@@ -1455,7 +1490,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (!form) return;
     const m = askStatusMeta();
     const st = form.querySelector(".ask-status");
-    if (st && !!agentState.agent !== (st.tagName === "BUTTON")) st.outerHTML = askStatusHtml();
+    const clickable = !!(agentState.agent || agentState.canConfigure);
+    if (st && clickable !== (st.tagName === "BUTTON")) st.outerHTML = askStatusHtml();
     else if (st) {
       st.dataset.connected = agentState.connected ? "true" : "false";
       st.dataset.busy = agentState.connected && agentState.busy ? "true" : "false";
@@ -1606,7 +1642,8 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // The chat is drawn once, so a redraw of the component's panel never touches what's typed here.
   function askStatusHtml() {
     const m = askStatusMeta();
-    return (agentState.agent ? "<button type=button class=ask-status data-action=agents aria-haspopup=dialog" : "<span class=ask-status") + " data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span>" + (agentState.agent ? CHEVRON + "</button>" : "</span>");
+    const clickable = !!(agentState.agent || agentState.canConfigure);
+    return (clickable ? "<button type=button class=ask-status data-action=agents aria-haspopup=dialog" : "<span class=ask-status") + " data-connected=\"" + (agentState.connected ? "true" : "false") + "\" data-busy=\"" + (agentState.connected && agentState.busy ? "true" : "false") + "\" title=\"" + esc(m.title) + "\"><i></i><span>" + esc(m.text) + "</span>" + (clickable ? CHEVRON + "</button>" : "</span>");
   }
   // Whether the agent makes changes itself, or asks before each one.
   function modeHtml() {
@@ -1649,6 +1686,7 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   let modelFind = "";
   let agentAsk = 0;
   function openAgents() {
+    if (!agentState.connected && agentState.canConfigure) return openSetup();
     const pop = $("#agents");
     if (!pop.hidden) return closeAgents();
     modelFind = "";
@@ -1670,13 +1708,220 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const b = $("[data-action=agents]");
     if (inside && b) b.focus();
   }
+  let setupStep = "choose"; // "choose" | "key" | "model" | "test"
+  let setupKey = "";
+  let setupBaseUrl = "";
+  let setupModel = "";
+  let setupModelQuery = "";
+  let setupModels = [];
+  let setupModelsError = "";
+  let setupModelsLoading = false;
+  let setupTestState = "idle"; // "idle" | "testing" | "ok" | "error"
+  let setupTestMsg = "";
+  function openSetup() {
+    const el = $("#setup-screen");
+    if (!el) return;
+    closeAgents();
+    setupStep = "choose";
+    setupTestState = "idle";
+    setupTestMsg = "";
+    setupModelsError = "";
+    authError = "";
+    el.hidden = false;
+    if (!agentMenu) {
+      el.innerHTML = "<div class=setup-card><div class=setup-head><div><span class=setup-brand><span class=logo aria-hidden=true><i></i><i></i></span>Diatomic</span><h2 id=setup-title>Connect an agent</h2><p>Checking available agents and credentials…</p></div><button type=button class=setup-close data-setup-action=close aria-label=Close>✕</button></div></div>";
+    } else {
+      renderSetup();
+    }
+    loadAgents("");
+  }
+  function closeSetup(remember) {
+    const el = $("#setup-screen");
+    if (!el || el.hidden) return;
+    el.hidden = true;
+    if (remember) {
+      try { sessionStorage.setItem("dt-skip-setup", "1"); } catch {}
+    }
+  }
+  function setupBack() {
+    authError = "";
+    if (setupStep === "test") setupStep = "model";
+    else if (setupStep === "model") setupStep = "key";
+    else setupStep = "choose";
+    renderSetup();
+  }
+  function activeSetupProvider() {
+    const auth = agentMenu && agentMenu.auth;
+    const providers = (auth && auth.providers) || [];
+    const pid = authProvider || (auth && auth.provider) || (providers[0] && providers[0].id) || "";
+    return providers.find((x) => x.id === pid) || providers[0];
+  }
+  function setupFetchModels() {
+    const p = activeSetupProvider();
+    if (!p || setupModelsLoading) return;
+    const keyInput = $("#setup-key");
+    const baseInput = $("#setup-base-url");
+    if (keyInput) setupKey = keyInput.value.trim();
+    if (baseInput) setupBaseUrl = baseInput.value.trim();
+    const auth = agentMenu && agentMenu.auth;
+    const baseUrl = setupBaseUrl || (auth && p.id === auth.provider && auth.baseUrl ? auth.baseUrl : p.baseUrl);
+    if (p.id === "custom" && !/^https?:\/\//i.test(baseUrl)) {
+      authError = "Base URL must start with http:// or https://";
+      renderSetup();
+      return;
+    }
+    if (p.requiresKey && !setupKey && !p.configured) {
+      authError = "Enter your " + p.label + " API key to continue.";
+      renderSetup();
+      return;
+    }
+    authError = "";
+    setupModelsError = "";
+    setupModels = [];
+    setupModelsLoading = true;
+    setupModel = setupModel || (auth && p.id === auth.provider && auth.model ? auth.model : p.defaultModel);
+    setupModelQuery = "";
+    setupStep = "model";
+    renderSetup();
+    fetch("/api/agents/models", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ provider: p.id, apiKey: setupKey, baseUrl: setupBaseUrl }),
+    }).then((r) => r.ok ? r.json() : r.text().then((m) => { throw new Error(m); }))
+      .then((res) => {
+        setupModelsLoading = false;
+        setupModels = Array.isArray(res.models) ? res.models : [];
+        setupModelsError = res.error || "";
+        renderSetup();
+      }).catch((e) => {
+        setupModelsLoading = false;
+        setupModelsError = e.message || "Could not fetch models.";
+        renderSetup();
+      });
+  }
+  function setupTestAndConnect() {
+    const p = activeSetupProvider();
+    if (!p || authBusy) return;
+    const modelInput = $("#setup-model");
+    if (modelInput) setupModel = modelInput.value.trim() || setupModel || p.defaultModel;
+    authBusy = true;
+    authError = "";
+    setupStep = "test";
+    setupTestState = "testing";
+    setupTestMsg = "Verifying credentials and connecting to " + p.label + "…";
+    renderSetup();
+    fetch("/api/agents/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: p.id,
+        apiKey: setupKey,
+        baseUrl: setupBaseUrl,
+        model: setupModel || p.defaultModel,
+      }),
+    }).then((r) => r.ok ? r.json() : r.text().then((m) => { throw new Error(m); }))
+      .then((next) => {
+        authBusy = false;
+        authOpen = false;
+        authProvider = next.auth && next.auth.provider ? next.auth.provider : p.id;
+        setupKey = "";
+        agentMenu = next;
+        setupTestState = "ok";
+        setupTestMsg = p.label + " (" + (setupModel || p.defaultModel) + ") is saved and connected.";
+        renderAgents();
+        renderSetup();
+      }).catch((e) => {
+        authBusy = false;
+        setupTestState = "error";
+        setupTestMsg = e.message || "Couldn't save credentials.";
+        renderSetup();
+      });
+  }
+  function renderSetup() {
+    const el = $("#setup-screen"), m = agentMenu;
+    if (!el || el.hidden || !m) return;
+    const auth = m.auth;
+    const providers = (auth && auth.providers) || [];
+    const p = activeSetupProvider();
+    const hasSaved = providers.some((x) => x.source === "saved");
+    const stepOrder = ["choose", "key", "model", "test"];
+    const stepLabels = ["Provider", "API key", "Model", "Connect"];
+    const curIdx = stepOrder.indexOf(setupStep);
+    const stepper = "<ol class=setup-steps aria-label=\"Setup steps\">" + stepLabels.map((lbl, i) => {
+      const st = i < curIdx || (setupStep === "test" && setupTestState === "ok" && i === 3) ? "done" : i === curIdx ? "active" : "todo";
+      return "<li class=setup-step data-state=" + st + "><b>" + (st === "done" ? "✓" : i + 1) + "</b><span>" + lbl + "</span></li>";
+    }).join("") + "</ol>";
+    let body = "";
+    if (setupStep === "choose") {
+      const agentsHtml = m.agents.length
+        ? m.agents.map((a) =>
+            "<div class=setup-agent-row data-state=ok><strong><i></i><span>" + esc(a.name) + "</span></strong>" +
+            "<span class=setup-agent-meta>" + esc(a.id === "diatomic" && auth ? sourceLabel(auth.source) : (a.version ? "v" + a.version + " · Ready" : "Ready")) +
+            (a.id !== m.active ? " <button type=button class=btn data-setup-agent=\"" + esc(a.id) + "\">Use</button>" : " · Active") + "</span></div>").join("")
+        : "<div class=setup-agent-row data-state=none><strong><i></i><span>No agent connected yet</span></strong><span class=setup-agent-meta>Choose a provider below</span></div>";
+      const cards = providers.map((x) =>
+        "<button type=button data-setup-provider=\"" + esc(x.id) + "\" aria-pressed=\"" + (p && x.id === p.id ? "true" : "false") + "\"><span>" + esc(x.label) + "</span><small>" + esc(x.configured ? sourceLabel(x.source) : x.requiresKey ? "API key" : "URL / optional key") + "</small></button>").join("");
+      body =
+        "<section class=setup-section><h3>Agent status</h3><div class=setup-agents>" + agentsHtml + "</div></section>" +
+        (providers.length ? "<section class=setup-section><h3>Choose an API provider</h3><div class=setup-providers role=group aria-label=Provider>" + cards + "</div></section>" : "") +
+        "<div class=setup-foot><div class=setup-foot-actions>" +
+          (p ? "<button type=button class=\"btn primary\" data-setup-action=next-key>Next: Enter key →</button>" : "") +
+          (hasSaved ? "<button type=button class=btn data-setup-action=logout" + (authBusy ? " disabled" : "") + ">Log out</button>" : "") +
+        "</div><button type=button class=ghost-btn data-setup-action=skip>Skip for now</button></div>";
+    } else if (setupStep === "key" && p) {
+      const baseVal = setupBaseUrl || (auth && p.id === auth.provider && auth.baseUrl ? auth.baseUrl : p.baseUrl);
+      body =
+        "<form class=setup-form id=setup-key-form>" +
+        (p.id === "custom" ? "<label>Base URL<input id=setup-base-url name=baseUrl type=url autocomplete=off placeholder=\"" + esc(p.baseUrl) + "\" value=\"" + esc(baseVal) + "\"></label>" : "") +
+        "<label>" + (p.requiresKey ? p.label + " API key" : "API key (optional)") +
+        "<input id=setup-key name=apiKey type=password autocomplete=off spellcheck=false placeholder=\"" + (p.configured ? "Saved — enter a new key to replace, or leave blank" : "Paste your " + esc(p.label) + " API key") + "\" value=\"" + esc(setupKey) + "\"></label>" +
+        (p.keyUrl ? "<p class=setup-hint>Get a key at <a href=\"" + esc(p.keyUrl) + "\" target=_blank rel=noreferrer>" + esc(p.keyUrl.replace(/^https?:\/\//, "")) + "</a>. Stored locally in ~/.config/diatomic/config.json (mode 0600).</p>" : "<p class=setup-hint>Stored locally in ~/.config/diatomic/config.json (mode 0600). Keys are never sent back to the browser.</p>") +
+        (authError ? "<p class=agent-error role=alert>" + esc(authError) + "</p>" : "") +
+        "<div class=setup-foot><div class=setup-foot-actions><button type=button class=btn data-setup-action=back>← Back</button><button type=submit class=\"btn primary\">Next: Pick model →</button></div><button type=button class=ghost-btn data-setup-action=skip>Skip for now</button></div></form>";
+    } else if (setupStep === "model" && p) {
+      const q = setupModelQuery.trim().toLowerCase();
+      const hits = setupModels.filter((x) => !q || (x.name + " " + x.id).toLowerCase().indexOf(q) >= 0);
+      const listHtml = setupModelsLoading
+        ? "<div class=setup-check role=status>Fetching available models from " + esc(p.label) + "…</div>"
+        : setupModels.length
+          ? "<input id=setup-model-query type=search autocomplete=off spellcheck=false placeholder=\"Filter models…\" value=\"" + esc(setupModelQuery) + "\">" +
+            "<div class=setup-models role=group aria-label=\"Available models\">" +
+            (hits.slice(0, 120).map((x) => "<button type=button class=setup-model-opt data-setup-model=\"" + esc(x.id) + "\" aria-pressed=\"" + (x.id === setupModel ? "true" : "false") + "\"><span>" + esc(x.name) + "</span>" + (x.id === setupModel ? PASS_ICON : "") + "</button>").join("") || "<p class=empty>No matching models.</p>") +
+            "</div>"
+          : (setupModelsError ? "<p class=setup-hint>Couldn't fetch models (" + esc(setupModelsError) + "). Enter a model ID manually below.</p>" : "");
+      body =
+        "<form class=setup-form id=setup-model-form>" + listHtml +
+        "<label>Model ID<input id=setup-model name=model type=text autocomplete=off spellcheck=false placeholder=\"" + esc(p.defaultModel) + "\" value=\"" + esc(setupModel || p.defaultModel) + "\"></label>" +
+        "<div class=setup-foot><div class=setup-foot-actions><button type=button class=btn data-setup-action=back>← Back</button><button type=submit class=\"btn primary\"" + (setupModelsLoading ? " disabled" : "") + ">Test & connect →</button></div><button type=button class=ghost-btn data-setup-action=skip>Skip for now</button></div></form>";
+    } else if (setupStep === "test") {
+      const statusBox = setupTestState === "ok"
+        ? "<div class=setup-ok role=status><strong>Connected</strong>" + esc(setupTestMsg) + "</div>"
+        : setupTestState === "error"
+          ? "<p class=agent-error role=alert>" + esc(setupTestMsg) + "</p>"
+          : "<div class=setup-check role=status>" + esc(setupTestMsg) + "</div>";
+      body =
+        statusBox +
+        "<div class=setup-foot><div class=setup-foot-actions>" +
+          (setupTestState === "error" ? "<button type=button class=btn data-setup-action=back>← Back</button><button type=button class=\"btn primary\" data-setup-action=test-connect>Try again</button>" : "") +
+          (setupTestState === "ok" ? "<button type=button class=\"btn primary\" data-setup-action=done>Start designing</button>" : "") +
+        "</div><button type=button class=ghost-btn data-setup-action=skip>" + (setupTestState === "ok" ? "Close" : "Skip for now") + "</button></div>";
+    }
+    el.innerHTML =
+      "<div class=setup-card>" +
+        "<div class=setup-head><div><span class=setup-brand><span class=logo aria-hidden=true><i></i><i></i></span>Diatomic</span>" +
+        "<h2 id=setup-title>Connect an agent</h2><p>Set up an AI provider right here in the preview — no terminal needed.</p></div>" +
+        "<button type=button class=setup-close data-setup-action=close aria-label=Close>✕</button></div>" +
+        stepper + body +
+      "</div>";
+  }
   function showAgents(res) {
     const mine = ++agentAsk;
     return res.then((r) => r.ok ? r.json() : r.text().then((m) => { throw new Error(m); })).then((next) => {
       if (mine !== agentAsk) return;
       agentMenu = next;
       renderAgents();
-    }).catch((e) => { if (mine === agentAsk) { toast("Couldn't change the agent: " + e.message, false); if (agentMenu) renderAgents(); } });
+      renderSetup();
+    }).catch((e) => { if (mine === agentAsk) { toast("Couldn't change the agent: " + e.message, false); if (agentMenu) { renderAgents(); renderSetup(); } } });
   }
   function loadAgents(id) { return showAgents(fetch("/api/agents" + (id ? "?agent=" + encodeURIComponent(id) : ""))); }
   function chooseAgent(change) {
@@ -1700,6 +1945,119 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (q && m.customModel && !m.models.some((x) => x.id.toLowerCase() === q)) rows.push(row(modelFind.trim(), "Use “" + modelFind.trim() + "”", false));
     return rows.join("") || "<p class=empty>No model matches.</p>";
   }
+  let authOpen = false;
+  let authProvider = "";
+  let authError = "";
+  let authBusy = false;
+  function sourceLabel(source) {
+    if (source === "saved") return "Saved key";
+    if (source === "env") return "Environment key";
+    if (source === "ant") return "ant CLI";
+    return "Not signed in";
+  }
+  function agentStateHtml(m) {
+    const active = m.agents.find((a) => a.id === m.shown);
+    const hasAgents = m.agents.length > 0;
+    const isOk = !!(active && !m.error && !m.loading);
+    const isWarn = !!m.error || !hasAgents;
+    const title = active ? active.name : "No agent connected";
+    let detail = "";
+    if (m.loading) detail = "Checking…";
+    else if (m.error) detail = "Needs attention";
+    else if (active && active.id === "diatomic" && m.auth) detail = sourceLabel(m.auth.source);
+    else if (active) detail = active.version ? "Ready · v" + active.version : "Ready";
+    else detail = "Set up below";
+    return "<div class=agent-state data-ok=\"" + (isOk ? "true" : "false") + "\" data-warn=\"" + (isWarn ? "true" : "false") + "\"><strong><i></i><span>" + esc(title) + "</span></strong><span>" + esc(detail) + "</span></div>";
+  }
+  function agentAuthHtml(m) {
+    const auth = m.auth;
+    if (!auth || !auth.providers || !auth.providers.length) return "";
+    const hasSaved = auth.providers.some((p) => p.source === "saved");
+    const open = authOpen || m.agents.length === 0;
+    const pid = authProvider || auth.provider || auth.providers[0].id;
+    const p = auth.providers.find((x) => x.id === pid) || auth.providers[0];
+    const current = auth.source !== "none" ? (auth.providers.find((x) => x.id === auth.provider)?.label || auth.provider) + " · " + sourceLabel(auth.source) : "Not signed in";
+    let body = "";
+    if (open) {
+      const opts = auth.providers.map((x) => "<option value=\"" + esc(x.id) + "\"" + (x.id === p.id ? " selected" : "") + ">" + esc(x.label) + (x.configured ? " (" + sourceLabel(x.source) + ")" : "") + "</option>").join("");
+      const baseVal = p.id === auth.provider && auth.baseUrl ? auth.baseUrl : p.baseUrl;
+      const modelVal = p.id === auth.provider && auth.model ? auth.model : p.defaultModel;
+      body = "<form class=agent-auth-form id=agent-auth-form>" +
+        "<label>Provider<select id=auth-provider name=provider>" + opts + "</select></label>" +
+        (p.id === "custom" ? "<label>Base URL<input id=auth-base-url name=baseUrl type=url autocomplete=off placeholder=\"" + esc(p.baseUrl) + "\" value=\"" + esc(baseVal) + "\"></label>" : "") +
+        "<label>" + (p.requiresKey ? "API key" : "API key (optional)") + "<input id=auth-key name=apiKey type=password autocomplete=off spellcheck=false placeholder=\"" + (p.configured ? "Saved — enter a new key to replace" : "Paste your " + esc(p.label) + " key") + "\"></label>" +
+        "<label>Model<input id=auth-model name=model type=text autocomplete=off spellcheck=false placeholder=\"" + esc(p.defaultModel) + "\" value=\"" + esc(modelVal) + "\"></label>" +
+        (p.keyUrl ? "<p class=agent-auth-hint>Get a key at <a href=\"" + esc(p.keyUrl) + "\" target=_blank rel=noreferrer>" + esc(p.keyUrl.replace(/^https?:\/\//, "")) + "</a></p>" : "") +
+        (authError ? "<p class=agent-error role=alert>" + esc(authError) + "</p>" : "") +
+        "<div class=agent-auth-actions>" +
+          "<button type=submit class=agent-save" + (authBusy ? " disabled" : "") + ">" + (authBusy ? "Saving…" : p.configured ? "Update & connect" : "Log in & connect") + "</button>" +
+          (hasSaved ? "<button type=button class=\"agent-link danger\" data-auth-action=logout" + (authBusy ? " disabled" : "") + ">Log out</button>" : "") +
+        "</div></form>";
+    }
+    return "<div class=agent-auth><div class=agent-auth-head><span><strong>Diatomic API</strong> · " + esc(current) + "</span>" +
+      "<span class=agent-auth-actions>" +
+        (!open && hasSaved ? "<button type=button class=\"agent-link danger\" data-auth-action=logout>Log out</button>" : "") +
+        "<button type=button class=agent-link data-auth-action=setup>Setup screen</button>" +
+        (m.agents.length > 0 ? "<button type=button class=agent-link data-auth-action=toggle>" + (open ? "Hide" : auth.source === "none" ? "Log in" : "Configure") + "</button>" : "") +
+      "</span></div>" + body + "</div>";
+  }
+  function submitAgentLogin(form) {
+    if (authBusy) return;
+    authBusy = true;
+    authError = "";
+    const provider = form.provider.value;
+    const apiKey = form.apiKey ? form.apiKey.value.trim() : "";
+    const baseUrl = form.baseUrl ? form.baseUrl.value.trim() : "";
+    const model = form.model ? form.model.value.trim() : "";
+    renderAgents();
+    renderSetup();
+    fetch("/api/agents/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ provider, apiKey, baseUrl, model }),
+    }).then((r) => r.ok ? r.json() : r.text().then((m) => { throw new Error(m); }))
+      .then((next) => {
+        authBusy = false;
+        authOpen = false;
+        authError = "";
+        authProvider = next.auth && next.auth.provider ? next.auth.provider : "";
+        agentMenu = next;
+        renderAgents();
+        closeSetup(false);
+        toast("Connected to Diatomic API.", true);
+      }).catch((e) => {
+        authBusy = false;
+        authError = e.message || "Couldn't save credentials.";
+        renderAgents();
+        renderSetup();
+      });
+  }
+  function submitAgentLogout() {
+    if (authBusy) return;
+    authBusy = true;
+    authError = "";
+    renderAgents();
+    renderSetup();
+    fetch("/api/agents/logout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }).then((r) => r.ok ? r.json() : r.text().then((m) => { throw new Error(m); }))
+      .then((next) => {
+        authBusy = false;
+        authOpen = next.agents.length === 0;
+        authError = "";
+        agentMenu = next;
+        renderAgents();
+        renderSetup();
+        toast("Logged out of saved API keys.", true);
+      }).catch((e) => {
+        authBusy = false;
+        authError = e.message || "Couldn't log out.";
+        renderAgents();
+        renderSetup();
+      });
+  }
   function renderAgents() {
     const pop = $("#agents"), m = agentMenu;
     if (pop.hidden) return;
@@ -1709,14 +2067,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     const picked = m.models.find((x) => x.id === m.model);
     const levels = (picked && picked.efforts && picked.efforts.length ? picked : m).efforts;
     pop.innerHTML =
-      "<div class=agent-tabs role=group aria-label=Agent>" + m.agents.map((a) =>
-        "<button type=button data-agent=\"" + esc(a.id) + "\" aria-pressed=" + (a.id === m.shown ? "true" : "false") + (a.version ? " title=\"" + esc(a.name + " " + a.version) + "\"" : "") + ">" + esc(a.name) + "</button>").join("") + "</div>" +
+      agentStateHtml(m) +
+      (m.agents.length ? "<div class=agent-tabs role=group aria-label=Agent>" + m.agents.map((a) =>
+        "<button type=button data-agent=\"" + esc(a.id) + "\" aria-pressed=" + (a.id === m.shown ? "true" : "false") + (a.version ? " title=\"" + esc(a.name + " " + a.version) + "\"" : "") + ">" + esc(a.name) + "</button>").join("") + "</div>" : "") +
       (m.loading ? "<p class=empty role=status>Asking what it offers…</p>" : "") +
       (m.error ? "<p class=agent-error role=status>" + esc(m.error) + " Check that it works in your terminal, then choose it again.</p>" : "") +
       (m.models.length ? "<input id=model-find type=search autocomplete=off spellcheck=false aria-label=\"Find a model\" placeholder=\"" + (m.customModel ? "Find a model, or type its id" : "Find a model") + "\" value=\"" + esc(modelFind) + "\"><div class=opts role=group aria-label=Model>" + modelRows() + "</div>" : "") +
       (levels.length ? "<h4>Effort</h4><div class=efforts role=group aria-label=Effort>" + [{ id: "", name: "Default" }].concat(levels).map((l) =>
-        "<button type=button data-effort=\"" + esc(l.id) + "\" aria-pressed=" + (l.id === (m.effort || "") ? "true" : "false") + ">" + esc(l.name) + "</button>").join("") + "</div>" : "");
-    const next = (at && at.id === "model-find" && $("#model-find")) || (key && pop.querySelector(key)) || pop.querySelector("[data-agent][aria-pressed=true]");
+        "<button type=button data-effort=\"" + esc(l.id) + "\" aria-pressed=" + (l.id === (m.effort || "") ? "true" : "false") + ">" + esc(l.name) + "</button>").join("") + "</div>" : "") +
+      agentAuthHtml(m);
+    const next = (at && at.id === "model-find" && $("#model-find")) || (at && at.id && $("#" + at.id)) || (key && pop.querySelector(key)) || pop.querySelector("[data-agent][aria-pressed=true]");
     if (next) { next.focus(); if (next.id === "model-find") next.setSelectionRange(next.value.length, next.value.length); }
     const on = pop.querySelector(".opt[aria-pressed=true]");
     if (on && !modelFind) on.parentElement.scrollTop = on.offsetTop - 60;
@@ -1915,6 +2275,30 @@ export const CANVAS_SCRIPT = String.raw`(() => {
     if (e.target.closest && e.target.closest("#ask")) { askDraft = e.target.value; promptHistIdx = -1; }
     if (e.target.id === "find") filterFrames();
     if (e.target.id === "model-find") { modelFind = e.target.value; const list = $("#agents .opts"); list.innerHTML = modelRows(); list.scrollTop = 0; }
+    if (e.target.id === "setup-model-query") {
+      setupModelQuery = e.target.value;
+      const list = $("#setup-screen .setup-models");
+      if (list) {
+        const q = setupModelQuery.trim().toLowerCase();
+        const hits = setupModels.filter((x) => !q || (x.name + " " + x.id).toLowerCase().indexOf(q) >= 0);
+        list.innerHTML = hits.slice(0, 120).map((x) => "<button type=button class=setup-model-opt data-setup-model=\"" + esc(x.id) + "\" aria-pressed=\"" + (x.id === setupModel ? "true" : "false") + "\"><span>" + esc(x.name) + "</span>" + (x.id === setupModel ? PASS_ICON : "") + "</button>").join("") || "<p class=empty>No matching models.</p>";
+      }
+    }
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "auth-provider") { authProvider = e.target.value; authError = ""; renderAgents(); }
+  });
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "agent-auth-form") {
+      e.preventDefault();
+      submitAgentLogin(e.target);
+    } else if (e.target && e.target.id === "setup-key-form") {
+      e.preventDefault();
+      setupFetchModels();
+    } else if (e.target && e.target.id === "setup-model-form") {
+      e.preventDefault();
+      setupTestAndConnect();
+    }
   });
   document.addEventListener("keydown", (e) => {
     const askForm = e.target.closest && e.target.closest("#ask");
@@ -2789,10 +3173,16 @@ export const CANVAS_SCRIPT = String.raw`(() => {
   // Escape closes what's open on top, and does nothing else then.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if (!$("#setup-screen").hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeSetup(true); return; }
     if (!$("#menu").hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(); return; }
     if (!$("#agents").hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeAgents(); }
   }, true);
   window.addEventListener("resize", closeAgents);
+  if (!agentState.connected && agentState.canConfigure) {
+    let skipped = false;
+    try { skipped = sessionStorage.getItem("dt-skip-setup") === "1"; } catch {}
+    if (!skipped) setTimeout(() => { if (!agentState.connected && agentState.canConfigure) openSetup(); }, 120);
+  }
 
   window.addEventListener("resize", apply);
   if (document.body.dataset.live === "true") {

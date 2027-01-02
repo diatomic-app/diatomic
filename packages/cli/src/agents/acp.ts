@@ -32,18 +32,44 @@ function pathsOf(call: Json): string[] {
 const READS = new Set(["read", "search", "think"]);
 
 const DIATOMIC_TOOL = /^(?:mcp__)?diatomic(?:__|_|[-/.: ])/;
+const MCP_TOOL_TITLE = /^MCP Tool (\S+)$/;
+
+/**
+ * The Diatomic MCP tool name for a call, if it is one. Most agents send `kind: "other"` with the
+ * server prefix (`diatomic_<tool>`), while Antigravity CLI sends `kind: "execute"` with
+ * `title: "MCP Tool <tool>"` (no server prefix), so those are checked against `knownTools`.
+ */
+function diatomicToolName(call: Json, knownTools?: readonly string[]): string | undefined {
+  const kind = String(call.kind ?? "other");
+  const title = String(call.title ?? "");
+  if (kind === "other" && DIATOMIC_TOOL.test(title)) {
+    return title.replace(DIATOMIC_TOOL, "");
+  }
+  if ((kind === "execute" || kind === "other") && knownTools?.length) {
+    const match = MCP_TOOL_TITLE.exec(title);
+    if (!match?.[1]) return undefined;
+    const rawInput = call.rawInput as Json | undefined;
+    const server = rawInput?.ServerName ?? rawInput?.serverName;
+    if (typeof server === "string" && server !== "diatomic") return undefined;
+    const name = match[1];
+    return knownTools.includes(name) ? name : undefined;
+  }
+  return undefined;
+}
 
 /**
  * Whether to allow a call the agent asks about in auto mode. Reading, and changing files in the project, go
  * ahead. Commands, deletes and anything outside the project don't.
  */
-export function allows(call: Json, cwd: string, yolo: boolean): boolean {
+export function allows(
+  call: Json,
+  cwd: string,
+  yolo: boolean,
+  knownTools?: readonly string[],
+): boolean {
   if (yolo) return true;
+  if (diatomicToolName(call, knownTools)) return true;
   const kind = String(call.kind ?? "other");
-  const title = String(call.title ?? "");
-  // An MCP tool's name starts with its server's. A command's title is the command, so it doesn't
-  // count there.
-  if (kind === "other" && DIATOMIC_TOOL.test(title)) return true;
   const paths = pathsOf(call);
   const inside = paths.every((p) => inProject(cwd, p));
   if (READS.has(kind)) return inside;
@@ -63,10 +89,10 @@ export function questionFor(call: Json, ctx: SessionContext): Question | boolean
   const paths = pathsOf(call);
   if (!ctx.yolo && !paths.every((p) => inProject(ctx.cwd, p))) return false;
   if (READS.has(kind)) return true;
-  if (kind === "other" && DIATOMIC_TOOL.test(title)) {
+  const diatomicName = diatomicToolName(call, ctx.tools);
+  if (diatomicName) {
     // Some agents add to the name, such as the server's title.
-    const name = title.replace(DIATOMIC_TOOL, "");
-    const tool = ctx.writeTools.find((w) => name.startsWith(w)) ?? name;
+    const tool = ctx.writeTools.find((w) => diatomicName.startsWith(w)) ?? diatomicName;
     return designQuestion(tool, call.rawInput as Json | undefined, ctx.writeTools);
   }
   if (CHANGES.has(kind)) {
@@ -94,7 +120,7 @@ async function permission(
   const options = (params.options ?? []) as Json[];
   const pick = (kinds: string[]) =>
     kinds.map((k) => options.find((o) => o.kind === k)).find((o) => o !== undefined);
-  let yes = mode === "auto" && allows(call, ctx.cwd, ctx.yolo);
+  let yes = mode === "auto" && allows(call, ctx.cwd, ctx.yolo, ctx.tools);
   if (mode === "ask") {
     const question = questionFor(call, ctx);
     yes = typeof question === "boolean" ? question : ((await ask?.(question)) ?? false);

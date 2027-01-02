@@ -10,6 +10,13 @@
   words.
 -->
 
+## 0.20.0 · 2027-01-02
+
+Set up your AI provider, log in or out, and inspect agent state right inside the live preview — plus a fix for Antigravity CLI MCP tool permissions.
+
+- **Preview non-CLI setup wizard, login/logout & agent state:** When no agent is connected yet, the preview opens a centered 4-step setup wizard (**Provider → API key → Model → Connect**) with live model fetching (`POST /api/agents/models`), connection verification, and **Skip for now** (remembered for the current browser session). You can also open the wizard anytime from the agent menu to check agent status (`Ready`, `Saved key`, `Environment key`, `ant CLI`, or `Not signed in`), switch between local agents, configure Claude/OpenRouter/OpenAI/Google Gemini/Custom endpoints, or **Log out**. All credentials stay local in `~/.config/diatomic/config.json` (mode `0600`) and are never sent back to the browser.
+- **Antigravity CLI (`agy acp`) MCP permissions:** Fixed an issue where Auto mode silently rejected Diatomic MCP tool calls (`project_context`, `brand_get`, `component_data`, etc.) from Antigravity CLI because `agy acp` reports them as `kind: "execute"` with `title: "MCP Tool <name>"` instead of a `diatomic_` prefix. Known Diatomic MCP tools are now recognized in both Auto and Ask modes.
+
 ## 0.19.0 · 2026-12-30
 
 Run your project's build script automatically before previewing, or let agents trigger builds on demand over MCP.

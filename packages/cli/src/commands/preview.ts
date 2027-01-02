@@ -5,13 +5,30 @@ function focusOf(cwd: string, root: string, focus: string): string {
   return /[\\/.]/.test(focus) ? relative(dirname(root), resolve(cwd, focus)) : focus;
 }
 
-import { createDesignTools } from "@diatomic-app/agent";
-import { type ImportResult, importProject, setupWorkspace } from "@diatomic-app/design";
+import { createDesignTools, PROVIDER_IDS, PROVIDER_PRESETS } from "@diatomic-app/agent";
+import {
+  type AgentAuthState,
+  type AgentLoginInput,
+  type ImportResult,
+  importProject,
+  setupWorkspace,
+} from "@diatomic-app/design";
 import { builtinSession } from "../agents/builtin.js";
-import { createAgentHub, type HubAgent, hubAgents } from "../agents/hub.js";
+import { createAgentHub, type HubAgent, type HubAuth, hubAgents } from "../agents/hub.js";
 import { installedAgents } from "../agents/registry.js";
 import type { CliOptions } from "../args.js";
-import { loadConfig, resolveAuth, saveConfig } from "../config.js";
+import { createShowTools } from "../component-show.js";
+import {
+  clearApiKey,
+  configPath,
+  loadConfig,
+  looksLikeApiKey,
+  normalizeProviderId,
+  type ResolvedAuth,
+  resolveAuth,
+  saveConfig,
+} from "../config.js";
+import { fetchModels } from "../login.js";
 import { createPreviewManager, type PreviewManager } from "../preview.js";
 import { runProjectBuild } from "../project-build.js";
 import { dim } from "../render.js";
@@ -48,42 +65,146 @@ export async function preview(options: CliOptions, cwd: string, root: string): P
   const config = await loadConfig();
   const auth = resolveAuth(config, options);
   let server: PreviewManager | undefined;
+  const designTools = createDesignTools({ workspace: root, projectRoot: cwd });
+  const showTools = createShowTools({ project: cwd, workspace: root, canvas: true });
   const ctx = {
     cwd,
     mcp: mcpCommand(cwd),
     yolo: options.yolo,
     // Answering a comment changes nothing in the design.
-    writeTools: createDesignTools({ workspace: root, projectRoot: cwd })
+    writeTools: designTools
       .filter((t) => !t.annotations.readOnlyHint && t.name !== "comment_reply")
       .map((t) => t.name),
+    tools: [...designTools, ...showTools].map((t) => t.name),
   };
+  const makeBuiltin = (resolved: ResolvedAuth): HubAgent => ({
+    id: "diatomic",
+    label: "Diatomic",
+    open: () =>
+      builtinSession(resolved, {
+        ...ctx,
+        root,
+        previewUrl: () => server?.url(),
+        onFocus: (target) => server?.focus(target),
+      }),
+  });
   const agents: HubAgent[] = hubAgents(await installedAgents(), ctx);
-  if (auth.source !== "none")
-    agents.push({
-      id: "diatomic",
-      label: "Diatomic",
-      open: () =>
-        builtinSession(auth, {
-          ...ctx,
-          root,
-          previewUrl: () => server?.url(),
-          onFocus: (target) => server?.focus(target),
-        }),
-    });
-  // Whoever opens the page can prompt the agent, so it isn't offered to other computers.
+  if (auth.source !== "none") agents.push(makeBuiltin(auth));
+  const hubAuth: HubAuth = {
+    initialSource: auth.source,
+    async state(): Promise<AgentAuthState> {
+      const current = await loadConfig();
+      const resolved = resolveAuth(current, options);
+      const providers = PROVIDER_IDS.map((id) => {
+        const preset = PROVIDER_PRESETS[id];
+        const info = resolveAuth(current, { provider: id });
+        return {
+          id,
+          label: preset.label,
+          ...(preset.keyUrl ? { keyUrl: preset.keyUrl } : {}),
+          baseUrl: preset.baseUrl,
+          defaultModel: preset.defaultModel,
+          requiresKey: id !== "custom",
+          configured: info.source !== "none",
+          ...(info.source !== "none" ? { source: info.source } : {}),
+        };
+      });
+      return {
+        provider: resolved.provider,
+        source: resolved.source,
+        model: resolved.model,
+        baseUrl: resolved.baseUrl,
+        providers,
+      };
+    },
+    async fetchModels(input: AgentLoginInput) {
+      const provider = normalizeProviderId(input.provider);
+      if (!provider) return { models: [], error: `Unknown provider "${input.provider}".` };
+      const preset = PROVIDER_PRESETS[provider];
+      const current = await loadConfig();
+      const existing = resolveAuth(current, { provider });
+      const apiKey = input.apiKey?.trim() || existing.apiKey;
+      const baseUrl = (input.baseUrl?.trim() || existing.baseUrl || preset.baseUrl).replace(
+        /\/+$/,
+        "",
+      );
+      if (provider === "custom" && !/^https?:\/\//i.test(baseUrl)) {
+        return { models: [], error: "Base URL must start with http:// or https://" };
+      }
+      if (provider !== "custom" && !apiKey) {
+        return { models: [], error: `Enter your ${preset.label} API key first.` };
+      }
+      const res = await fetchModels(provider, baseUrl, apiKey);
+      return {
+        models: res.models.map((m) => ({ id: m.id, name: m.name ? `${m.name} (${m.id})` : m.id })),
+        ...(res.error ? { error: res.error } : {}),
+      };
+    },
+    async login(input: AgentLoginInput): Promise<HubAgent | undefined> {
+      const provider = normalizeProviderId(input.provider);
+      if (!provider) throw new Error(`Unknown provider "${input.provider}".`);
+      const preset = PROVIDER_PRESETS[provider];
+      const current = await loadConfig();
+      const existing = resolveAuth(current, { provider });
+      const key = input.apiKey?.trim();
+      const baseUrl = (input.baseUrl?.trim() || existing.baseUrl || preset.baseUrl).replace(
+        /\/+$/,
+        "",
+      );
+      if (provider === "custom") {
+        if (!/^https?:\/\//i.test(baseUrl)) {
+          throw new Error("Base URL must start with http:// or https://");
+        }
+        if (key && !looksLikeApiKey(key, provider)) {
+          throw new Error("API key cannot contain spaces or control characters.");
+        }
+      } else if (key) {
+        if (!looksLikeApiKey(key, provider)) {
+          throw new Error("API keys must be at least 12 characters with no spaces.");
+        }
+      } else if (existing.source === "none") {
+        throw new Error(`Enter your ${preset.label} API key.`);
+      }
+      const model =
+        input.model?.trim() ||
+        (current.provider === provider && current.model ? current.model : preset.defaultModel);
+      const apiKeys = { ...current.apiKeys };
+      if (key) apiKeys[provider] = key;
+      const nextConfig = {
+        ...current,
+        provider,
+        model,
+        ...(provider === "custom" ? { baseUrl } : {}),
+        ...(Object.keys(apiKeys).length > 0 ? { apiKeys } : {}),
+        ...(provider === "anthropic" && key ? { anthropicApiKey: key } : {}),
+      };
+      await saveConfig(nextConfig);
+      const resolved = resolveAuth(nextConfig, { ...options, provider, model });
+      return makeBuiltin(resolved);
+    },
+    async logout(provider?: string): Promise<HubAgent | undefined> {
+      const normalized = provider ? normalizeProviderId(provider) : undefined;
+      if (provider && !normalized) throw new Error(`Unknown provider "${provider}".`);
+      await clearApiKey(configPath(), normalized);
+      const current = await loadConfig();
+      const resolved = resolveAuth(current, options);
+      return resolved.source !== "none" ? makeBuiltin(resolved) : undefined;
+    },
+  };
+  // Whoever opens the page can prompt the agent or save keys, so it isn't offered to other computers.
   const local = ["127.0.0.1", "localhost", "::1"].includes(options.host);
-  const hub =
-    agents.length && local
-      ? createAgentHub({
-          cwd,
-          agents,
-          ...(config.previewChat ? { saved: config.previewChat } : {}),
-          save: async (previewChat) => saveConfig({ ...(await loadConfig()), previewChat }),
-          status: (status) => server?.setAgentStatus(status),
-          chat: (message) => server?.pushChat(message),
-          activity: (activity) => server?.activity(activity),
-        })
-      : undefined;
+  const hub = local
+    ? createAgentHub({
+        cwd,
+        agents,
+        auth: hubAuth,
+        ...(config.previewChat ? { saved: config.previewChat } : {}),
+        save: async (previewChat) => saveConfig({ ...(await loadConfig()), previewChat }),
+        status: (status) => server?.setAgentStatus(status),
+        chat: (message) => server?.pushChat(message),
+        activity: (activity) => server?.activity(activity),
+      })
+    : undefined;
   server = createPreviewManager({
     root,
     port: options.previewPort,
@@ -114,10 +235,18 @@ export async function preview(options: CliOptions, cwd: string, root: string): P
   }
   await server.ensure();
   if (!server.url()) return 1;
-  if (hub)
-    process.stdout.write(
-      `Chat: ${hub.status().label} answers in the preview's side panel${agents.length > 1 ? `, where you can switch to ${agentList(agents, hub.status().agent)}` : ""}.\n`,
-    );
+  if (hub) {
+    const activeLabel = hub.status().label;
+    if (activeLabel) {
+      process.stdout.write(
+        `Chat: ${activeLabel} answers in the preview's side panel${agents.length > 1 ? `, where you can switch to ${agentList(agents, hub.status().agent)}` : ""}.\n`,
+      );
+    } else {
+      process.stdout.write(
+        "Chat: no agent connected yet. Click the agent button in the preview side panel or run `diatomic login`.\n",
+      );
+    }
+  }
   process.stdout.write(dim("Updates live as you or the agent edit diatomic/. Ctrl+C to stop.\n"));
   await new Promise<void>((done) => {
     process.once("SIGINT", done);

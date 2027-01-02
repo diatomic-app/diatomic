@@ -152,10 +152,35 @@ describe("what an agent may do without asking", () => {
     expect(allows(call, "/p", false)).toBe(allowed);
     expect(allows(call, "/p", true)).toBe(true);
   });
+
+  it("allows Antigravity-style MCP Tool calls only for known Diatomic tools", () => {
+    const tools = ["project_context", "brand_get", "component_data"];
+    expect(allows({ kind: "execute", title: "MCP Tool project_context" }, "/p", false, tools)).toBe(
+      true,
+    );
+    expect(allows({ kind: "execute", title: "MCP Tool mail_send" }, "/p", false, tools)).toBe(
+      false,
+    );
+    expect(
+      allows(
+        { kind: "execute", title: "MCP Tool project_context", rawInput: { ServerName: "other" } },
+        "/p",
+        false,
+        tools,
+      ),
+    ).toBe(false);
+    expect(allows({ kind: "execute", title: "MCP Tool project_context" }, "/p", false)).toBe(false);
+  });
 });
 
 describe("what ask mode asks about", () => {
-  const ctx = { cwd: "/p", mcp: [], yolo: false, writeTools: ["theme_set"] };
+  const ctx = {
+    cwd: "/p",
+    mcp: [],
+    yolo: false,
+    writeTools: ["theme_set"],
+    tools: ["theme_set", "component_list", "project_context"],
+  };
   it("shows the lines that change", () => {
     expect(lineDiff("a\nb\nc\n", "a\nB\nc\n")).toBe("-b\n+B");
     expect(lineDiff("", "x\ny\n")).toBe("+x\n+y");
@@ -177,6 +202,14 @@ describe("what ask mode asks about", () => {
       kind: "edit",
     });
     expect(questionFor({ kind: "other", title: "diatomic_component_list" }, ctx)).toBe(true);
+    expect(questionFor({ kind: "execute", title: "MCP Tool project_context" }, ctx)).toBe(true);
+    expect(questionFor({ kind: "execute", title: "MCP Tool theme_set" }, ctx)).toMatchObject({
+      kind: "edit",
+    });
+    expect(questionFor({ kind: "execute", title: "MCP Tool mail_send" }, ctx)).toEqual({
+      kind: "command",
+      detail: "MCP Tool mail_send",
+    });
     expect(questionFor({ kind: "other", title: "mail_send" }, ctx)).toMatchObject({ kind: "tool" });
   });
   it("asks about a design tool only when it changes something", () => {
@@ -632,6 +665,66 @@ describe("the hub", () => {
     await idle();
     expect(ran).toBe(false);
     expect(log().at(-1)).toMatchObject({ status: "error" });
+    await hub.close();
+  });
+
+  it("supports logging in and out dynamically when starting with no agents", async () => {
+    let source: "none" | "saved" = "none";
+    const builtin: HubAgent = {
+      id: "diatomic",
+      label: "Diatomic",
+      open: () => ({
+        options: async () => ({
+          models: [{ id: "gpt-test", name: "gpt-test" }],
+          efforts: [],
+          customModel: true,
+        }),
+        run: async () => {},
+        close: () => {},
+      }),
+    };
+    const hub = createAgentHub({
+      cwd: dir,
+      agents: [],
+      auth: {
+        initialSource: "none",
+        state: async () => ({
+          source,
+          ...(source === "saved" ? { provider: "openai", model: "gpt-test" } : {}),
+          providers: [],
+        }),
+        login: async () => {
+          source = "saved";
+          return builtin;
+        },
+        logout: async () => {
+          source = "none";
+          return undefined;
+        },
+      },
+      status: () => {},
+      chat: () => {},
+      activity: () => {},
+    });
+    expect(hub.status()).toMatchObject({
+      connected: false,
+      canConfigure: true,
+      authSource: "none",
+    });
+    const loggedIn = await hub.login({ provider: "openai", apiKey: "test-key" });
+    expect(loggedIn).toMatchObject({
+      active: "diatomic",
+      shown: "diatomic",
+      auth: { source: "saved", provider: "openai" },
+    });
+    expect(hub.status()).toMatchObject({
+      connected: true,
+      agent: "diatomic",
+      authSource: "saved",
+    });
+    const loggedOut = await hub.logout();
+    expect(loggedOut).toMatchObject({ agents: [], auth: { source: "none" } });
+    expect(hub.status()).toMatchObject({ connected: false, authSource: "none" });
     await hub.close();
   });
 });

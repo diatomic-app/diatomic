@@ -471,6 +471,25 @@ describe("preview API", () => {
           calls.push(selection);
           return { ...offer, active: selection.agent };
         },
+        async fetchModels(input) {
+          calls.push({ fetchModels: input });
+          return { models: [{ id: "gpt-test", name: "GPT Test (gpt-test)" }] };
+        },
+        async login(input) {
+          calls.push({ login: input });
+          return {
+            ...offer,
+            active: "diatomic",
+            auth: { provider: input.provider, source: "saved", providers: [] },
+          };
+        },
+        async logout(provider) {
+          calls.push({ logout: provider ?? null });
+          return {
+            ...offer,
+            auth: { source: "none", providers: [] },
+          };
+        },
       },
       onStop: () => calls.push("stop"),
       onUndo: async (id) => {
@@ -485,12 +504,52 @@ describe("preview API", () => {
         headers: { origin: "http://example.com" },
       });
       expect(elsewhere.status).toBe(403);
+      const modelsElsewhere = await fetch(new URL("/api/agents/models", server.url), {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://example.com" },
+        body: JSON.stringify({ provider: "openai", apiKey: "test-key" }),
+      });
+      expect(modelsElsewhere.status).toBe(403);
+      const modelsRes = await post(server.url, "/api/agents/models", {
+        provider: "openai",
+        apiKey: " test-key ",
+      });
+      expect(modelsRes.status).toBe(200);
+      expect(JSON.parse(modelsRes.text)).toEqual({
+        models: [{ id: "gpt-test", name: "GPT Test (gpt-test)" }],
+      });
+      const loginElsewhere = await fetch(new URL("/api/agents/login", server.url), {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://example.com" },
+        body: JSON.stringify({ provider: "openai", apiKey: "test-key" }),
+      });
+      expect(loginElsewhere.status).toBe(403);
+      const loginRes = await post(server.url, "/api/agents/login", {
+        provider: "openai",
+        apiKey: " test-key ",
+      });
+      expect(loginRes.status).toBe(200);
+      expect(JSON.parse(loginRes.text)).toMatchObject({
+        active: "diatomic",
+        auth: { provider: "openai", source: "saved" },
+      });
+      const logoutRes = await post(server.url, "/api/agents/logout", {});
+      expect(logoutRes.status).toBe(200);
+      expect(JSON.parse(logoutRes.text)).toMatchObject({ auth: { source: "none" } });
       await post(server.url, "/api/agents", { agent: "a", model: " m ", effort: "" });
       await post(server.url, "/api/prompt/stop", {});
       const undo = await post(server.url, "/api/prompt/undo", { id: "c1" });
       expect(JSON.parse(undo.text)).toEqual({ restored: ["a.txt"], skipped: [] });
-      expect(calls).toEqual([{ agent: "a", model: "m", effort: "" }, "stop", "c1"]);
+      expect(calls).toEqual([
+        { fetchModels: { provider: "openai", apiKey: "test-key" } },
+        { login: { provider: "openai", apiKey: "test-key" } },
+        { logout: null },
+        { agent: "a", model: "m", effort: "" },
+        "stop",
+        "c1",
+      ]);
       expect((await post(server.url, "/api/agents", { agent: "b" })).status).toBe(400);
+      expect((await post(server.url, "/api/agents/login", {})).status).toBe(400);
       expect((await post(server.url, "/api/prompt/undo", {})).status).toBe(400);
     } finally {
       await server.close();

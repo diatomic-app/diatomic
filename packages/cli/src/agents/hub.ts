@@ -1,6 +1,8 @@
 import type {
+  AgentAuthState,
   AgentChatMessage,
   AgentChoices,
+  AgentLoginInput,
   AgentPrompt,
   AgentSelection,
   AgentStatus,
@@ -33,6 +35,17 @@ export interface SavedChoice {
   choices?: Record<string, Choice>;
 }
 
+/** Optional credential management hooks for the built-in Diatomic provider. */
+export interface HubAuth {
+  initialSource?: "env" | "saved" | "ant" | "none";
+  state(): Promise<AgentAuthState>;
+  fetchModels?(
+    input: AgentLoginInput,
+  ): Promise<{ models: Array<{ id: string; name: string }>; error?: string }>;
+  login(input: AgentLoginInput): Promise<HubAgent | undefined>;
+  logout(provider?: string): Promise<HubAgent | undefined>;
+}
+
 export interface HubOptions {
   cwd: string;
   agents: HubAgent[];
@@ -41,6 +54,7 @@ export interface HubOptions {
   status: (status: AgentStatus) => void;
   chat: (message: AgentChatMessage) => void;
   activity: (activity: { tool: string; args: unknown; done: boolean }) => void;
+  auth?: HubAuth;
 }
 
 /** A model id or effort level is passed to a command, so it has to look like one. */
@@ -90,6 +104,7 @@ export function createAgentHub(options: HubOptions) {
       ...(effort ? [EFFORT_NAMES[effort] ?? effort] : []),
     ].join(" · ");
   };
+  let authSource: "env" | "saved" | "ant" | "none" | undefined = options.auth?.initialSource;
   const status = (): AgentStatus => ({
     connected: Boolean(active),
     busy: Boolean(controller),
@@ -97,6 +112,8 @@ export function createAgentHub(options: HubOptions) {
     ...(active ? { agent: active.id } : {}),
     mode,
     ...(questions.size ? { waiting: true } : {}),
+    ...(authSource ? { authSource } : {}),
+    ...(options.auth || agents.length > 0 ? { canConfigure: true } : {}),
     whileBusy: "queue",
     canStop: Boolean(controller),
   });
@@ -274,6 +291,21 @@ export function createAgentHub(options: HubOptions) {
     report("");
   };
 
+  const setBuiltin = (builtin: HubAgent | undefined) => {
+    const old = sessions.get("diatomic");
+    if (old) {
+      old.close();
+      sessions.delete("diatomic");
+    }
+    const idx = agents.findIndex((a) => a.id === "diatomic");
+    if (builtin) {
+      if (idx >= 0) agents[idx] = builtin;
+      else agents.push(builtin);
+    } else if (idx >= 0) {
+      agents.splice(idx, 1);
+    }
+  };
+
   const describe = async (id?: string): Promise<AgentChoices> => {
     const agent = agents.find((a) => a.id === id) ?? active;
     let found: AgentOptions = { models: [], efforts: [], customModel: false };
@@ -286,6 +318,8 @@ export function createAgentHub(options: HubOptions) {
         error = (e as Error).message;
       }
     }
+    const auth = options.auth ? await options.auth.state() : undefined;
+    if (auth) authSource = auth.source;
     const choice = agent ? (choices[agent.id] ?? {}) : {};
     return {
       agents: agents.map((a) => ({
@@ -299,12 +333,45 @@ export function createAgentHub(options: HubOptions) {
       ...(choice.effort ? { effort: choice.effort } : {}),
       ...found,
       ...(error ? { error } : {}),
+      ...(auth ? { auth } : {}),
     };
   };
 
   return {
     status,
     describe,
+    /** Fetch available models for a provider/key in the preview setup wizard. */
+    async fetchModels(input: AgentLoginInput) {
+      if (!options.auth?.fetchModels) return { models: [], error: "Model lookup isn't available." };
+      return options.auth.fetchModels(input);
+    },
+    /** Save credentials for the built-in Diatomic agent and switch to it. */
+    async login(input: AgentLoginInput): Promise<AgentChoices> {
+      if (!options.auth) throw new Error("Login isn't available here.");
+      const builtin = await options.auth.login(input);
+      setBuiltin(builtin);
+      if (builtin) {
+        delete choices.diatomic;
+        active = builtin;
+        await save();
+      }
+      const described = await describe(builtin?.id ?? active?.id);
+      if (!controller) report("");
+      return described;
+    },
+    /** Remove saved credentials for one provider (or all when omitted). */
+    async logout(provider?: string): Promise<AgentChoices> {
+      if (!options.auth) throw new Error("Logout isn't available here.");
+      const builtin = await options.auth.logout(provider);
+      setBuiltin(builtin);
+      if (!builtin && active?.id === "diatomic") {
+        active = agents[0];
+        await save();
+      }
+      const described = await describe(active?.id);
+      if (!controller) report("");
+      return described;
+    },
     /** Queue a prompt. It runs once the turns before it are done. */
     prompt(input: AgentPrompt): void {
       if (!active) return;

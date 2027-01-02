@@ -72,6 +72,8 @@ export interface SessionContext {
   yolo: boolean;
   /** Diatomic's MCP tools that change the design, which ask mode asks about. */
   writeTools: readonly string[];
+  /** All of Diatomic's MCP tool names, for agents that omit the server prefix in tool titles. */
+  tools?: readonly string[];
 }
 
 export const EFFORT_NAMES: Record<string, string> = {
